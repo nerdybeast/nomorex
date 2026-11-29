@@ -134,7 +134,9 @@ pid=$!
   echo "==> TIMEOUT after ${TIMEOUT}s"
   pkill -TERM -P "$pid" 2>/dev/null || true
   kill -TERM "$pid" 2>/dev/null || true
-) &
+# Its stderr is dropped: stopping the sleep below would otherwise print
+# "Terminated: 15 sleep" into every run's output.
+) 2>/dev/null &
 watchdog=$!
 status=0
 wait "$pid" || status=$?
