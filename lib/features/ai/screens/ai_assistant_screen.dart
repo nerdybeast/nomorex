@@ -156,11 +156,31 @@ class _OnDeviceGroup extends ConsumerWidget {
             ],
           ),
         ),
+        if (label != null && status.availability != OnDeviceAvailability.unsupported) const _SuggestionsSwitch(),
       ],
     );
   }
 
   static IconData get _deviceIcon => kIsWeb ? Icons.computer_outlined : Icons.smartphone_outlined;
+}
+
+/// Turns the editors' suggestions off on this device (#204: the HIG asks that
+/// people can turn generative features off). Imports aren't affected.
+class _SuggestionsSwitch extends ConsumerWidget {
+  const _SuggestionsSwitch();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final on = ref.watch(aiSettingsProvider).value?.suggestions ?? true;
+    return SwitchListTile(
+      key: const Key('ai_suggestions_switch'),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+      title: const Text('Suggestions'),
+      subtitle: const Text('Suggest names, descriptions and exercises in the editors.'),
+      value: on,
+      onChanged: (value) => ref.read(aiSettingsProvider.notifier).setSuggestions(value),
+    );
+  }
 }
 
 // ---------------------------------------------------------------------------

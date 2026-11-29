@@ -5,6 +5,7 @@ import '../../../../core/constants/app_constants.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../shared/widgets/responsive_layout.dart';
 import '../../../exercises/widgets/exercise_picker_sheet.dart';
+import '../../../ai/utils/suggest_exercises.dart';
 import '../../../profile/providers/profile_provider.dart';
 import '../../../workouts/widgets/exercise_editor_card.dart';
 import '../../models/program.dart';
@@ -62,6 +63,10 @@ class _ProgramDayEditScreenState extends ConsumerState<ProgramDayEditScreen> wit
     final added = await showExercisePickerSheet(
       context,
       addedExerciseIds: {for (final e in session?.exercises ?? day.exercises) e.exerciseId},
+      suggestFrom: ExerciseSuggestSource(
+        noun: 'day',
+        outline: programExercisesOutline(day.exercises, ref.read(unitPreferenceProvider)),
+      ),
       onPick: (exercise) => ref.read(provider.notifier).addExercise(day.id, exercise.id, sessionId: session?.id),
     );
     if (added == null || !mounted) return;

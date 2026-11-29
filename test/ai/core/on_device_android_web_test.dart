@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:genkit/genkit.dart';
 import 'package:genkit_mlkit_genai/genkit_mlkit_genai.dart';
+import 'package:nomorex/features/ai/core/ai_settings_provider.dart';
 import 'package:nomorex/features/ai/core/ai_generate.dart';
 import 'package:nomorex/features/ai/core/ai_key_store.dart';
 import 'package:nomorex/features/ai/core/ai_provider_exception.dart';
@@ -150,6 +151,7 @@ void main() {
       final mlKit = FakeMlKit(MlKitModelAvailability.available);
       final container = containerFor(mlKit);
       await container.read(mlKitModelStatusProvider.future);
+      await container.read(aiSettingsProvider.future);
 
       final route = container.read(modelForTaskProvider(AiTask.suggestTitle))!;
       expect(route.modelName, kMlKitGenAiModel);
@@ -165,12 +167,14 @@ void main() {
       final mlKit = FakeMlKit(MlKitModelAvailability.downloadable);
       final container = containerFor(mlKit);
       await container.read(mlKitModelStatusProvider.future);
+      await container.read(aiSettingsProvider.future);
       expect(container.read(onDeviceAvailabilityProvider)?.availability, OnDeviceAvailability.downloadable);
       expect(container.read(modelForTaskProvider(AiTask.suggestTitle)), isNull);
 
       await container.read(onDeviceDownloadProvider.notifier).start();
       expect(mlKit.downloads, 1);
       await container.read(mlKitModelStatusProvider.future);
+      await container.read(aiSettingsProvider.future);
       expect(container.read(onDeviceAvailabilityProvider)?.availability, OnDeviceAvailability.downloading);
     });
   });
@@ -196,6 +200,7 @@ void main() {
       final chrome = FakeChrome(ChromeAiAvailability.available);
       final container = containerFor(chrome);
       await container.read(chromeAiAvailabilityProvider.future);
+      await container.read(aiSettingsProvider.future);
 
       final route = container.read(modelForTaskProvider(AiTask.suggestTitle))!;
       expect(route.modelName, kChromeAiModel);
@@ -216,6 +221,7 @@ void main() {
       final chrome = FakeChrome(ChromeAiAvailability.downloadable)..holdDownload = Completer();
       final container = containerFor(chrome);
       await container.read(chromeAiAvailabilityProvider.future);
+      await container.read(aiSettingsProvider.future);
       expect(container.read(onDeviceAvailabilityProvider)?.availability, OnDeviceAvailability.downloadable);
 
       final download = container.read(onDeviceDownloadProvider.notifier).start();
@@ -227,6 +233,7 @@ void main() {
       chrome.holdDownload!.complete();
       await download;
       await container.read(chromeAiAvailabilityProvider.future);
+      await container.read(aiSettingsProvider.future);
       expect(container.read(onDeviceAvailabilityProvider)?.isReady, isTrue);
     });
 
@@ -237,6 +244,7 @@ void main() {
       );
       final container = containerFor(chrome);
       await container.read(chromeAiAvailabilityProvider.future);
+      await container.read(aiSettingsProvider.future);
       await container.read(onDeviceDownloadProvider.notifier).start();
       final download = container.read(onDeviceDownloadProvider);
       expect(download.running, isFalse);
@@ -250,6 +258,7 @@ void main() {
       );
       final container = containerFor(chrome);
       await container.read(chromeAiAvailabilityProvider.future);
+      await container.read(aiSettingsProvider.future);
       final route = container.read(modelForTaskProvider(AiTask.suggestTitle))!;
       final ai = await container.read(genkitProvider.future);
       await expectLater(

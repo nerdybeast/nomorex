@@ -202,6 +202,26 @@ void main() {
       expect(find.text('Ready'), findsOneWidget);
     });
 
+    testWidgets('suggestions can be turned off on this device, and stay off', (tester) async {
+      await Harness().pump(
+        tester,
+        onDevice: const OnDeviceStatus(OnDeviceAvailability.ready, modelName: 'mlkit/nano'),
+      );
+      final toggle = find.byKey(const Key('ai_suggestions_switch'));
+      expect(tester.widget<SwitchListTile>(toggle).value, isTrue);
+
+      await tester.ensureVisible(toggle);
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      expect(tester.widget<SwitchListTile>(toggle).value, isFalse);
+      expect((await SharedPreferences.getInstance()).getBool('ai_on_device_suggestions'), isFalse);
+    });
+
+    testWidgets('no Suggestions switch without an on-device model', (tester) async {
+      await Harness().pump(tester, onDevice: OnDeviceStatus.unsupported);
+      expect(find.byKey(const Key('ai_suggestions_switch')), findsNothing);
+    });
+
     testWidgets('downloading shows progress', (tester) async {
       await Harness().pump(
         tester,

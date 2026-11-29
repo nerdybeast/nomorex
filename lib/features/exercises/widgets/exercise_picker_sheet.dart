@@ -3,6 +3,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../shared/widgets/responsive_layout.dart';
 import '../../../core/utils/exercise_name.dart';
+import '../../ai/core/ai_task.dart';
+import '../../ai/core/model_router_provider.dart';
+import '../../ai/providers/exercise_suggestions_provider.dart';
+import '../../ai/utils/suggest_exercises.dart';
 import '../models/exercise.dart';
 import '../providers/exercises_provider.dart';
 import '../providers/recent_exercises_provider.dart';
@@ -22,12 +26,17 @@ import '../utils/exercise_match.dart';
 ///
 /// [addedExerciseIds] marks lifts already in the workout or day as "Added";
 /// they stay pickable, since a lift done twice in one session is normal.
+///
+/// With [suggestFrom], an on-device model suggests a few catalog exercises
+/// that fit what's already there, above Recent (Stage 10, #192). Hidden when
+/// no on-device model can run it.
 Future<Exercise?> showExercisePickerSheet(
   BuildContext context, {
   required Future<void> Function(Exercise exercise) onPick,
   Set<String> addedExerciseIds = const {},
+  ExerciseSuggestSource? suggestFrom,
 }) {
-  final panel = ExercisePickerPanel(onPick: onPick, addedExerciseIds: addedExerciseIds);
+  final panel = ExercisePickerPanel(onPick: onPick, addedExerciseIds: addedExerciseIds, suggestFrom: suggestFrom);
   if (isMobile(context)) {
     return showModalBottomSheet<Exercise>(
       context: context,
@@ -65,10 +74,12 @@ class ExercisePickerPanel extends ConsumerStatefulWidget {
     super.key,
     required this.onPick,
     this.addedExerciseIds = const {},
+    this.suggestFrom,
   });
 
   final Future<void> Function(Exercise exercise) onPick;
   final Set<String> addedExerciseIds;
+  final ExerciseSuggestSource? suggestFrom;
 
   @override
   ConsumerState<ExercisePickerPanel> createState() => _ExercisePickerPanelState();
@@ -130,6 +141,10 @@ class _ExercisePickerPanelState extends ConsumerState<ExercisePickerPanel> {
     final theme = Theme.of(context);
     final exercisesAsync = ref.watch(exercisesProvider);
     final recentIds = ref.watch(recentExerciseIdsProvider).asData?.value ?? const <String>[];
+    // Watched for as long as the picker is open, whatever the search says, so
+    // the model runs once per picker rather than on every cleared search.
+    final suggestions = _suggestions = _suggestionsProvider;
+    final suggested = suggestions == null ? null : ref.watch(suggestions);
 
     return Material(
       color: palette.bg2,
@@ -196,7 +211,7 @@ class _ExercisePickerPanelState extends ConsumerState<ExercisePickerPanel> {
             child: exercisesAsync.when(
               loading: () => const _LoadingRows(key: Key('exercise_picker_loading')),
               error: (_, _) => _LoadError(onRetry: () => ref.invalidate(exercisesProvider)),
-              data: (exercises) => _results(exercises, recentIds),
+              data: (exercises) => _results(exercises, recentIds, suggested),
             ),
           ),
         ],
@@ -204,7 +219,78 @@ class _ExercisePickerPanelState extends ConsumerState<ExercisePickerPanel> {
     );
   }
 
-  Widget _results(List<Exercise> catalog, List<String> recentIds) {
+  /// What [build] last watched, for Retry.
+  ExerciseSuggestionsProvider? _suggestions;
+
+  /// The suggestions to watch, or null when there's nothing to suggest from
+  /// or no on-device model to ask.
+  ExerciseSuggestionsProvider? get _suggestionsProvider {
+    final source = widget.suggestFrom;
+    if (source == null || source.outline.trim().isEmpty) return null;
+    if (ref.watch(modelForTaskProvider(AiTask.suggestExercises)) == null) return null;
+    return exerciseSuggestionsProvider(
+      noun: source.noun,
+      outline: source.outline,
+      excludedIds: (widget.addedExerciseIds.toList()..sort()).join(','),
+    );
+  }
+
+  /// "Suggested for this workout": a quiet row while the model runs, the
+  /// suggestions on their wash, or the failure with Retry. Nothing when the
+  /// model suggested nothing usable.
+  List<Widget> _suggestionEntries(AsyncValue<ExerciseSuggestionsResult> suggested, Widget Function(Exercise, {String? reason}) row) {
+    final tokens = NomorexTokens.of(context);
+    final palette = tokens.palette;
+    final header = _SuggestedHeader(noun: widget.suggestFrom!.noun);
+    final result = suggested.asData?.value;
+    if (result == null) {
+      return [
+        header,
+        Padding(
+          key: const Key('exercise_picker_suggestions_loading'),
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+          child: Row(
+            children: [
+              const SizedBox.square(dimension: 14, child: CircularProgressIndicator(strokeWidth: 2)),
+              const SizedBox(width: 12),
+              Text('Finding exercises that fit…', style: tokens.bodySmall),
+            ],
+          ),
+        ),
+      ];
+    }
+    if (result.failure != null) {
+      return [
+        header,
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 8, 0),
+          child: Row(
+            children: [
+              Expanded(child: Text(result.failure!, style: tokens.bodySmall)),
+              TextButton(
+                key: const Key('exercise_picker_suggestions_retry'),
+                onPressed: () => ref.invalidate(_suggestions!),
+                child: const Text('Retry'),
+              ),
+            ],
+          ),
+        ),
+      ];
+    }
+    if (result.suggestions.isEmpty) return const [];
+    return [
+      header,
+      ColoredBox(
+        color: palette.primarySubtle,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [for (final s in result.suggestions) row(s.exercise, reason: s.reason)],
+        ),
+      ),
+    ];
+  }
+
+  Widget _results(List<Exercise> catalog, List<String> recentIds, AsyncValue<ExerciseSuggestionsResult>? suggested) {
     // Retired official exercises stay in the catalog, so names already in use
     // still resolve, but nobody picks them for new work. Typing one's exact
     // name still offers "Create …", which resolves to it rather than making a
@@ -225,6 +311,18 @@ class _ExercisePickerPanelState extends ConsumerState<ExercisePickerPanel> {
         );
 
     if (query.isEmpty) {
+      if (suggested != null) {
+        entries.addAll(_suggestionEntries(suggested, (e, {reason}) => _ExerciseRow(
+              key: ValueKey('exercise_picker_suggestion_${e.id}'),
+              exercise: e,
+              query: '',
+              added: false,
+              saving: busy(e.id),
+              suggestion: true,
+              reason: reason,
+              onTap: locked ? null : () => _pick(e),
+            )));
+      }
       final byId = {for (final e in exercises) e.id: e};
       final recent = [
         for (final id in recentIds) ?byId[id],
@@ -316,6 +414,35 @@ class _SectionLabel extends StatelessWidget {
   }
 }
 
+/// The suggestions' header: what they're for, and that they came from the
+/// on-device model, so they read as AI rather than as the catalog's own.
+class _SuggestedHeader extends StatelessWidget {
+  const _SuggestedHeader({required this.noun});
+  final String noun;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = NomorexTokens.of(context);
+    final muted = tokens.bodySmall.copyWith(color: tokens.palette.fg3);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 6),
+      child: Row(
+        children: [
+          Expanded(
+            child: Semantics(
+              header: true,
+              child: Text('Suggested for this $noun'.toUpperCase(), style: tokens.eyebrow),
+            ),
+          ),
+          Icon(Icons.smartphone_outlined, size: 14, color: tokens.palette.fg3),
+          const SizedBox(width: 4),
+          Text('On this device', style: muted),
+        ],
+      ),
+    );
+  }
+}
+
 class _ExerciseRow extends StatelessWidget {
   const _ExerciseRow({
     super.key,
@@ -324,6 +451,8 @@ class _ExerciseRow extends StatelessWidget {
     required this.added,
     required this.saving,
     required this.onTap,
+    this.suggestion = false,
+    this.reason,
   });
 
   final Exercise exercise;
@@ -331,6 +460,10 @@ class _ExerciseRow extends StatelessWidget {
   final bool added;
   final bool saving;
   final VoidCallback? onTap;
+
+  /// A suggested exercise: an add icon at the end, and [reason] under it.
+  final bool suggestion;
+  final String? reason;
 
   @override
   Widget build(BuildContext context) {
@@ -349,7 +482,9 @@ class _ExerciseRow extends StatelessWidget {
                   Text('Added', style: tokens.bodySmall.copyWith(color: palette.fg3)),
                 ],
               )
-            : null;
+            : suggestion
+                ? Icon(Icons.add, size: 20, color: palette.fg2)
+                : null;
 
     final alias = _matchedAlias(exercise, query);
 
@@ -358,6 +493,8 @@ class _ExerciseRow extends StatelessWidget {
       label: [
         exercise.name,
         if (alias != null) 'also called $alias',
+        if (suggestion) 'suggested',
+        ?reason,
         if (!exercise.isPredefined) 'custom',
         if (added) 'already added',
       ].join(', '),
@@ -384,6 +521,7 @@ class _ExerciseRow extends StatelessWidget {
                       ),
                       if (alias != null)
                         Text('Also called $alias', style: tokens.bodySmall.copyWith(color: palette.fg3)),
+                      if (reason != null) Text(reason!, style: tokens.bodySmall),
                     ],
                   ),
                 ),
