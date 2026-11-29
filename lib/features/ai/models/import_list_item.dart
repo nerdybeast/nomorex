@@ -1,3 +1,5 @@
+import 'package:intl/intl.dart';
+
 import '../core/ai_provider.dart';
 import '../providers/ai_import_runs_provider.dart';
 import 'ai_import_job.dart';
@@ -30,6 +32,9 @@ enum ImportItemState {
 
   bool get isRunning => this == uploading || this == reading;
   bool get didntFinish => this == failed || this == cancelled || this == stopped;
+
+  /// Went wrong, as opposed to stopped by the lifter.
+  bool get isFailure => this == failed || this == stopped;
 }
 
 /// The import list's filters.
@@ -38,7 +43,7 @@ enum ImportFilter {
   running('Running'),
   toReview('To review'),
   saved('Saved'),
-  didntFinish("Didn't finish");
+  failed('Failed');
 
   const ImportFilter(this.label);
   final String label;
@@ -48,8 +53,26 @@ enum ImportFilter {
     running => state.isRunning,
     toReview => state == ImportItemState.ready,
     saved => state == ImportItemState.saved,
-    didntFinish => state.didntFinish,
+    failed => state.isFailure,
   };
+}
+
+/// When an import started, for the list: "Today 9:41 AM", "Nov 27".
+String importStartedLabel(DateTime startedAt, DateTime now) {
+  final local = startedAt.toLocal();
+  final today = DateTime(now.year, now.month, now.day);
+  if (!local.isBefore(today)) return 'Today ${DateFormat.jm().format(local)}';
+  if (local.year == now.year) return DateFormat.MMMd().format(local);
+  return DateFormat.yMMMd().format(local);
+}
+
+/// An untitled import's name, told apart from others by when it started:
+/// "3 photos · 9:41 AM", "meet-prep.pdf · Nov 24".
+String _untitled(String label, DateTime startedAt, DateTime now) {
+  final local = startedAt.toLocal();
+  final today = DateTime(now.year, now.month, now.day);
+  final when = local.isBefore(today) ? importStartedLabel(startedAt, now) : DateFormat.jm().format(local);
+  return '$label · $when';
 }
 
 /// One import in the list: a job, a run on this device, or both while a
@@ -58,15 +81,20 @@ class ImportListItem {
   const ImportListItem({
     required this.importId,
     required this.name,
+    String? shortName,
     required this.state,
     required this.startedAt,
     this.job,
     this.run,
     this.filesHere = false,
     this.failureMessage,
-  });
+  }) : shortName = shortName ?? name;
 
   final String importId;
+
+  /// [name] without the start time an untitled import carries, for where the
+  /// time is shown beside it (the desktop table's Started column).
+  final String shortName;
 
   /// What it became ("Hypertrophy Block A"), else its files ("3 photos").
   final String name;
@@ -185,7 +213,8 @@ List<ImportListItem> importListItems({
     items.add(
       ImportListItem(
         importId: job.importId,
-        name: job.displayName,
+        name: job.hasTitle ? job.displayName : _untitled(job.displayName, job.startedAt, now),
+        shortName: job.displayName,
         state: state,
         startedAt: job.startedAt,
         job: job,
@@ -210,7 +239,8 @@ List<ImportListItem> importListItems({
     items.add(
       ImportListItem(
         importId: run.importId,
-        name: run.source.label,
+        name: _untitled(run.source.label, run.startedAt, now),
+        shortName: run.source.label,
         state: state,
         startedAt: run.startedAt,
         run: run,

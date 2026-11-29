@@ -98,6 +98,13 @@ void main() {
   });
 
   group('what an import is called', () {
+    test('an untitled import carries when it started; a titled one does not', () {
+      const photos = ImportSource(isPdf: false, count: 3);
+      expect(_one(_job('a', 'processing', source: photos)).name, startsWith('3 photos · '));
+      expect(_one(_job('a', 'processing', source: photos, age: const Duration(days: 3))).name, '3 photos · Nov 26');
+      expect(_one(_job('a', 'ready', source: photos, resultTitle: 'Block A')).name, 'Block A');
+    });
+
     test('what it was saved as, else the title it was read with, else its files', () {
       const pdfs = ImportSource(isPdf: true, count: 4, names: ['week-1.pdf', 'week-2.pdf']);
       expect(_job('a', 'accepted', source: pdfs, resultTitle: 'Block A', savedName: 'My block').displayName, 'My block');
@@ -136,7 +143,8 @@ void main() {
   test('filters', () {
     expect(ImportFilter.running.matches(ImportItemState.uploading), isTrue);
     expect(ImportFilter.toReview.matches(ImportItemState.ready), isTrue);
-    expect(ImportFilter.didntFinish.matches(ImportItemState.stopped), isTrue);
-    expect(ImportFilter.didntFinish.matches(ImportItemState.saved), isFalse);
+    expect(ImportFilter.failed.matches(ImportItemState.stopped), isTrue);
+    expect(ImportFilter.failed.matches(ImportItemState.cancelled), isFalse, reason: "the lifter's own stop isn't a failure");
+    expect(ImportFilter.failed.matches(ImportItemState.saved), isFalse);
   });
 }

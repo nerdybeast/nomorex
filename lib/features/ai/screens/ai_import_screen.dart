@@ -1,3 +1,5 @@
+import 'package:desktop_drop/desktop_drop.dart';
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -55,8 +57,17 @@ class AiImportScreen extends ConsumerWidget {
       if (path == ImportPath.hosted) ref.invalidate(aiImportGateProvider);
     });
 
-    Widget composer(AiImportLimits limits, {CloudAiProvider? provider}) =>
-        _Composer(state: intake, limits: limits, provider: provider, wide: wide, firstImport: !hasImports);
+    Widget composer(AiImportLimits limits, {CloudAiProvider? provider}) => _DropZone(
+      enabled: wide && kImportDropSupported && !intake.isBusy,
+      child: _Composer(
+        state: intake,
+        limits: limits,
+        provider: provider,
+        wide: wide,
+        firstImport: !hasImports,
+        droppable: wide && kImportDropSupported,
+      ),
+    );
 
     final limits = ref.watch(aiImportIntakeLimitsProvider);
     final Widget? top;
@@ -114,7 +125,7 @@ class AiImportScreen extends ConsumerWidget {
                 children: [
                   top,
                   if (showList) ...[
-                    if (!hasImports && top is _Composer && intake.pages.isEmpty) ...[
+                    if (!hasImports && top is _DropZone && intake.pages.isEmpty) ...[
                       const SizedBox(height: 24),
                       _HowItWorks(wide: wide),
                     ],
@@ -152,9 +163,13 @@ class _Composer extends ConsumerWidget {
     required this.wide,
     required this.firstImport,
     this.provider,
+    this.droppable = false,
   });
 
   final ImportIntakeState state;
+
+  /// Files can be dropped onto it (web and desktop).
+  final bool droppable;
   final AiImportLimits limits;
   final bool wide;
   final bool firstImport;
@@ -270,7 +285,7 @@ class _Composer extends ConsumerWidget {
           const SizedBox(height: 6),
           Text(
             "Photos of a whiteboard or a printed plan, or a coach's PDF. NoMoreX turns it into something you can "
-            'edit and log.',
+            'edit and log.${droppable ? ' Choose them, or drop them here.' : ''}',
             style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
             textAlign: wide ? TextAlign.start : TextAlign.center,
           ),
@@ -325,9 +340,24 @@ class _Composer extends ConsumerWidget {
     final count = !state.isPdf
         ? '${state.pages.length}/${limits.maxImages}'
         : state.pdfPagesKnown
-        ? '${state.pdfPageTotal}/${limits.maxPdfPages} pages'
-        : '${state.pages.length} ${state.pages.length == 1 ? 'file' : 'files'}';
+        ? '${state.pdfPageTotal}/${limits.maxPdfPages} PAGES'
+        : '${state.pages.length} ${state.pages.length == 1 ? 'FILE' : 'FILES'}';
     final submitting = state.phase == ImportIntakePhase.submitting;
+    final import = FilledButton(
+      key: const Key('ai_import_upload'),
+      // The theme's buttons fill their width, which a phone wants and a desktop row doesn't.
+      style: wide ? FilledButton.styleFrom(minimumSize: const Size(0, 44)) : null,
+      onPressed: editable && state.pages.isNotEmpty ? () => _import(context, ref) : null,
+      child: submitting
+          ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2))
+          : Text('Import ${state.filesLabel}'),
+    );
+    final clear = TextButton(
+      key: const Key('ai_import_clear'),
+      style: wide ? TextButton.styleFrom(minimumSize: const Size(0, 44)) : null,
+      onPressed: editable ? notifier.reset : null,
+      child: const Text('Clear'),
+    );
     return ListGroup(
       key: const Key('ai_import_composer'),
       header: Padding(
@@ -356,24 +386,90 @@ class _Composer extends ConsumerWidget {
             children: [
               ?preparing,
               if (error != null) ...[error, const SizedBox(height: 12)],
-              FilledButton(
-                key: const Key('ai_import_upload'),
-                onPressed: editable && state.pages.isNotEmpty ? () => _import(context, ref) : null,
-                child: submitting
-                    ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                    : Text('Import ${state.filesLabel}'),
-              ),
-              const SizedBox(height: 4),
-              TextButton(
-                key: const Key('ai_import_clear'),
-                onPressed: editable ? notifier.reset : null,
-                child: const Text('Clear'),
-              ),
-              readBy,
+              if (wide)
+                // A desktop button fits its label, at the end of the panel.
+                Row(
+                  children: [
+                    Expanded(child: readBy),
+                    const SizedBox(width: 16),
+                    clear,
+                    const SizedBox(width: 8),
+                    import,
+                  ],
+                )
+              else ...[
+                import,
+                const SizedBox(height: 4),
+                clear,
+                readBy,
+              ],
             ],
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Where dropping files works: the web and desktop. Phones pick through the
+/// system pickers.
+final kImportDropSupported =
+    kIsWeb ||
+    defaultTargetPlatform == TargetPlatform.macOS ||
+    defaultTargetPlatform == TargetPlatform.windows ||
+    defaultTargetPlatform == TargetPlatform.linux;
+
+/// The import panel as a drop target: files dragged over it tint it and say
+/// "Drop to add", and dropped files go through the same checks as the pickers
+/// ([AiImportIntakeNotifier.addDropped]).
+class _DropZone extends ConsumerStatefulWidget {
+  const _DropZone({required this.enabled, required this.child});
+
+  final bool enabled;
+  final Widget child;
+
+  @override
+  ConsumerState<_DropZone> createState() => _DropZoneState();
+}
+
+class _DropZoneState extends ConsumerState<_DropZone> {
+  bool _over = false;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!widget.enabled) return widget.child;
+    final tokens = NomorexTokens.of(context);
+    final palette = tokens.palette;
+    return DropTarget(
+      onDragEntered: (_) => setState(() => _over = true),
+      onDragExited: (_) => setState(() => _over = false),
+      onDragDone: (details) {
+        setState(() => _over = false);
+        ref.read(aiImportIntakeProvider.notifier).addDropped(details.files);
+      },
+      child: Stack(
+        children: [
+          widget.child,
+          if (_over)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: Container(
+                  key: const Key('ai_import_drop_hover'),
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: palette.primarySubtle,
+                    border: Border.all(color: palette.primary, width: 1.5),
+                    borderRadius: BorderRadius.circular(NomorexSizes.radiusLg),
+                  ),
+                  child: Text(
+                    'Drop to add',
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(color: palette.primaryText),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }
@@ -477,6 +573,9 @@ class _HowItWorks extends StatelessWidget {
 // Your imports
 // -----------------------------------------------------------------------------
 
+/// How many imports the list holds before it offers filters.
+const kImportFiltersFrom = 8;
+
 class _ImportsSection extends ConsumerStatefulWidget {
   const _ImportsSection({required this.wide});
 
@@ -498,6 +597,8 @@ class _ImportsSectionState extends ConsumerState<_ImportsSection> {
     final shown = all.where((i) => _filter.matches(i.state)).toList();
     final counts = {for (final f in ImportFilter.values) f: all.where((i) => f.matches(i.state)).length};
 
+    // Filters earn their place only once the list is long enough to need them.
+    final showFilters = all.length >= kImportFiltersFrom || _filter != ImportFilter.all;
     final chips = Wrap(
       spacing: 8,
       runSpacing: 8,
@@ -506,6 +607,8 @@ class _ImportsSectionState extends ConsumerState<_ImportsSection> {
           if (f == ImportFilter.all || counts[f]! > 0 || _filter == f)
             ChoiceChip(
               key: Key('ai_import_filter_${f.name}'),
+              // No check mark: it would widen the chip and shift the row.
+              showCheckmark: false,
               label: Text(f == ImportFilter.all ? f.label : '${f.label} ${counts[f]}'),
               selected: _filter == f,
               onSelected: (_) => setState(() => _filter = f),
@@ -548,7 +651,7 @@ class _ImportsSectionState extends ConsumerState<_ImportsSection> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text('Your imports', style: widget.wide ? theme.textTheme.titleLarge : theme.textTheme.titleMedium),
-        if (all.isNotEmpty) ...[const SizedBox(height: 10), chips],
+        if (showFilters) ...[const SizedBox(height: 10), chips],
         const SizedBox(height: 12),
         body,
         if (history != null && (history.hasMore || all.isNotEmpty)) ...[

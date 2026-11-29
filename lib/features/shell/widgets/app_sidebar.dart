@@ -18,7 +18,6 @@ import '../nav_section.dart';
 import '../../ai/models/import_list_item.dart';
 import '../../ai/providers/ai_import_history_provider.dart';
 import '../../ai/providers/ai_import_path_provider.dart';
-import '../../ai/widgets/import_list.dart';
 
 /// Everyone is on the free plan today. When paid tiers exist this comes from
 /// the account, and a paid plan shows in `primaryText` instead of `info`.
@@ -494,26 +493,36 @@ class _Imports extends ConsumerWidget {
     final imports = ref.watch(activeImportsProvider);
     if (imports.isEmpty) return const SizedBox.shrink();
 
+    // Ready first: those need the lifter; the running ones only need waiting.
+    final ordered = [...imports]..sort((a, b) => (a.state == ImportItemState.ready ? 0 : 1).compareTo(
+      b.state == ImportItemState.ready ? 0 : 1,
+    ));
     final items = [
-      for (final item in imports)
-        _RunningItem(
-          key: ValueKey('sidebar_import_${item.importId}'),
-          title: item.name,
-          detail: item.statusLabel,
-          live: true,
-          trailing: item.state.isRunning
-              ? ImportElapsed(
-                  since: item.run?.startedAt ?? item.startedAt,
-                  style: tokens.weightSm.copyWith(color: tokens.palette.fg2),
-                )
-              : null,
-          railLabel: item.state.isRunning ? 'Import' : 'Review',
-          selected: item.jobId != null && location == AppConstants.routeAiImportReview(item.jobId!),
-          collapsed: collapsed,
-          onTap: () => item.state == ImportItemState.ready && item.jobId != null
-              ? context.push(AppConstants.routeAiImportReview(item.jobId!))
-              : _openOnTop(context, location, AppConstants.routeAiImport),
-        ),
+      for (final item in ordered)
+        if (item.state == ImportItemState.ready)
+          _RunningItem(
+            key: ValueKey('sidebar_import_${item.importId}'),
+            title: item.name,
+            detail: 'Ready to review',
+            highlight: true,
+            leading: Icon(Icons.checklist, size: 14, color: tokens.palette.primaryText),
+            railLabel: 'Review',
+            selected: item.jobId != null && location == AppConstants.routeAiImportReview(item.jobId!),
+            collapsed: collapsed,
+            onTap: () => item.jobId != null
+                ? context.push(AppConstants.routeAiImportReview(item.jobId!))
+                : _openOnTop(context, location, AppConstants.routeAiImport),
+          )
+        else
+          _RunningItem(
+            key: ValueKey('sidebar_import_${item.importId}'),
+            title: item.name,
+            detail: item.statusLabel,
+            railLabel: 'Import',
+            selected: false,
+            collapsed: collapsed,
+            onTap: () => _openOnTop(context, location, AppConstants.routeAiImport),
+          ),
     ];
 
     if (collapsed) {
@@ -570,6 +579,8 @@ class _RunningItem extends StatelessWidget {
     this.live = true,
     this.today = false,
     this.trailing,
+    this.leading,
+    this.highlight = false,
   });
 
   final String title;
@@ -587,19 +598,27 @@ class _RunningItem extends StatelessWidget {
   final bool today;
   final Widget? trailing;
 
+  /// Replaces the dot: a mark for something waiting on the lifter rather
+  /// than happening (an import ready to review).
+  final Widget? leading;
+
+  /// Shows the detail in the accent colour.
+  final bool highlight;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final palette = NomorexTokens.of(context).palette;
-    final dot = Container(
-      width: 8,
-      height: 8,
-      decoration: BoxDecoration(
-        color: live ? palette.primary : palette.fg3,
-        shape: BoxShape.circle,
-        boxShadow: live ? [BoxShadow(color: palette.primarySubtle, spreadRadius: 3)] : null,
-      ),
-    );
+    final dot = leading ??
+        Container(
+          width: 8,
+          height: 8,
+          decoration: BoxDecoration(
+            color: live ? palette.primary : palette.fg3,
+            shape: BoxShape.circle,
+            boxShadow: live ? [BoxShadow(color: palette.primarySubtle, spreadRadius: 3)] : null,
+          ),
+        );
 
     final Widget content;
     if (collapsed) {
@@ -625,13 +644,16 @@ class _RunningItem extends StatelessWidget {
         ),
       );
     } else {
-      final detailStyle = theme.textTheme.bodySmall?.copyWith(color: palette.fg2);
+      final detailStyle = theme.textTheme.bodySmall?.copyWith(
+        color: highlight ? palette.primaryText : palette.fg2,
+        fontWeight: highlight ? FontWeight.w500 : null,
+      );
       content = Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Padding(padding: const EdgeInsets.only(top: 6), child: dot),
+            Padding(padding: EdgeInsets.only(top: leading == null ? 6 : 2), child: dot),
             const SizedBox(width: 10),
             Expanded(
               child: Column(

@@ -121,6 +121,22 @@ class AiImportIntakeNotifier extends _$AiImportIntakeNotifier {
     if (picked.isNotEmpty) await addImages(picked);
   }
 
+  /// Adds files dropped onto the import panel: PDFs or images, by name, never
+  /// both. A folder or an unnamed file is skipped; the checks after that are
+  /// the pickers' own.
+  Future<void> addDropped(List<XFile> dropped) async {
+    if (dropped.isEmpty || state.isBusy) return;
+    bool isPdf(XFile f) => f.name.toLowerCase().endsWith('.pdf');
+    final pdfs = dropped.where(isPdf).toList();
+    final images = dropped.where((f) => !isPdf(f)).toList();
+    if (pdfs.isNotEmpty && images.isNotEmpty) {
+      state = state.next(error: await _mixMessage('Drop either PDFs or images.'));
+      return;
+    }
+    if (pdfs.isNotEmpty) return addPdfs(pdfs);
+    return addImages(images);
+  }
+
   Future<void> choosePdfs() async {
     if (state.isBusy) return;
     if (state.hasImages) {

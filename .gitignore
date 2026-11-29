@@ -202,3 +202,6 @@ $RECYCLE.BIN/
 custom_lint.log
 # Playwright CLI output (may contain credentials)
 .playwright-cli/
+
+# Playwright MCP browser logs and page snapshots
+.playwright-mcp/

@@ -157,7 +157,7 @@ final class AiImportIntakeNotifierProvider
 }
 
 String _$aiImportIntakeNotifierHash() =>
-    r'20b28d825b1caf4fca7dd391e7db949e5ce27107';
+    r'ccf451b9a928f1a7ca9e13588ab0494795b60ab9';
 
 /// Picks and checks the files for the next import, then hands them to
 /// [AiImportRunsNotifier] and starts empty again, so another can follow.

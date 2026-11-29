@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/constants/app_constants.dart';
@@ -71,27 +70,54 @@ Color importStatusColor(BuildContext context, ImportItemState state) {
   };
 }
 
-/// Minutes and seconds since [since], ticking: "1:12".
-class ImportElapsed extends StatefulWidget {
-  const ImportElapsed({super.key, required this.since, this.style});
+/// How long a read usually takes, for the status line ("usually 1–2 min").
+const kImportUsualRead = Duration(minutes: 2);
 
-  final DateTime since;
+/// An import's status line. While the model reads, it says how long that
+/// usually takes, and once that's passed, that it's taking longer: no
+/// stopwatch to watch. A failure adds its reason when [withReason].
+class ImportStatusText extends StatefulWidget {
+  const ImportStatusText({super.key, required this.item, this.style, this.withReason = false, this.maxLines = 2});
+
+  final ImportListItem item;
   final TextStyle? style;
+  final bool withReason;
+  final int maxLines;
 
   @override
-  State<ImportElapsed> createState() => _ImportElapsedState();
+  State<ImportStatusText> createState() => _ImportStatusTextState();
 }
 
-class _ImportElapsedState extends State<ImportElapsed> {
+class _ImportStatusTextState extends State<ImportStatusText> {
   Timer? _tick;
+
+  bool get _reading => widget.item.state == ImportItemState.reading && widget.item.run?.phase != ImportRunPhase.saving;
 
   @override
   void initState() {
     super.initState();
-    _tick = Timer.periodic(const Duration(seconds: 1), (_) {
+    _schedule();
+  }
+
+  @override
+  void didUpdateWidget(ImportStatusText old) {
+    super.didUpdateWidget(old);
+    _schedule();
+  }
+
+  /// Rebuilds once, when the usual time runs out.
+  void _schedule() {
+    _tick?.cancel();
+    _tick = null;
+    if (!_reading) return;
+    final left = kImportUsualRead - DateTime.now().difference(_since);
+    if (left.isNegative) return;
+    _tick = Timer(left + const Duration(milliseconds: 50), () {
       if (mounted) setState(() {});
     });
   }
+
+  DateTime get _since => widget.item.run?.startedAt ?? widget.item.startedAt;
 
   @override
   void dispose() {
@@ -101,28 +127,28 @@ class _ImportElapsedState extends State<ImportElapsed> {
 
   @override
   Widget build(BuildContext context) {
-    final elapsed = DateTime.now().difference(widget.since);
-    final seconds = elapsed.isNegative ? 0 : elapsed.inSeconds;
-    return Semantics(
-      label: 'Running for $seconds seconds',
-      excludeSemantics: true,
-      child: Text(
-        '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}',
-        style: (widget.style ?? Theme.of(context).textTheme.bodySmall)?.copyWith(
-          fontFeatures: const [FontFeature.tabularFigures()],
-        ),
-      ),
+    final item = widget.item;
+    final tokens = NomorexTokens.of(context);
+    final style = (widget.style ?? tokens.bodySmall).copyWith(
+      color: importStatusColor(context, item.state),
+      fontWeight: item.state == ImportItemState.ready ? FontWeight.w500 : null,
+    );
+    final text = switch (item.state) {
+      _ when _reading => DateTime.now().difference(_since) < kImportUsualRead
+          ? '${item.statusLabel} · usually 1–2 min'
+          : '${item.statusLabel} · taking longer than usual',
+      ImportItemState.failed when widget.withReason && item.failureMessage != null =>
+        '${item.statusLabel}: ${item.failureMessage}',
+      _ => item.statusLabel,
+    };
+    return Text(
+      text,
+      key: Key('ai_import_row_status_${item.importId}'),
+      style: style,
+      maxLines: widget.maxLines,
+      overflow: TextOverflow.ellipsis,
     );
   }
-}
-
-/// When an import started, for the list: "Today 9:41", "Nov 27".
-String importStartedLabel(DateTime startedAt, DateTime now) {
-  final local = startedAt.toLocal();
-  final today = DateTime(now.year, now.month, now.day);
-  if (!local.isBefore(today)) return 'Today ${DateFormat.jm().format(local)}';
-  if (local.year == now.year) return DateFormat.MMMd().format(local);
-  return DateFormat.yMMMd().format(local);
 }
 
 // -----------------------------------------------------------------------------
@@ -139,7 +165,7 @@ void openImport(BuildContext context, WidgetRef ref, ImportListItem item) {
       context.push(AppConstants.routeProgramDetail(item.savedProgramId!));
     case ImportItemState.saved when item.savedWorkoutId != null:
       context.push(AppConstants.routeWorkoutDetail(item.savedWorkoutId!));
-    case final state when state.didntFinish:
+    case final state when state.didntFinish || state.isRunning:
       showImportDetails(context, ref, item);
     default:
       break;
@@ -211,12 +237,23 @@ Future<void> showImportDetails(BuildContext context, WidgetRef ref, ImportListIt
             children: [
               Text(failure?.title ?? item.statusLabel, style: theme.textTheme.titleLarge),
               const SizedBox(height: 4),
-              Text(item.name, style: theme.textTheme.bodySmall?.copyWith(color: tokens.palette.fg3)),
+              Text(
+                '${item.name} · read by ${item.readBy}',
+                key: const Key('ai_import_details_read_by'),
+                style: tokens.bodySmall.copyWith(color: tokens.palette.fg3),
+              ),
               const SizedBox(height: 12),
               Text(
                 failure?.message ??
                     item.failureMessage ??
-                    (item.state == ImportItemState.cancelled ? 'You stopped this import.' : ''),
+                    switch (item.state) {
+                      ImportItemState.cancelled => 'You stopped this import. Its files are kept for 7 days.',
+                      ImportItemState.uploading || ImportItemState.reading =>
+                        item.isHosted
+                            ? "NoMoreX AI is reading it. You can leave this screen; you'll be told when it's ready."
+                            : 'Keep NoMoreX open until it finishes.',
+                      _ => '',
+                    },
                 key: const Key('ai_import_details_message'),
                 style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
               ),
@@ -252,6 +289,17 @@ Future<void> showImportDetails(BuildContext context, WidgetRef ref, ImportListIt
                 ),
                 const SizedBox(height: 8),
               ],
+              if (item.canCancel)
+                FilledButton(
+                  key: const Key('ai_import_details_cancel'),
+                  style: tokens.secondaryButtonStyle,
+                  onPressed: () {
+                    Navigator.of(sheetContext).pop();
+                    cancelImport(context, ref, item);
+                  },
+                  child: const Text('Cancel import'),
+                ),
+              if (item.canDiscard)
               FilledButton(
                 key: const Key('ai_import_details_discard'),
                 style: tokens.secondaryButtonStyle,
@@ -277,7 +325,8 @@ void _snack(BuildContext context, String message) =>
 // -----------------------------------------------------------------------------
 
 /// The action at the end of an import's row, beside it rather than inside
-/// the tappable part, so it's its own semantics node.
+/// the tappable part, so it's its own semantics node. All are text actions,
+/// so they line up; Review, the one that needs the lifter, takes the accent.
 class _RowAction extends ConsumerWidget {
   const _RowAction({required this.item});
 
@@ -285,100 +334,101 @@ class _RowAction extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final tokens = NomorexTokens.of(context);
+    final palette = NomorexTokens.of(context).palette;
     final key = Key('ai_import_row_action_${item.importId}');
+    TextButton action(String label, VoidCallback onPressed, {bool accent = false}) => TextButton(
+      key: key,
+      style: accent
+          ? TextButton.styleFrom(foregroundColor: palette.primaryText, textStyle: const TextStyle(fontWeight: FontWeight.w600))
+          : null,
+      onPressed: onPressed,
+      child: Text(label),
+    );
     return switch (item.state) {
-      _ when item.canCancel => TextButton(
-        key: key,
-        onPressed: () => cancelImport(context, ref, item),
-        child: const Text('Cancel'),
+      _ when item.canCancel => action('Cancel', () => cancelImport(context, ref, item)),
+      ImportItemState.ready => action('Review', () => openImport(context, ref, item), accent: true),
+      ImportItemState.saved when item.savedProgramId != null || item.savedWorkoutId != null => action(
+        'Open',
+        () => openImport(context, ref, item),
       ),
-      ImportItemState.ready => FilledButton(
-        key: key,
-        // The theme's buttons fill their width; in a row this one fits its label.
-        style: tokens.secondaryButtonStyle.copyWith(
-          minimumSize: const WidgetStatePropertyAll(Size(64, 36)),
-          padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 14)),
-        ),
-        onPressed: () => openImport(context, ref, item),
-        child: const Text('Review'),
-      ),
-      ImportItemState.saved when item.savedProgramId != null || item.savedWorkoutId != null => TextButton(
-        key: key,
-        onPressed: () => openImport(context, ref, item),
-        child: const Text('Open'),
-      ),
-      final state when state.didntFinish && item.canTryAgain => TextButton(
-        key: key,
-        onPressed: () => tryImportAgain(context, ref, item),
-        child: const Text('Try again'),
-      ),
-      final state when state.didntFinish => TextButton(
-        key: key,
-        onPressed: () => showImportDetails(context, ref, item),
-        child: const Text('Details'),
-      ),
+      final state when state.didntFinish && item.canTryAgain => action('Try again', () => tryImportAgain(context, ref, item)),
+      final state when state.didntFinish => action('Details', () => showImportDetails(context, ref, item)),
       _ => const SizedBox.shrink(),
     };
   }
 }
 
-/// The status line and, while it runs, its progress.
-class _StatusLine extends StatelessWidget {
-  const _StatusLine({required this.item});
-
-  final ImportListItem item;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final style = theme.textTheme.bodySmall?.copyWith(
-      color: importStatusColor(context, item.state),
-      fontWeight: item.state == ImportItemState.ready ? FontWeight.w500 : null,
-    );
-    return Text(
-      item.state == ImportItemState.failed && item.failureMessage != null
-          ? '${item.statusLabel}: ${item.failureMessage}'
-          : item.statusLabel,
-      key: Key('ai_import_row_status_${item.importId}'),
-      style: style,
-      maxLines: 2,
-      overflow: TextOverflow.ellipsis,
-    );
-  }
-}
-
-class _Progress extends StatelessWidget {
-  const _Progress({required this.item});
+/// Upload progress, the one stage with real progress to show.
+class _UploadBar extends StatelessWidget {
+  const _UploadBar({required this.item});
 
   final ImportListItem item;
 
   @override
   Widget build(BuildContext context) {
     final palette = NomorexTokens.of(context).palette;
-    final reading = item.state == ImportItemState.reading;
-    return Row(
-      children: [
-        Expanded(
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(2),
-            child: LinearProgressIndicator(
-              value: reading ? null : item.uploadProgress,
-              minHeight: 4,
-              color: reading ? palette.primary : palette.fg2,
-              backgroundColor: palette.bg3,
-            ),
-          ),
-        ),
-        const SizedBox(width: 8),
-        ImportElapsed(since: item.run?.startedAt ?? item.startedAt),
-      ],
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(2),
+      child: LinearProgressIndicator(
+        value: item.uploadProgress,
+        minHeight: 4,
+        color: palette.fg2,
+        backgroundColor: palette.bg3,
+      ),
     );
   }
 }
 
-/// One import on a phone: status, name and status line, progress while it
-/// runs, and its action beside it.
+/// The first photo of an import still on this device, with its status as a
+/// badge, so imports running side by side can be told apart at a glance.
+/// Without a photo, the status tile alone.
+class ImportLeading extends StatelessWidget {
+  const ImportLeading({super.key, required this.item, this.size = 36});
+
+  final ImportListItem item;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final photo = item.run?.pages.where((p) => p.type.isImage).firstOrNull;
+    if (photo == null) return ImportStatusTile(state: item.state, size: size);
+    final palette = NomorexTokens.of(context).palette;
+    return SizedBox.square(
+      dimension: size + 4,
+      child: Stack(
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(NomorexSizes.radiusMd),
+            child: SizedBox.square(
+              dimension: size,
+              child: Image.memory(photo.bytes, fit: BoxFit.cover, cacheWidth: (size * 2).round(), gaplessPlayback: true),
+            ),
+          ),
+          Positioned(
+            right: 0,
+            bottom: 0,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(NomorexSizes.radiusSm + 2),
+                border: Border.all(color: palette.bg1, width: 2),
+              ),
+              child: ImportStatusTile(state: item.state, size: 20),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+bool _opens(ImportListItem item) =>
+    item.state == ImportItemState.ready ||
+    item.state == ImportItemState.saved ||
+    item.state.didntFinish ||
+    item.state.isRunning;
+
+/// One import on a phone: status, name and status line, upload progress, and
+/// its action beside it.
 class ImportRow extends ConsumerWidget {
   const ImportRow({super.key, required this.item});
 
@@ -387,7 +437,6 @@ class ImportRow extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
-    final opens = item.state == ImportItemState.ready || item.state == ImportItemState.saved || item.state.didntFinish;
     return GroupableTile(
       key: Key('ai_import_row_${item.importId}'),
       padding: const EdgeInsets.fromLTRB(16, 10, 8, 10),
@@ -395,11 +444,11 @@ class ImportRow extends ConsumerWidget {
         children: [
           Expanded(
             child: InkWell(
-              onTap: opens ? () => openImport(context, ref, item) : null,
+              onTap: _opens(item) ? () => openImport(context, ref, item) : null,
               borderRadius: BorderRadius.circular(NomorexSizes.radiusMd),
               child: Row(
                 children: [
-                  ImportStatusTile(state: item.state),
+                  ImportLeading(item: item, size: 32),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(
@@ -408,11 +457,14 @@ class ImportRow extends ConsumerWidget {
                         Text(
                           item.name,
                           style: theme.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w500),
-                          maxLines: 1,
+                          maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                         ),
-                        _StatusLine(item: item),
-                        if (item.state.isRunning) ...[const SizedBox(height: 6), _Progress(item: item)],
+                        ImportStatusText(item: item, withReason: true),
+                        if (item.state == ImportItemState.uploading) ...[
+                          const SizedBox(height: 6),
+                          _UploadBar(item: item),
+                        ],
                       ],
                     ),
                   ),
@@ -429,9 +481,10 @@ class ImportRow extends ConsumerWidget {
 }
 
 /// The desktop table's columns, shared by its header and rows.
-const _wideColumns = (status: 200.0, readBy: 140.0, started: 110.0, action: 112.0);
+const _wideColumns = (status: 260.0, started: 120.0, action: 104.0);
 
-/// The desktop table: import, status, who read it, when it started.
+/// The desktop table: import, status, when it started. Who read it is in
+/// the row's details.
 class ImportTable extends StatelessWidget {
   const ImportTable({super.key, required this.items});
 
@@ -448,14 +501,16 @@ class ImportTable extends StatelessWidget {
     return ListGroup(
       key: const Key('ai_import_table'),
       header: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        padding: const EdgeInsets.fromLTRB(16, 10, 8, 10),
         child: Row(
           children: [
+            const SizedBox(width: 52),
             head('Import'),
+            const SizedBox(width: 12),
             head('Status', width: _wideColumns.status),
-            head('Read by', width: _wideColumns.readBy),
+            const SizedBox(width: 12),
             head('Started', width: _wideColumns.started),
-            const SizedBox(width: 112),
+            SizedBox(width: _wideColumns.action),
           ],
         ),
       ),
@@ -472,16 +527,13 @@ class _TableRow extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
-    final muted = theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant);
-    final opens = item.state == ImportItemState.ready || item.state == ImportItemState.saved || item.state.didntFinish;
+    final tokens = NomorexTokens.of(context);
+    final muted = tokens.bodySmall.copyWith(color: tokens.palette.fg2);
     final detail = switch (item) {
       _ when item.state == ImportItemState.failed || item.state == ImportItemState.stopped => item.failureMessage,
       _ when item.type == 'program' => 'Program',
       _ when item.type == 'workout' => 'Workout',
-      _ => switch (item.job?.source?.label ?? item.run?.source.label) {
-        final label? when label != item.name => label,
-        _ => null,
-      },
+      _ => null,
     };
     return GroupableTile(
       padding: const EdgeInsets.fromLTRB(16, 10, 8, 10),
@@ -489,16 +541,18 @@ class _TableRow extends ConsumerWidget {
         children: [
           Expanded(
             child: InkWell(
-              onTap: opens ? () => openImport(context, ref, item) : null,
+              onTap: _opens(item) ? () => openImport(context, ref, item) : null,
               borderRadius: BorderRadius.circular(NomorexSizes.radiusMd),
               child: Row(
                 children: [
+                  SizedBox(width: 40, child: ImportLeading(item: item, size: 32)),
+                  const SizedBox(width: 12),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          item.name,
+                          item.shortName,
                           style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w500),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
@@ -510,36 +564,20 @@ class _TableRow extends ConsumerWidget {
                   const SizedBox(width: 12),
                   SizedBox(
                     width: _wideColumns.status,
-                    child: Row(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        ImportStatusTile(state: item.state, size: 24),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              Text(
-                                item.statusLabel,
-                                key: Key('ai_import_row_status_${item.importId}'),
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  color: importStatusColor(context, item.state),
-                                  fontWeight: item.state == ImportItemState.ready ? FontWeight.w500 : null,
-                                ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              if (item.state.isRunning) ...[const SizedBox(height: 4), _Progress(item: item)],
-                            ],
-                          ),
-                        ),
+                        ImportStatusText(item: item, maxLines: 1),
+                        if (item.state == ImportItemState.uploading) ...[
+                          const SizedBox(height: 4),
+                          _UploadBar(item: item),
+                        ],
                       ],
                     ),
                   ),
                   const SizedBox(width: 12),
-                  SizedBox(width: _wideColumns.readBy - 12, child: Text(item.readBy, style: muted)),
-                  const SizedBox(width: 12),
                   SizedBox(
-                    width: _wideColumns.started - 12,
+                    width: _wideColumns.started,
                     child: Text(importStartedLabel(item.startedAt, DateTime.now()), style: muted),
                   ),
                 ],

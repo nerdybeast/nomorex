@@ -80,6 +80,10 @@ class AiImportJob {
   /// The title the model gave a ready import.
   final String? resultTitle;
 
+  /// Whether the import has a name of its own yet: what it was saved as, or
+  /// the title it was read with.
+  bool get hasTitle => [savedName, resultTitle].any((n) => n != null && n.trim().isNotEmpty);
+
   /// What the import list calls this import: what it became, else its files.
   String get displayName {
     for (final name in [savedName, resultTitle]) {

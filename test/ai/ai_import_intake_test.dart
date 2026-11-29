@@ -227,6 +227,24 @@ void main() {
     });
   });
 
+  group('dropped files', () {
+    test('PDFs go through the PDF checks, images through the image ones', () async {
+      await notifier().addDropped([_pdf('week 2.pdf', ''), _pdf('week 1.pdf', '')]);
+      expect(state().pages.map((p) => p.name), ['week 1.pdf', 'week 2.pdf']);
+
+      notifier().reset();
+      await notifier().addDropped([_png('a.png'), _png('b.PNG')]);
+      expect(state().pages, hasLength(2));
+      expect(state().hasImages, isTrue);
+    });
+
+    test('a mix of PDFs and images is refused, adding nothing', () async {
+      await notifier().addDropped([_pdf('plan.pdf', ''), _png('a.png')]);
+      expect(state().pages, isEmpty);
+      expect(state().error, contains('Drop either PDFs or images.'));
+    });
+  });
+
   group('PDFs or images, never both', () {
     test('images can\'t be added to PDFs', () async {
       await notifier().addPdfs([_pdf('plan.pdf', '')]);

@@ -131,7 +131,7 @@ void main() {
     expect(find.text('week 1.pdf'), findsOneWidget);
     expect(find.text('week 2.pdf'), findsOneWidget);
     expect(find.textContaining('2 pages'), findsOneWidget);
-    expect(find.text('3/10 pages'), findsOneWidget);
+    expect(find.text('3/10 PAGES'), findsOneWidget);
     expect(find.text('Add PDFs'), findsOneWidget);
     expect(_enabled(tester, 'ai_import_add_more'), isTrue);
     expect(find.text('Import 2 PDFs'), findsOneWidget);
@@ -141,7 +141,7 @@ void main() {
   testWidgets('a PDF with no name or page count is numbered, and counted as a file', (tester) async {
     await _pump(tester, ImportIntakeState(pages: [_pdf(name: 'a.pdf', pages: 1), _pdf()]));
     expect(find.text('PDF 2'), findsOneWidget);
-    expect(find.text('2 files'), findsOneWidget);
+    expect(find.text('2 FILES'), findsOneWidget);
   });
 
   testWidgets('as many PDFs as the page cap blocks adding more', (tester) async {

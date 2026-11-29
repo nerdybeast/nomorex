@@ -309,6 +309,15 @@ void main() {
 
     expect(find.byKey(const Key('sidebar_imports')), findsOneWidget);
     expect(_inSidebar('IMPORTS'), findsOneWidget);
+    // Ready to review comes first, with its own mark rather than the live dot.
+    expect(
+      tester.getTopLeft(find.byKey(const ValueKey('sidebar_import_b'))).dy,
+      lessThan(tester.getTopLeft(find.byKey(const ValueKey('sidebar_import_a'))).dy),
+    );
+    expect(
+      find.descendant(of: find.byKey(const ValueKey('sidebar_import_b')), matching: find.byIcon(Icons.checklist)),
+      findsOneWidget,
+    );
     await tester.tap(find.byKey(const ValueKey('sidebar_import_b')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));

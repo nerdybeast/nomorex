@@ -260,7 +260,7 @@ void main() {
         path: ImportPath.local,
         items: [_reading('a', provider: CloudAiProvider.anthropic), _uploading('b')],
       );
-      expect(find.text('Reading with Claude'), findsOneWidget);
+      expect(find.text('Reading with Claude · usually 1–2 min'), findsOneWidget, reason: 'an expectation, not a stopwatch');
       expect(find.text('Uploading 2 of 3'), findsOneWidget);
       expect(find.textContaining('Nothing imported yet.'), findsNothing);
       expect(find.textContaining("It's read in a minute or two."), findsNothing);
@@ -316,17 +316,25 @@ void main() {
       expect(find.text('AI assistant settings'), findsOneWidget);
     });
 
-    testWidgets('filters by where imports ended up', (tester) async {
+    testWidgets('filters appear once the list is long, and failures leave out cancels', (tester) async {
+      final few = [_reading('a'), _job('r', 'ready', ImportItemState.ready), _job('c', 'cancelled', ImportItemState.cancelled)];
+      await _pump(tester, path: ImportPath.local, items: few);
+      expect(find.byKey(const Key('ai_import_filter_all')), findsNothing, reason: 'three imports need no filters');
+
       await _pump(
         tester,
         path: ImportPath.local,
-        items: [_reading('a'), _job('r', 'ready', ImportItemState.ready), _job('c', 'cancelled', ImportItemState.cancelled)],
+        items: [
+          ...few,
+          _job('f', 'failed', ImportItemState.failed, code: 'model_error'),
+          for (var i = 0; i < 5; i++) _job('s$i', 'accepted', ImportItemState.saved),
+        ],
       );
-      await tester.tap(find.byKey(const Key('ai_import_filter_didntFinish')));
+      await tester.tap(find.byKey(const Key('ai_import_filter_failed')));
       await tester.pumpAndSettle();
-      expect(find.text('Cancelled'), findsOneWidget);
+      expect(find.byKey(const Key('ai_import_row_f')), findsOneWidget);
+      expect(find.text('Cancelled'), findsNothing);
       expect(find.text('Ready to review'), findsNothing);
-      expect(find.text('week-1.pdf + 3 more'), findsNothing);
     });
 
     testWidgets('fits a phone without overflowing', (tester) async {
@@ -341,7 +349,7 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('a desktop window shows a table with who read each import', (tester) async {
+    testWidgets('a desktop window shows a table; who read an import is in its details', (tester) async {
       tester.view.physicalSize = const Size(1280, 900);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
@@ -351,9 +359,15 @@ void main() {
         items: [_reading('a', provider: CloudAiProvider.anthropic), _job('r', 'ready', ImportItemState.ready)],
       );
       expect(find.byKey(const Key('ai_import_table')), findsOneWidget);
-      expect(find.text('Claude, your key'), findsOneWidget);
-      expect(find.text('NoMoreX AI'), findsOneWidget);
+      expect(find.text('READ BY'), findsNothing);
       expect(tester.takeException(), isNull);
+
+      await tester.tap(find.textContaining('week-1.pdf + 3 more'));
+      // A spinner is on screen, so pump rather than settle.
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.textContaining('read by Claude, your key'), findsOneWidget);
+      expect(find.byKey(const Key('ai_import_details_cancel')), findsOneWidget);
     });
   });
 

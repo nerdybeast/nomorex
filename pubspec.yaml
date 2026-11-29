@@ -63,6 +63,7 @@ dependencies:
   schemantic: ^1.0.0
   wakelock_plus: ^1.8.2
   path_provider: ^2.1.6
+  desktop_drop: ^0.8.0
 dev_dependencies:
   flutter_test:
     sdk: flutter
