@@ -417,4 +417,24 @@ class MlKitGenAiHostApi {
     ;
     return pigeonVar_replyValue! as MlKitGenerateResponse;
   }
+
+  /// Tokens [prompt] takes as input, compared with `tokenLimit` (which covers
+  /// input and output together). Null when the model can't count right now.
+  Future<int?> countTokens(String prompt) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.genkit_mlkit_genai.MlKitGenAiHostApi.countTokens$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[prompt]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: true,
+    )
+    ;
+    return pigeonVar_replyValue as int?;
+  }
 }

@@ -28,6 +28,9 @@ enum AiErrorCode {
   /// The model declined, usually from a safety filter.
   refused,
 
+  /// The on-device model doesn't support the device's language.
+  unsupportedLanguage,
+
   /// The run was stopped before it finished, usually by the lifter.
   cancelled,
 
@@ -69,6 +72,8 @@ String aiErrorMessage(AiErrorCode code, CloudAiProvider? provider) {
     AiErrorCode.network => "Couldn't reach ${name ?? 'the model'}. Check your connection and try again.",
     AiErrorCode.tooLong => 'That was too much for ${name ?? 'the on-device model'} to read in one go.',
     AiErrorCode.refused => '${name ?? 'The model'} declined to answer that.',
+    AiErrorCode.unsupportedLanguage =>
+      "${name ?? 'The on-device model'} doesn't support your device's language yet.",
     AiErrorCode.cancelled => 'Stopped.',
     AiErrorCode.unknown => "Something went wrong with ${name ?? 'the on-device model'}. Try again in a moment.",
   };
@@ -128,7 +133,9 @@ AiErrorCode _codeFor(Object error) {
           ? AiErrorCode.billing
           : AiErrorCode.rateLimited,
     StatusCode.invalidArgument || StatusCode.failedPrecondition || StatusCode.outOfRange =>
-      mentions(billingWords)
+      mentions(['unsupported language'])
+          ? AiErrorCode.unsupportedLanguage
+          : mentions(billingWords)
           ? AiErrorCode.billing
           : mentions(tooLongWords)
           ? AiErrorCode.tooLong

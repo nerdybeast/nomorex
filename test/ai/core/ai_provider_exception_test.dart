@@ -61,6 +61,21 @@ void main() {
           AiErrorCode.tooLong);
     });
 
+    test("Apple Intelligence's unsupported language has its own wording", () {
+      final e = aiExceptionFrom(
+        GenkitException('Unsupported language or locale on device: ja-JP', status: StatusCode.invalidArgument),
+      );
+      expect(e.code, AiErrorCode.unsupportedLanguage);
+      expect(e.message, "The on-device model doesn't support your device's language yet.");
+    });
+
+    test('an on-device timeout is a passing outage', () {
+      expect(
+        aiExceptionFrom(GenkitException('Apple Intelligence timed out: x', status: StatusCode.deadlineExceeded)).code,
+        AiErrorCode.unavailable,
+      );
+    });
+
     test('anything else is unknown, and an existing exception passes through', () {
       expect(codeOf(ex(StatusCode.invalidArgument, 'bad request')), AiErrorCode.unknown);
       expect(codeOf(StateError('?')), AiErrorCode.unknown);

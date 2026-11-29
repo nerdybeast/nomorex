@@ -6,6 +6,7 @@ import '../../programs/utils/program_edit_summary.dart';
 import '../../workouts/models/workout.dart';
 import '../core/ai_generate.dart';
 import '../core/ai_task.dart';
+import '../core/token_budget.dart';
 
 /// Which field a suggestion fills (Stage 9, #191).
 enum SuggestField {
@@ -103,19 +104,34 @@ SchemanticType<Map<String, dynamic>> _schema(SuggestField field) => SchemanticTy
 /// Asks the on-device model on [route] for [field], from [outline]. Returns
 /// the cleaned suggestion, or null when the model gave nothing usable.
 /// Failures come out as `AiProviderException`, like every model call.
+///
+/// With [counter], the outline is trimmed from the end until the request fits
+/// the model's context window (#204).
 Future<String?> suggestText(
   Genkit ai,
   AiRoute route, {
   required SuggestField field,
   required SuggestSubject subject,
   required String outline,
+  OnDeviceTokenCounter? counter,
 }) async {
+  final schema = _schema(field);
+  final lines = outline.split('\n');
+  final heading = subject == SuggestSubject.workout ? 'Workout' : 'Program';
+  final prompt = await fitPrompt(
+    counter: counter,
+    system: _system,
+    schema: schema.jsonSchema(),
+    maxOutputTokens: field.maxOutputTokens,
+    lines: lines.length,
+    build: (keep) => '${_instruction(field, subject)}\n\n$heading:\n${lines.take(keep).join('\n')}',
+  );
   final reply = await generateWithRoute(
     ai,
     route,
     system: _system,
-    prompt: '${_instruction(field, subject)}\n\n${subject == SuggestSubject.workout ? 'Workout' : 'Program'}:\n$outline',
-    outputSchema: _schema(field),
+    prompt: prompt,
+    outputSchema: schema,
     config: {'maxOutputTokens': field.maxOutputTokens, 'temperature': 0.7},
     timeout: const Duration(seconds: 45),
   );

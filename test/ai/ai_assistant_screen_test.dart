@@ -240,6 +240,13 @@ void main() {
       expect(download.starts.count, 1);
     });
 
+    testWidgets("a language the model doesn't support says so, with no switch", (tester) async {
+      await Harness().pump(tester, onDevice: const OnDeviceStatus(OnDeviceAvailability.unsupportedLanguage));
+      expect(find.text("Gemini Nano doesn't speak your language yet"), findsOneWidget);
+      expect(find.text('Ready'), findsNothing);
+      expect(find.byKey(const Key('ai_suggestions_switch')), findsNothing);
+    });
+
     testWidgets('turned off', (tester) async {
       await Harness().pump(tester, onDevice: const OnDeviceStatus(OnDeviceAvailability.disabled));
       expect(find.text('Gemini Nano is off'), findsOneWidget);

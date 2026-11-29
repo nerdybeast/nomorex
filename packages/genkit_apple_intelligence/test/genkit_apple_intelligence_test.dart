@@ -8,9 +8,10 @@ import 'package:schemantic/schemantic.dart';
 
 /// Answers the bridge in Dart, recording each request.
 class FakeApple implements AppleIntelligenceApi {
-  FakeApple({this.reply = 'OK', this.errors = const []});
+  FakeApple({this.reply = 'OK', this.errors = const [], this.outputTokens = 5});
 
   String reply;
+  int? outputTokens;
 
   /// Thrown by the first calls, in order.
   List<PlatformException> errors;
@@ -23,7 +24,7 @@ class FakeApple implements AppleIntelligenceApi {
   Future<AppleGenerateResponse> generate(AppleGenerateRequest request) async {
     requests.add(request);
     if (requests.length <= errors.length) throw errors[requests.length - 1];
-    return AppleGenerateResponse(text: reply, inputTokens: 40, outputTokens: 5, schemaGaps: const []);
+    return AppleGenerateResponse(text: reply, inputTokens: 40, outputTokens: outputTokens, schemaGaps: const []);
   }
 
   @override
@@ -77,6 +78,32 @@ void main() {
     expect(fake.requests.single.temperature, 0.2);
   });
 
+  test("clamps the temperature to Apple's 0 to 1", () async {
+    final fake = FakeApple();
+    await genkitWith(fake).generate(model: model, prompt: 'Hi', config: {'temperature': 1.6});
+    expect(fake.requests.single.temperature, 1.0);
+  });
+
+  test('a reply that reached the cap is cut off, not finished', () async {
+    final cut = await genkitWith(FakeApple(outputTokens: 64)).generate(
+      model: model,
+      prompt: 'Hi',
+      config: {'maxOutputTokens': 64},
+    );
+    expect(cut.finishReason, FinishReason.length);
+
+    final whole = await genkitWith(FakeApple(outputTokens: 63)).generate(
+      model: model,
+      prompt: 'Hi',
+      config: {'maxOutputTokens': 64},
+    );
+    expect(whole.finishReason, FinishReason.stop);
+
+    // Before iOS / macOS 26.4 there's no count, so nothing to go on.
+    final uncounted = await genkitWith(FakeApple(outputTokens: null)).generate(model: model, prompt: 'Hi');
+    expect(uncounted.finishReason, FinishReason.stop);
+  });
+
   test('structured output sends the JSON schema for guided generation', () async {
     final fake = FakeApple(reply: '{"title":"Heavy Day"}');
     final result = await genkitWith(fake).generate(
@@ -127,6 +154,8 @@ void main() {
       ('tooLong', StatusCode.invalidArgument, 'context window'),
       ('rateLimited', StatusCode.resourceExhausted, 'Rate limit'),
       ('unavailable', StatusCode.unavailable, 'unavailable'),
+      ('unsupportedLanguage', StatusCode.invalidArgument, 'Unsupported language'),
+      ('timeout', StatusCode.deadlineExceeded, 'timed out'),
       ('failed', StatusCode.unknown, 'failed'),
     ]) {
       test(code, () {

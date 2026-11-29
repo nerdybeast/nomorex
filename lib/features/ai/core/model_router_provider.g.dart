@@ -373,6 +373,65 @@ abstract class _$OnDeviceDownloadNotifier extends $Notifier<OnDeviceDownload> {
   }
 }
 
+/// Watched by AI assistant while it's open: re-reads Apple Intelligence's
+/// status every few seconds while Apple says the model is still preparing
+/// (`modelNotReady`, which resolves on its own), so Ready appears without
+/// leaving the screen. Gemini Nano and Chrome re-read themselves while they
+/// download; Apple gives no progress to follow, so it's only polled here.
+
+@ProviderFor(appleStatusWhileOpen)
+final appleStatusWhileOpenProvider = AppleStatusWhileOpenProvider._();
+
+/// Watched by AI assistant while it's open: re-reads Apple Intelligence's
+/// status every few seconds while Apple says the model is still preparing
+/// (`modelNotReady`, which resolves on its own), so Ready appears without
+/// leaving the screen. Gemini Nano and Chrome re-read themselves while they
+/// download; Apple gives no progress to follow, so it's only polled here.
+
+final class AppleStatusWhileOpenProvider
+    extends $FunctionalProvider<void, void, void>
+    with $Provider<void> {
+  /// Watched by AI assistant while it's open: re-reads Apple Intelligence's
+  /// status every few seconds while Apple says the model is still preparing
+  /// (`modelNotReady`, which resolves on its own), so Ready appears without
+  /// leaving the screen. Gemini Nano and Chrome re-read themselves while they
+  /// download; Apple gives no progress to follow, so it's only polled here.
+  AppleStatusWhileOpenProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'appleStatusWhileOpenProvider',
+        isAutoDispose: true,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$appleStatusWhileOpenHash();
+
+  @$internal
+  @override
+  $ProviderElement<void> $createElement($ProviderPointer pointer) =>
+      $ProviderElement(pointer);
+
+  @override
+  void create(Ref ref) {
+    return appleStatusWhileOpen(ref);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(void value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<void>(value),
+    );
+  }
+}
+
+String _$appleStatusWhileOpenHash() =>
+    r'973663b5bbe36597e5ef62d29b1005651cbb9349';
+
 /// Whether the on-device model can run here, from whichever platform this is:
 /// Apple Intelligence (iOS, macOS), Gemini Nano (Android) or Chrome's built-in
 /// AI (web). Null where there's none to ask (Linux, Windows) and while the
@@ -432,6 +491,68 @@ final class OnDeviceAvailabilityProvider
 
 String _$onDeviceAvailabilityHash() =>
     r'9e74e83b71591050d2023bcfacb539e5fcd8cc93';
+
+/// Counts a request against the on-device model's context window on this
+/// platform, or null where it can't (no model ready, or an OS too old to
+/// count). The suggestion helpers trim their prompt to fit with it
+/// (`fitPrompt`).
+
+@ProviderFor(onDeviceTokenCounter)
+final onDeviceTokenCounterProvider = OnDeviceTokenCounterProvider._();
+
+/// Counts a request against the on-device model's context window on this
+/// platform, or null where it can't (no model ready, or an OS too old to
+/// count). The suggestion helpers trim their prompt to fit with it
+/// (`fitPrompt`).
+
+final class OnDeviceTokenCounterProvider
+    extends
+        $FunctionalProvider<
+          OnDeviceTokenCounter?,
+          OnDeviceTokenCounter?,
+          OnDeviceTokenCounter?
+        >
+    with $Provider<OnDeviceTokenCounter?> {
+  /// Counts a request against the on-device model's context window on this
+  /// platform, or null where it can't (no model ready, or an OS too old to
+  /// count). The suggestion helpers trim their prompt to fit with it
+  /// (`fitPrompt`).
+  OnDeviceTokenCounterProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'onDeviceTokenCounterProvider',
+        isAutoDispose: false,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$onDeviceTokenCounterHash();
+
+  @$internal
+  @override
+  $ProviderElement<OnDeviceTokenCounter?> $createElement(
+    $ProviderPointer pointer,
+  ) => $ProviderElement(pointer);
+
+  @override
+  OnDeviceTokenCounter? create(Ref ref) {
+    return onDeviceTokenCounter(ref);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(OnDeviceTokenCounter? value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<OnDeviceTokenCounter?>(value),
+    );
+  }
+}
+
+String _$onDeviceTokenCounterHash() =>
+    r'b705143b015b91dc6b7e39d0b983d61e4f2bdbed';
 
 /// Which model runs [task] right now, or null when nothing can: the feature
 /// hides itself then. Also null while the settings are still loading, so a

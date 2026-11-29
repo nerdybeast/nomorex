@@ -81,11 +81,42 @@ class BrowserChromeAi implements ChromeAiApi {
     try {
       final options = schema == null ? null : ({'responseConstraint': schema}.jsify()! as JSObject);
       final text = await _guard(() => session.prompt(prompt, options).toDart);
-      // `inputUsage` in current Chrome, `contextUsage` before it.
-      final usage = (session['inputUsage'] ?? session['contextUsage']) as JSNumber?;
+      // `contextUsage` in current Chrome, `inputUsage` before it.
+      final usage = (session['contextUsage'] ?? session['inputUsage']) as JSNumber?;
       return ChromeAiReply(text.toDart, inputTokens: usage?.toDartDouble.round());
     } finally {
       session.destroy();
+    }
+  }
+
+  @override
+  Future<({int used, int window})?> measure({
+    String? system,
+    required String prompt,
+    Map<String, dynamic>? schema,
+  }) async {
+    final api = _languageModel;
+    if (api == null) return null;
+    try {
+      final session = await api.create(_options(system: system)).toDart;
+      try {
+        // Current Chrome: measureContextUsage / contextWindow / contextUsage.
+        // Older builds: measureInputUsage / inputQuota / inputUsage.
+        final method = session.has('measureContextUsage') ? 'measureContextUsage' : 'measureInputUsage';
+        if (!session.has(method)) return null;
+        final window = (session['contextWindow'] ?? session['inputQuota']) as JSNumber?;
+        if (window == null) return null;
+        // The session already holds the system prompt.
+        final base = ((session['contextUsage'] ?? session['inputUsage']) as JSNumber?)?.toDartDouble ?? 0;
+        final options = schema == null ? null : ({'responseConstraint': schema}.jsify()! as JSObject);
+        final promise = session.callMethod<JSPromise<JSNumber>>(method.toJS, prompt.toJS, options);
+        final measured = (await promise.toDart).toDartDouble;
+        return (used: (base + measured).round(), window: window.toDartDouble.round());
+      } finally {
+        session.destroy();
+      }
+    } catch (_) {
+      return null;
     }
   }
 

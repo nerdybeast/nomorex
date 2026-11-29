@@ -40,6 +40,7 @@ Future<ExerciseSuggestionsResult> exerciseSuggestions(
       source: ExerciseSuggestSource(noun: noun, outline: outline),
       catalog: catalog,
       excludeIds: {for (final id in excludedIds.split(',')) if (id.isNotEmpty) id},
+      counter: ref.read(onDeviceTokenCounterProvider),
     );
     return (suggestions: suggestions, failure: null);
   } on AiProviderException catch (e) {

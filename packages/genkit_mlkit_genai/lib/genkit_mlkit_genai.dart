@@ -31,6 +31,10 @@ abstract interface class MlKitGenAiApi {
   Future<MlKitModelStatus> status();
   Future<void> startDownload();
   Future<MlKitGenerateResponse> generate(MlKitGenerateRequest request);
+
+  /// Tokens [prompt] takes as input, or null when the model can't count.
+  /// Compare with `MlKitModelStatus.tokenLimit` plus the reply cap.
+  Future<int?> countTokens(String prompt);
 }
 
 /// The real bridge to ML Kit.
@@ -66,6 +70,9 @@ class MlKitGenAi implements MlKitGenAiApi {
 
   @override
   Future<MlKitGenerateResponse> generate(MlKitGenerateRequest request) => _host.generate(request);
+
+  @override
+  Future<int?> countTokens(String prompt) => _host.countTokens(prompt);
 }
 
 /// Defines Gemini Nano on [ai] as [kMlKitGenAiModel].

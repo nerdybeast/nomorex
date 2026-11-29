@@ -18,6 +18,7 @@ OnDeviceStatus onDeviceStatusFromApple(AppleModelStatus status) => switch (statu
   ),
   AppleModelAvailability.appleIntelligenceNotEnabled => const OnDeviceStatus(OnDeviceAvailability.disabled),
   AppleModelAvailability.modelNotReady => const OnDeviceStatus(OnDeviceAvailability.downloading),
+  AppleModelAvailability.unsupportedLanguage => const OnDeviceStatus(OnDeviceAvailability.unsupportedLanguage),
   AppleModelAvailability.deviceNotEligible ||
   AppleModelAvailability.unsupportedOS ||
   AppleModelAvailability.unavailable => OnDeviceStatus.unsupported,

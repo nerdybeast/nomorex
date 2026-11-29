@@ -23,6 +23,7 @@ MlKitModelStatus mlKitStatus(MlKitModelAvailability a, {int? done, int? total}) 
   availability: a,
   bytesDownloaded: done,
   bytesToDownload: total,
+  tokenLimit: a == MlKitModelAvailability.available ? 4000 : null,
   sdkInt: 36,
   deviceModel: 'Pixel 10',
 );
@@ -49,6 +50,9 @@ class FakeMlKit implements MlKitGenAiApi {
     prompts.add(request.prompt);
     return MlKitGenerateResponse(text: '{"title":"Leg Day"}', cutOff: false);
   }
+
+  @override
+  Future<int?> countTokens(String prompt) async => prompt.length ~/ 4;
 }
 
 /// Chrome's Prompt API answered in Dart.
@@ -81,6 +85,13 @@ class FakeChrome implements ChromeAiApi {
     schemas.add(schema);
     return const ChromeAiReply('{"title":"Leg Day"}', inputTokens: 90);
   }
+
+  @override
+  Future<({int used, int window})?> measure({
+    String? system,
+    required String prompt,
+    Map<String, dynamic>? schema,
+  }) async => (used: prompt.length ~/ 4, window: 4096);
 }
 
 final titleSchema = SchemanticType.from<Map<String, dynamic>>(
@@ -163,6 +174,13 @@ void main() {
       expect(mlKit.prompts.single, contains('Answer with JSON data only'));
     });
 
+    test("counts with ML Kit's countTokens against its token limit", () async {
+      final container = containerFor(FakeMlKit(MlKitModelAvailability.available));
+      await container.read(mlKitModelStatusProvider.future);
+      final m = await container.read(onDeviceTokenCounterProvider)!.measure(prompt: 'x' * 400);
+      expect(m, (used: 100, window: 4000));
+    });
+
     test('a downloadable model is offered, and the download shows as downloading at once', () async {
       final mlKit = FakeMlKit(MlKitModelAvailability.downloadable);
       final container = containerFor(mlKit);
@@ -195,6 +213,13 @@ void main() {
       container.listen(onDeviceAvailabilityProvider, (_, _) {});
       return container;
     }
+
+    test("measures with Chrome's measureContextUsage against its context window", () async {
+      final container = containerFor(FakeChrome(ChromeAiAvailability.available));
+      await container.read(chromeAiAvailabilityProvider.future);
+      final m = await container.read(onDeviceTokenCounterProvider)!.measure(prompt: 'x' * 400);
+      expect(m, (used: 100, window: 4096));
+    });
 
     test('a ready model takes the small tasks; the schema becomes responseConstraint', () async {
       final chrome = FakeChrome(ChromeAiAvailability.available);

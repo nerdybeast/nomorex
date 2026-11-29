@@ -70,6 +70,7 @@ class _OnDeviceGroup extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final status = ref.watch(onDeviceAvailabilityProvider) ?? OnDeviceStatus.unsupported;
+    ref.watch(appleStatusWhileOpenProvider);
     final label = onDeviceModelLabel();
     final tokens = NomorexTokens.of(context);
     final where = kIsWeb ? ' in this browser' : '';
@@ -118,6 +119,13 @@ class _OnDeviceGroup extends ConsumerWidget {
         null,
         null,
       ),
+      OnDeviceAvailability.unsupportedLanguage => (
+        _deviceIcon,
+        "$label doesn't speak your language yet",
+        "It doesn't support your device's language, so suggestions stay hidden. Imports still work with your own key.",
+        null,
+        null,
+      ),
       OnDeviceAvailability.unsupported => (
         Icons.phonelink_erase_outlined,
         'No on-device model here',
@@ -156,7 +164,10 @@ class _OnDeviceGroup extends ConsumerWidget {
             ],
           ),
         ),
-        if (label != null && status.availability != OnDeviceAvailability.unsupported) const _SuggestionsSwitch(),
+        if (label != null &&
+            status.availability != OnDeviceAvailability.unsupported &&
+            status.availability != OnDeviceAvailability.unsupportedLanguage)
+          const _SuggestionsSwitch(),
       ],
     );
   }
@@ -646,7 +657,8 @@ class _TryOnDeviceState extends ConsumerState<_TryOnDevice> {
         system: 'You name strength training workouts.',
         prompt: 'Name this workout: Back Squat 5x5 @ 80%, Romanian Deadlift 3x8, Walking Lunge 3x12.',
         outputSchema: _titleSchema,
-        config: {'maxOutputTokens': 64},
+        // Room for a JSON reply: at 64 a structured answer was often cut off.
+        config: {'maxOutputTokens': 256},
       );
       final usage = reply.usage;
       result =

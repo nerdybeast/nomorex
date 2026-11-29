@@ -1,3 +1,4 @@
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -22,11 +23,15 @@ AppleModelStatus appleStatus(AppleModelAvailability availability) =>
 class FakeApple implements AppleIntelligenceApi {
   FakeApple(this.availability);
 
-  final AppleModelAvailability availability;
+  AppleModelAvailability availability;
   final requests = <AppleGenerateRequest>[];
+  var statusReads = 0;
 
   @override
-  Future<AppleModelStatus> status() async => appleStatus(availability);
+  Future<AppleModelStatus> status() async {
+    statusReads++;
+    return appleStatus(availability);
+  }
 
   @override
   Future<AppleGenerateResponse> generate(AppleGenerateRequest request) async {
@@ -66,6 +71,7 @@ void main() {
     expect(onDeviceStatusFromApple(appleStatus(AppleModelAvailability.available)).modelName, kAppleIntelligenceModel);
     expect(of(AppleModelAvailability.appleIntelligenceNotEnabled), OnDeviceAvailability.disabled);
     expect(of(AppleModelAvailability.modelNotReady), OnDeviceAvailability.downloading);
+    expect(of(AppleModelAvailability.unsupportedLanguage), OnDeviceAvailability.unsupportedLanguage);
     for (final a in [
       AppleModelAvailability.deviceNotEligible,
       AppleModelAvailability.unsupportedOS,
@@ -77,6 +83,37 @@ void main() {
 
   group('on an Apple device', () {
     setUp(() => debugDefaultTargetPlatformOverride = TargetPlatform.iOS);
+
+    test("while AI assistant is open, a preparing model is re-read until it's ready", () {
+      fakeAsync((async) {
+        final apple = FakeApple(AppleModelAvailability.modelNotReady);
+        final container = containerFor(apple);
+        final sub = container.listen(appleStatusWhileOpenProvider, (_, _) {});
+        container.listen(appleModelStatusProvider, (_, _) {});
+        async.flushMicrotasks();
+        expect(apple.statusReads, 1, reason: 'first read');
+
+        async.elapse(const Duration(seconds: 5));
+        expect(apple.statusReads, 2, reason: 'after 5s');
+
+        apple.availability = AppleModelAvailability.available;
+        async.elapse(const Duration(seconds: 5));
+        expect(container.read(appleModelStatusProvider).value?.availability, AppleModelAvailability.available);
+        final reads = apple.statusReads;
+        async.elapse(const Duration(seconds: 30));
+        expect(apple.statusReads, reads, reason: 'ready: no more polling');
+
+        // Closing the screen stops it too.
+        apple.availability = AppleModelAvailability.modelNotReady;
+        container.invalidate(appleModelStatusProvider);
+        async.elapse(Duration.zero);
+        sub.close();
+        async.elapse(Duration.zero);
+        final afterClose = apple.statusReads;
+        async.elapse(const Duration(seconds: 30));
+        expect(apple.statusReads, afterClose, reason: 'after close');
+      });
+    });
 
     test('the small tasks route to Apple Intelligence, and imports still need a key', () async {
       final container = containerFor(FakeApple(AppleModelAvailability.available));

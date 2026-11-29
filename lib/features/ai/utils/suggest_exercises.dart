@@ -10,6 +10,7 @@ import '../../programs/utils/program_edit_summary.dart';
 import '../../workouts/models/workout.dart';
 import '../core/ai_generate.dart';
 import '../core/ai_task.dart';
+import '../core/token_budget.dart';
 import 'suggest_text.dart';
 
 /// What the exercise picker suggests from (Stage 10, #192): the workout or day
@@ -128,31 +129,68 @@ final _schema = SchemanticType.from<Map<String, dynamic>>(
 /// row, is retired, or is already in the workout ([excludeIds]) is dropped,
 /// so nothing invented ever reaches the picker and nothing is created.
 /// Failures come out as `AiProviderException`, like every model call.
+///
+/// With [counter], the prompt is trimmed until it fits the model's context
+/// window (#204): see [exerciseLinePriority] for what goes first.
 Future<List<ExerciseSuggestion>> suggestExercises(
   Genkit ai,
   AiRoute route, {
   required ExerciseSuggestSource source,
   required List<Exercise> catalog,
   Set<String> excludeIds = const {},
+  OnDeviceTokenCounter? counter,
 }) async {
   final shortlist = exerciseShortlist(catalog, excludeIds: excludeIds);
-  if (source.outline.trim().isEmpty || shortlist.isEmpty) return const [];
+  final outline = [for (final l in source.outline.split('\n')) if (l.trim().isNotEmpty) l];
+  if (outline.isEmpty || shortlist.isEmpty) return const [];
   final noun = source.noun;
+  final priority = exerciseLinePriority(outline.length, shortlist.length);
+  const maxOutputTokens = 200;
+  final prompt = await fitPrompt(
+    counter: counter,
+    system: _system,
+    schema: _schema.jsonSchema(),
+    maxOutputTokens: maxOutputTokens,
+    lines: priority.length,
+    build: (keep) {
+      final kept = priority.take(keep).toSet();
+      return 'Suggest up to $kMaxExerciseSuggestions exercises from the catalog that would round out this $noun, '
+          'each with a reason of at most 8 words.\n\n'
+          '${noun[0].toUpperCase()}${noun.substring(1)}:\n'
+          '${[for (var i = 0; i < outline.length; i++) if (kept.contains((outline: true, index: i))) outline[i]].join('\n')}\n\n'
+          'Catalog:\n'
+          '${[for (var i = 0; i < shortlist.length; i++) if (kept.contains((outline: false, index: i))) shortlist[i]].join('\n')}';
+    },
+  );
   final reply = await generateWithRoute(
     ai,
     route,
     system: _system,
-    prompt:
-        'Suggest up to $kMaxExerciseSuggestions exercises from the catalog that would round out this $noun, '
-        'each with a reason of at most 8 words.\n\n'
-        '${noun[0].toUpperCase()}${noun.substring(1)}:\n${source.outline}\n\n'
-        'Catalog:\n${shortlist.join('\n')}',
+    prompt: prompt,
     outputSchema: _schema,
-    config: {'maxOutputTokens': 200, 'temperature': 0.5},
+    config: {'maxOutputTokens': maxOutputTokens, 'temperature': 0.5},
     timeout: const Duration(seconds: 45),
   );
   return matchExerciseSuggestions(reply.output?['suggestions'], catalog, excludeIds: excludeIds);
 }
+
+/// The order an exercise prompt's lines survive trimming, most important
+/// first: the workout's first exercise, the first [kCatalogFloor] catalog
+/// names, the rest of the workout, then the rest of the catalog. So the
+/// catalog's tail goes first, then the workout's, and a prompt is never left
+/// with nothing to choose from or nothing to go on.
+List<({bool outline, int index})> exerciseLinePriority(int outlineLines, int catalogLines) {
+  final floor = catalogLines < kCatalogFloor ? catalogLines : kCatalogFloor;
+  return [
+    if (outlineLines > 0) (outline: true, index: 0),
+    for (var i = 0; i < floor; i++) (outline: false, index: i),
+    for (var i = 1; i < outlineLines; i++) (outline: true, index: i),
+    for (var i = floor; i < catalogLines; i++) (outline: false, index: i),
+  ];
+}
+
+/// Catalog names kept ahead of the workout's later exercises when trimming.
+const kCatalogFloor = 20;
 
 /// The model's `suggestions` as catalog rows: unmatched, retired, excluded and
 /// repeated names dropped, at most [kMaxExerciseSuggestions].

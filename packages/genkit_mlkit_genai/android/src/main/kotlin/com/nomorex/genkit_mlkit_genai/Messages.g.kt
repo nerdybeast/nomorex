@@ -441,6 +441,11 @@ interface MlKitGenAiHostApi {
    */
   fun startDownload()
   suspend fun generate(request: MlKitGenerateRequest): MlKitGenerateResponse
+  /**
+   * Tokens [prompt] takes as input, compared with `tokenLimit` (which covers
+   * input and output together). Null when the model can't count right now.
+   */
+  suspend fun countTokens(prompt: String): Long?
 
   companion object {
     /** The codec used by MlKitGenAiHostApi. */
@@ -493,6 +498,25 @@ interface MlKitGenAiHostApi {
             CoroutineScope(Dispatchers.Main).launch {
               val wrapped: List<Any?> = try {
                 listOf(api.generate(requestArg))
+              } catch (exception: Throwable) {
+                MessagesPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.genkit_mlkit_genai.MlKitGenAiHostApi.countTokens$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val promptArg = args[0] as String
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.countTokens(promptArg))
               } catch (exception: Throwable) {
                 MessagesPigeonUtils.wrapError(exception)
               }
