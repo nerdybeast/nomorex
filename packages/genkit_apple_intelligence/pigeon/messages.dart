@@ -25,6 +25,10 @@ enum AppleModelAvailability {
   /// Turned on, but the model is still downloading or preparing.
   modelNotReady,
 
+  /// Ready, but it doesn't support the device's language yet
+  /// (`supportsLocale()` is false), so every request would fail.
+  unsupportedLanguage,
+
   /// Older than iOS 26 / macOS 26, which Foundation Models needs.
   unsupportedOS,
 
@@ -79,7 +83,7 @@ class AppleGenerateResponse {
 
 /// Errors come back as `PlatformException`s whose code is one of:
 /// `unsupported`, `unavailable`, `schemaUnsupported`, `badImage`, `tooLong`,
-/// `refused`, `rateLimited`, `unsupportedLanguage` or `failed`.
+/// `refused`, `rateLimited`, `unsupportedLanguage`, `timeout` or `failed`.
 @HostApi()
 abstract class AppleIntelligenceHostApi {
   AppleModelStatus status();

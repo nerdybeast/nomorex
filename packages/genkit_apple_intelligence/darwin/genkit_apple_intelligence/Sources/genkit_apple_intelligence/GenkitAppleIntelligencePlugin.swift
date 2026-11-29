@@ -15,9 +15,12 @@ import ImageIO
 /// `AppleGenerateRequest`s and these answers back into model responses.
 ///
 /// Version gates, from the #183 spike:
-/// - iOS / macOS 26: the model at all.
-/// - 26.4: `contextSize` and `tokenCount(for:)`.
-/// - 27: image input, `response.usage` and `capabilities`.
+/// - iOS / macOS 26: the model at all. `contextSize` is back-deployed here
+///   (it was introduced in 26.4), but needs the 26.4 SDK to compile.
+/// - 26.4: `tokenCount(for:)`.
+/// - 27: image input, `response.usage`, `capabilities`, and the new error
+///   types (`LanguageModelError` and friends) that replace `GenerationError`
+///   in apps built with Xcode 27.
 /// `#if compiler(...)` keeps each newer API out of builds with an older SDK,
 /// where `#available` alone wouldn't compile.
 public class GenkitAppleIntelligencePlugin: NSObject, FlutterPlugin, AppleIntelligenceHostApi {
@@ -40,7 +43,7 @@ public class GenkitAppleIntelligencePlugin: NSObject, FlutterPlugin, AppleIntell
         let model = SystemLanguageModel.default
         let availability: AppleModelAvailability
         switch model.availability {
-        case .available: availability = .available
+        case .available: availability = model.supportsLocale() ? .available : .unsupportedLanguage
         case .unavailable(.deviceNotEligible): availability = .deviceNotEligible
         case .unavailable(.appleIntelligenceNotEnabled): availability = .appleIntelligenceNotEnabled
         case .unavailable(.modelNotReady): availability = .modelNotReady
@@ -59,7 +62,7 @@ public class GenkitAppleIntelligencePlugin: NSObject, FlutterPlugin, AppleIntell
 
   private static func contextSize() -> Int64? {
     #if canImport(FoundationModels) && compiler(>=6.3)
-      if #available(iOS 26.4, macOS 26.4, *) { return Int64(SystemLanguageModel.default.contextSize) }
+      if #available(iOS 26.0, macOS 26.0, *) { return Int64(SystemLanguageModel.default.contextSize) }
     #endif
     return nil
   }
@@ -103,6 +106,36 @@ public class GenkitAppleIntelligencePlugin: NSObject, FlutterPlugin, AppleIntell
 
   /// One code per error the Dart side handles differently.
   static func errorCode(_ error: Error) -> String {
+    #if canImport(FoundationModels) && compiler(>=6.4)
+      // Apps built with Xcode 27 get these instead of GenerationError on
+      // iOS / macOS 27 (Apple's documented pattern: the new types first, then
+      // GenerationError for 26.x).
+      if #available(iOS 27.0, macOS 27.0, *) {
+        if let e = error as? LanguageModelError {
+          switch e {
+          case .contextSizeExceeded: return "tooLong"
+          case .rateLimited: return "rateLimited"
+          case .guardrailViolation, .refusal: return "refused"
+          case .unsupportedLanguageOrLocale: return "unsupportedLanguage"
+          case .timeout: return "timeout"
+          case .unsupportedGenerationGuide: return "schemaUnsupported"
+          default: return "failed"
+          }
+        }
+        if let e = error as? SystemLanguageModel.Error {
+          switch e {
+          case .assetsUnavailable: return "unavailable"
+          @unknown default: return "failed"
+          }
+        }
+        if let e = error as? LanguageModelSession.Error {
+          switch e {
+          case .concurrentRequests: return "rateLimited"
+          default: return "failed"
+          }
+        }
+      }
+    #endif
     #if canImport(FoundationModels)
       if #available(iOS 26.0, macOS 26.0, *), let e = error as? LanguageModelSession.GenerationError {
         switch e {
@@ -162,11 +195,14 @@ public class GenkitAppleIntelligencePlugin: NSObject, FlutterPlugin, AppleIntell
             guard let source = CGImageSourceCreateWithData(image as CFData, nil),
               let cg = CGImageSourceCreateImageAtIndex(source, 0, nil)
             else { throw PigeonError(code: "badImage", message: "The image couldn't be decoded", details: nil) }
+            // The decoded pixels ignore the EXIF orientation, so a phone photo
+            // would arrive on its side: pass the orientation on.
+            let attachment = Attachment(cg, orientation: Self.orientation(of: source))
             if let schema {
-              let r = try await session.respond(schema: schema, options: options) { prompt; Attachment(cg) }
+              let r = try await session.respond(schema: schema, options: options) { prompt; attachment }
               return response(r.content.jsonString, gaps, Int64(r.usage.input.totalTokenCount), Int64(r.usage.output.totalTokenCount))
             }
-            let r = try await session.respond(options: options) { prompt; Attachment(cg) }
+            let r = try await session.respond(options: options) { prompt; attachment }
             return response(r.content, gaps, Int64(r.usage.input.totalTokenCount), Int64(r.usage.output.totalTokenCount))
           }
         #endif
@@ -195,6 +231,14 @@ public class GenkitAppleIntelligencePlugin: NSObject, FlutterPlugin, AppleIntell
       let input = await count(prompt, instructions: request.instructions)
       let output = await count(text)
       return response(text, gaps, input, output)
+    }
+
+    /// The image's EXIF orientation, if it has one.
+    private static func orientation(of source: CGImageSource) -> CGImagePropertyOrientation? {
+      guard let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+        let raw = properties[kCGImagePropertyOrientation] as? UInt32
+      else { return nil }
+      return CGImagePropertyOrientation(rawValue: raw)
     }
 
     private func response(_ text: String, _ gaps: [String], _ input: Int64?, _ output: Int64?) -> AppleGenerateResponse {

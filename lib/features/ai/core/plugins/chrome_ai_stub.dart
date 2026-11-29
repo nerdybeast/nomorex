@@ -16,4 +16,11 @@ class UnavailableChromeAi implements ChromeAiApi {
   @override
   Future<ChromeAiReply> prompt({String? system, required String prompt, Map<String, dynamic>? schema}) async =>
       throw const ChromeAiException('NotSupportedError', 'Only in a browser');
+
+  @override
+  Future<({int used, int window})?> measure({
+    String? system,
+    required String prompt,
+    Map<String, dynamic>? schema,
+  }) async => null;
 }

@@ -64,6 +64,7 @@ class _SuggestButtonState extends ConsumerState<SuggestButton> {
         field: widget.field,
         subject: widget.subject,
         outline: widget.outline(),
+        counter: ref.read(onDeviceTokenCounterProvider),
       );
       if (suggestion == null) failure = "Couldn't suggest a ${widget.noun} this time. Try again.";
     } on AiProviderException catch (e) {

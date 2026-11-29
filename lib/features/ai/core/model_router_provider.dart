@@ -11,6 +11,7 @@ import 'ai_task.dart';
 import 'plugins/apple_plugin.dart';
 import 'plugins/chrome_ai.dart';
 import 'plugins/on_device_platforms.dart';
+import 'token_budget.dart';
 
 part 'model_router_provider.g.dart';
 
@@ -119,6 +120,19 @@ class OnDeviceDownloadNotifier extends _$OnDeviceDownloadNotifier {
   }
 }
 
+/// Watched by AI assistant while it's open: re-reads Apple Intelligence's
+/// status every few seconds while Apple says the model is still preparing
+/// (`modelNotReady`, which resolves on its own), so Ready appears without
+/// leaving the screen. Gemini Nano and Chrome re-read themselves while they
+/// download; Apple gives no progress to follow, so it's only polled here.
+@riverpod
+void appleStatusWhileOpen(Ref ref) {
+  final apple = ref.watch(appleModelStatusProvider).value;
+  if (apple?.availability != AppleModelAvailability.modelNotReady) return;
+  final timer = Timer(const Duration(seconds: 5), () => ref.invalidate(appleModelStatusProvider));
+  ref.onDispose(timer.cancel);
+}
+
 /// Re-reads every on-device status: on app resume (`AiImportJobAlerts`), since
 /// Apple Intelligence can be turned on in Settings, and a download can finish,
 /// while the app is away.
@@ -148,6 +162,28 @@ OnDeviceStatus? onDeviceAvailability(Ref ref) {
     final download = ref.watch(onDeviceDownloadProvider);
     if (download.running) return OnDeviceStatus(OnDeviceAvailability.downloading, downloadProgress: download.progress);
     return onDeviceStatusFromChrome(chrome);
+  }
+  return null;
+}
+
+/// Counts a request against the on-device model's context window on this
+/// platform, or null where it can't (no model ready, or an OS too old to
+/// count). The suggestion helpers trim their prompt to fit with it
+/// (`fitPrompt`).
+@Riverpod(keepAlive: true)
+OnDeviceTokenCounter? onDeviceTokenCounter(Ref ref) {
+  if (ref.watch(appleModelStatusProvider).value case final apple?) {
+    final size = apple.contextSize;
+    if (apple.availability != AppleModelAvailability.available || size == null) return null;
+    return AppleTokenCounter(ref.watch(appleIntelligenceProvider), size);
+  }
+  if (ref.watch(mlKitModelStatusProvider).value case final mlKit?) {
+    final limit = mlKit.tokenLimit;
+    if (mlKit.availability != MlKitModelAvailability.available || limit == null) return null;
+    return MlKitTokenCounter(ref.watch(mlKitGenAiProvider), limit);
+  }
+  if (ref.watch(chromeAiAvailabilityProvider).value == ChromeAiAvailability.available) {
+    return ChromeTokenCounter(ref.watch(chromeAiProvider));
   }
   return null;
 }

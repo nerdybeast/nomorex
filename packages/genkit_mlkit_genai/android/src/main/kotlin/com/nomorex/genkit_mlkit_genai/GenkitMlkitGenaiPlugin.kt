@@ -110,6 +110,9 @@ class GenkitMlkitGenaiPlugin : FlutterPlugin, MlKitGenAiHostApi {
     }
   }
 
+  override suspend fun countTokens(prompt: String): Long? =
+    try { model.countTokens(generateContentRequest(TextPart(prompt)) {}).totalTokens.toLong() } catch (e: Exception) { null }
+
   /** One code per error the Dart side handles differently. */
   private fun errorCode(code: Int): String = when (code) {
     GenAiException.ErrorCode.REQUEST_TOO_LARGE -> "tooLong"

@@ -58,6 +58,11 @@ abstract interface class ChromeAiApi {
   /// One prompt in a fresh session. [schema] is passed as the prompt's
   /// `responseConstraint`, Chrome's own structured output.
   Future<ChromeAiReply> prompt({String? system, required String prompt, Map<String, dynamic>? schema});
+
+  /// How many tokens [prompt] would use in a session with [system], schema
+  /// included, against the session's context window. Null when this Chrome
+  /// can't measure.
+  Future<({int used, int window})?> measure({String? system, required String prompt, Map<String, dynamic>? schema});
 }
 
 /// The browser's Prompt API, or one that's always unavailable off the web.

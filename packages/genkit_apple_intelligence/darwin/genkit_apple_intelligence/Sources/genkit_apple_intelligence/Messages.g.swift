@@ -193,10 +193,13 @@ enum AppleModelAvailability: Int, CaseIterable {
   case appleIntelligenceNotEnabled = 2
   /// Turned on, but the model is still downloading or preparing.
   case modelNotReady = 3
+  /// Ready, but it doesn't support the device's language yet
+  /// (`supportsLocale()` is false), so every request would fail.
+  case unsupportedLanguage = 4
   /// Older than iOS 26 / macOS 26, which Foundation Models needs.
-  case unsupportedOS = 4
+  case unsupportedOS = 5
   /// Some other reason Apple added since.
-  case unavailable = 5
+  case unavailable = 6
 }
 
 /// Generated class from Pigeon that represents data sent in messages.
@@ -426,7 +429,7 @@ class MessagesPigeonCodec: FlutterStandardMessageCodec, @unchecked Sendable {
 
 /// Errors come back as `PlatformException`s whose code is one of:
 /// `unsupported`, `unavailable`, `schemaUnsupported`, `badImage`, `tooLong`,
-/// `refused`, `rateLimited`, `unsupportedLanguage` or `failed`.
+/// `refused`, `rateLimited`, `unsupportedLanguage`, `timeout` or `failed`.
 ///
 /// Generated protocol from Pigeon that represents a handler of messages from Flutter.
 protocol AppleIntelligenceHostApi {

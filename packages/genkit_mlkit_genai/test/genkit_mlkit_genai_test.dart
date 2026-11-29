@@ -26,6 +26,9 @@ class FakeMlKit implements MlKitGenAiApi {
     if (error case final e?) throw e;
     return MlKitGenerateResponse(text: reply, cutOff: cutOff, inputTokens: 30);
   }
+
+  @override
+  Future<int?> countTokens(String prompt) async => prompt.length ~/ 4;
 }
 
 final ready = MlKitModelStatus(

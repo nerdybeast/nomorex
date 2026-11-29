@@ -121,7 +121,7 @@ Model defineAppleIntelligenceModel(Genkit ai, {required AppleModelStatus status,
         throw genkitExceptionFor(e);
       }
       return ModelResponse(
-        finishReason: FinishReason.stop,
+        finishReason: reachedCap(response, request) ? FinishReason.length : FinishReason.stop,
         message: Message(role: Role.model, content: [TextPart(text: response.text)]),
         usage: GenerationUsage(inputTokens: response.inputTokens, outputTokens: response.outputTokens),
       );
@@ -158,10 +158,18 @@ AppleGenerateRequest appleRequestFor(ModelRequest req, {required AppleModelStatu
     prompt: prompt.toString().trim(),
     schemaJson: schema == null ? null : jsonEncode(schema),
     image: image,
-    temperature: (config['temperature'] as num?)?.toDouble(),
+    // GenerationOptions takes 0 to 1; some Genkit configs allow up to 2.
+    temperature: (config['temperature'] as num?)?.toDouble().clamp(0.0, 1.0),
     maximumResponseTokens: cap?.toInt() ?? kAppleDefaultMaxResponseTokens,
   );
 }
+
+/// Whether [response] stopped at [request]'s reply cap. Apple ends a reply
+/// there early without an error, so a cut-off reply would otherwise read as a
+/// finished one. Known from the reply's token count (iOS / macOS 26.4 and
+/// later); before that a cut-off structured reply still fails to parse.
+bool reachedCap(AppleGenerateResponse response, AppleGenerateRequest request) =>
+    (response.outputTokens ?? 0) >= request.maximumResponseTokens;
 
 /// [request] with its schema moved into the prompt, for a schema guided
 /// generation can't express.
@@ -190,7 +198,12 @@ GenkitException genkitExceptionFor(PlatformException e) {
       'Apple Intelligence is unavailable: $detail',
       status: StatusCode.unavailable,
     ),
-    'badImage' || 'unsupportedLanguage' || 'schemaUnsupported' => GenkitException(
+    'unsupportedLanguage' => GenkitException(
+      'Unsupported language or locale on device: $detail',
+      status: StatusCode.invalidArgument,
+    ),
+    'timeout' => GenkitException('Apple Intelligence timed out: $detail', status: StatusCode.deadlineExceeded),
+    'badImage' || 'schemaUnsupported' => GenkitException(
       detail,
       status: StatusCode.invalidArgument,
     ),

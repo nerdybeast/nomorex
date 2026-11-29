@@ -82,4 +82,9 @@ abstract class MlKitGenAiHostApi {
 
   @async
   MlKitGenerateResponse generate(MlKitGenerateRequest request);
+
+  /// Tokens [prompt] takes as input, compared with `tokenLimit` (which covers
+  /// input and output together). Null when the model can't count right now.
+  @async
+  int? countTokens(String prompt);
 }

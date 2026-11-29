@@ -76,6 +76,10 @@ enum OnDeviceAvailability {
   /// Intelligence switched off in Settings, for example).
   disabled,
 
+  /// The model is there, but it doesn't support the device's language yet
+  /// (Apple Intelligence's `supportsLocale()`), so every request would fail.
+  unsupportedLanguage,
+
   /// No on-device model on this device or platform.
   unsupported,
 }

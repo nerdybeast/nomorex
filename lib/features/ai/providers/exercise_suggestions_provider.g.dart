@@ -95,7 +95,7 @@ final class ExerciseSuggestionsProvider
 }
 
 String _$exerciseSuggestionsHash() =>
-    r'9cbade3ad3dbceefcaaee38e97630c8a41b7a1b2';
+    r'd6c28bd9750d46db15785790658d1d5b7978402c';
 
 /// On-device exercise suggestions for the picker (Stage 10, #192), run once
 /// per picker: the picker watches this for as long as it's open, so typing a
