@@ -138,6 +138,10 @@ pid=$!
 watchdog=$!
 status=0
 wait "$pid" || status=$?
+# The watchdog's sleep is its child: killing only the subshell leaves the
+# sleep running, holding this script's stdout open, so a caller reading it
+# through a pipe waits out the whole timeout.
+pkill -TERM -P "$watchdog" 2>/dev/null || true
 kill "$watchdog" 2>/dev/null || true
 wait "$watchdog" 2>/dev/null || true
 # tee finishes writing after flutter exits; give it a moment before grepping.
