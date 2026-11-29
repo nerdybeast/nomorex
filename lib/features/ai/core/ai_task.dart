@@ -10,12 +10,16 @@ enum AiTask {
   import(ModelTier.standard, cloud: true, onDevice: false),
 
   /// Small editor helpers. On device only: they're conveniences the lifter
-  /// didn't ask to pay for, so they never spend the lifter's own key.
-  suggestTitle(ModelTier.fast, cloud: false, onDevice: true),
-  suggestDescription(ModelTier.fast, cloud: false, onDevice: true),
-  suggestExercises(ModelTier.fast, cloud: false, onDevice: true);
+  /// didn't ask to pay for, so they never spend the lifter's own key. The
+  /// lifter can turn them off in AI assistant ([suggestion]).
+  suggestTitle(ModelTier.fast, cloud: false, onDevice: true, suggestion: true),
+  suggestDescription(ModelTier.fast, cloud: false, onDevice: true, suggestion: true),
+  suggestExercises(ModelTier.fast, cloud: false, onDevice: true, suggestion: true);
 
-  const AiTask(this.tier, {required this.cloud, required this.onDevice});
+  const AiTask(this.tier, {required this.cloud, required this.onDevice, this.suggestion = false});
+
+  /// An editor suggestion, which AI assistant's Suggestions switch turns off.
+  final bool suggestion;
 
   /// Which cloud model size the task needs.
   final ModelTier tier;
@@ -139,7 +143,15 @@ class AiRoute {
 /// [cloud] is the chosen cloud provider, passed only when its key is saved.
 /// The on-device model is preferred where a task allows both, since it's free
 /// and keeps everything on the device.
-AiRoute? routeTask(AiTask task, {CloudAiProvider? cloud, OnDeviceStatus onDevice = OnDeviceStatus.unsupported}) {
+///
+/// With [suggestions] off (AI assistant's switch), no suggestion task runs.
+AiRoute? routeTask(
+  AiTask task, {
+  CloudAiProvider? cloud,
+  OnDeviceStatus onDevice = OnDeviceStatus.unsupported,
+  bool suggestions = true,
+}) {
+  if (task.suggestion && !suggestions) return null;
   if (task.onDevice && onDevice.isReady) {
     return AiRoute(provider: AiRoute.onDeviceId, modelName: onDevice.modelName!);
   }

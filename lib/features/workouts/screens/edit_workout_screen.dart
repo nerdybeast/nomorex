@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../exercises/widgets/exercise_picker_sheet.dart';
+import '../../ai/utils/suggest_exercises.dart';
 import '../../profile/providers/profile_provider.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/theme/app_theme.dart';
@@ -42,12 +43,17 @@ class _EditWorkoutScreenState extends ConsumerState<EditWorkoutScreen>
   /// closes, the new card is scrolled to and edged in orange for a moment.
   Future<void> _addExercise() async {
     final provider = workoutDetailProvider(workoutId);
-    final before = (await ref.read(provider.future)).exercises;
+    final workout = await ref.read(provider.future);
+    final before = workout.exercises;
     if (!mounted) return;
     final beforeIds = {for (final e in before) e.id};
     final added = await showExercisePickerSheet(
       context,
       addedExerciseIds: {for (final e in before) e.exerciseId},
+      suggestFrom: ExerciseSuggestSource(
+        noun: 'workout',
+        outline: workoutExercisesOutline(workout, ref.read(unitPreferenceProvider)),
+      ),
       onPick: (exercise) => ref.read(provider.notifier).addExercise(exercise.id),
     );
     if (added == null || !mounted) return;

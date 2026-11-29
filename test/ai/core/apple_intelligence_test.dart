@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:genkit/genkit.dart';
 import 'package:genkit_apple_intelligence/genkit_apple_intelligence.dart';
+import 'package:nomorex/features/ai/core/ai_settings_provider.dart';
 import 'package:nomorex/features/ai/core/ai_generate.dart';
 import 'package:nomorex/features/ai/core/ai_key_store.dart';
 import 'package:nomorex/features/ai/core/ai_provider.dart';
@@ -80,6 +81,7 @@ void main() {
     test('the small tasks route to Apple Intelligence, and imports still need a key', () async {
       final container = containerFor(FakeApple(AppleModelAvailability.available));
       await container.read(appleModelStatusProvider.future);
+      await container.read(aiSettingsProvider.future);
 
       expect(container.read(onDeviceAvailabilityProvider)?.isReady, isTrue);
       for (final task in [AiTask.suggestTitle, AiTask.suggestDescription, AiTask.suggestExercises]) {
@@ -92,6 +94,7 @@ void main() {
       final apple = FakeApple(AppleModelAvailability.available);
       final container = containerFor(apple);
       await container.read(appleModelStatusProvider.future);
+      await container.read(aiSettingsProvider.future);
       final route = container.read(modelForTaskProvider(AiTask.suggestTitle))!;
       final ai = await container.read(genkitProvider.future);
 
@@ -103,6 +106,7 @@ void main() {
     test('Apple Intelligence turned off: shown as off, and nothing routes on device', () async {
       final container = containerFor(FakeApple(AppleModelAvailability.appleIntelligenceNotEnabled));
       await container.read(appleModelStatusProvider.future);
+      await container.read(aiSettingsProvider.future);
       expect(container.read(onDeviceAvailabilityProvider)?.availability, OnDeviceAvailability.disabled);
       expect(container.read(modelForTaskProvider(AiTask.suggestTitle)), isNull);
       final ai = await container.read(genkitProvider.future);
@@ -116,6 +120,7 @@ void main() {
     test('a device that cannot run it reports unsupported', () async {
       final container = containerFor(FakeApple(AppleModelAvailability.deviceNotEligible));
       await container.read(appleModelStatusProvider.future);
+      await container.read(aiSettingsProvider.future);
       expect(container.read(onDeviceAvailabilityProvider), OnDeviceStatus.unsupported);
     });
   });

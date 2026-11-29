@@ -49,6 +49,14 @@ void main() {
       );
     });
 
+    test('the Suggestions switch turns off every suggestion task, and nothing else', () {
+      const ready = OnDeviceStatus(OnDeviceAvailability.ready, modelName: 'fake/model');
+      for (final task in AiTask.values) {
+        final route = routeTask(task, cloud: CloudAiProvider.anthropic, onDevice: ready, suggestions: false);
+        expect(route == null, task.suggestion, reason: task.name);
+      }
+    });
+
     test('model names use each plugin namespace', () {
       expect(routeTask(AiTask.import, cloud: CloudAiProvider.anthropic)!.modelName, 'anthropic/claude-sonnet-5-5');
       expect(routeTask(AiTask.import, cloud: CloudAiProvider.openai)!.modelName, startsWith('openai/'));

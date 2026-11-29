@@ -125,14 +125,20 @@ Future<String?> suggestText(
 
 /// Trims [text], drops wrapping quotes and a title's final full stop, and cuts
 /// anything past [SuggestField.maxLength] at a word. Null when nothing's left.
-String? cleanSuggestion(String text, SuggestField field) {
+String? cleanSuggestion(String text, SuggestField field) =>
+    cleanModelText(text, field.maxLength, dropFullStop: field == SuggestField.title);
+
+/// A short piece of model text made fit to show: whitespace collapsed,
+/// wrapping quotes dropped (and a final full stop, with [dropFullStop]), and
+/// anything past [maxLength] cut at a word. Null when nothing's left.
+String? cleanModelText(String text, int maxLength, {bool dropFullStop = false}) {
   var s = text.replaceAll(RegExp(r'\s+'), ' ').trim();
   s = s.replaceAll(RegExp(r'^["“”\x27‘’]+|["“”\x27‘’]+$'), '').trim();
-  if (field == SuggestField.title && s.endsWith('.')) s = s.substring(0, s.length - 1).trim();
-  if (s.length > field.maxLength) {
-    final cut = s.substring(0, field.maxLength);
+  if (dropFullStop && s.endsWith('.')) s = s.substring(0, s.length - 1).trim();
+  if (s.length > maxLength) {
+    final cut = s.substring(0, maxLength);
     final space = cut.lastIndexOf(' ');
-    s = (space > field.maxLength ~/ 2 ? cut.substring(0, space) : cut).trimRight();
+    s = (space > maxLength ~/ 2 ? cut.substring(0, space) : cut).trimRight();
     s = s.replaceAll(RegExp(r'[,;:\-–—]+$'), '');
   }
   return s.isEmpty ? null : s;

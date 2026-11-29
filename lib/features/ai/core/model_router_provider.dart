@@ -159,5 +159,12 @@ OnDeviceStatus? onDeviceAvailability(Ref ref) {
 AiRoute? modelForTask(Ref ref, AiTask task) {
   final settings = ref.watch(aiSettingsProvider).value;
   final onDevice = ref.watch(onDeviceAvailabilityProvider);
-  return routeTask(task, cloud: settings?.activeCloud, onDevice: onDevice ?? OnDeviceStatus.unsupported);
+  return routeTask(
+    task,
+    cloud: settings?.activeCloud,
+    onDevice: onDevice ?? OnDeviceStatus.unsupported,
+    // Off until the settings load, so a lifter who turned suggestions off
+    // never gets a model call from the moment before the switch is read.
+    suggestions: settings?.suggestions ?? false,
+  );
 }

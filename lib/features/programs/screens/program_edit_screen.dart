@@ -8,6 +8,7 @@ import '../../../shared/widgets/copied_from_badge.dart';
 import '../../ai/utils/suggest_text.dart';
 import '../../ai/widgets/suggest_button.dart';
 import '../../exercises/widgets/exercise_picker_sheet.dart';
+import '../../ai/utils/suggest_exercises.dart';
 import '../../profile/providers/profile_provider.dart';
 import '../../../shared/widgets/toggle_card.dart';
 import '../../workouts/utils/parsed_set.dart';
@@ -77,6 +78,10 @@ class _ProgramEditScreenState extends ConsumerState<ProgramEditScreen>
         for (final e in before)
           if (sessionId == null || e.programSessionId == sessionId) e.exerciseId,
       },
+      suggestFrom: ExerciseSuggestSource(
+        noun: 'day',
+        outline: programExercisesOutline(before, ref.read(unitPreferenceProvider)),
+      ),
       onPick: (exercise) => ref.read(provider.notifier).addExercise(dayId, exercise.id, sessionId: sessionId),
     );
     if (added == null || !mounted) return;

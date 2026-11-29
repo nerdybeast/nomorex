@@ -43,7 +43,7 @@ final class AiSettingsNotifierProvider
 }
 
 String _$aiSettingsNotifierHash() =>
-    r'f50e95218d084d242a8c56352aba57adf3b7a3bf';
+    r'72eb111595fcca8a16dc00426d6447197d817a1d';
 
 /// The cloud provider choice (in `shared_preferences`) and which keys are
 /// saved (in [AiKeyStore]). Device-local on purpose: a key belongs to this

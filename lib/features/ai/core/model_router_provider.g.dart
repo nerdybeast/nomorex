@@ -501,7 +501,7 @@ final class ModelForTaskProvider
   }
 }
 
-String _$modelForTaskHash() => r'a91b6c3b330b2ef5134c1844f462f4f0b1a8ad8e';
+String _$modelForTaskHash() => r'9a42c24fc9b94924c60892d807cf604bce2d83d9';
 
 /// Which model runs [task] right now, or null when nothing can: the feature
 /// hides itself then. Also null while the settings are still loading, so a
