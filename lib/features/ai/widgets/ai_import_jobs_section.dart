@@ -57,7 +57,14 @@ class _AiImportJobsSectionState extends ConsumerState<AiImportJobsSection> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         ListGroup(
-          header: const ListGroupHeader(title: 'IMPORTS'),
+          header: ListGroupHeader(
+            title: 'IMPORTS',
+            trailing: TextButton(
+              key: const Key('ai_import_jobs_all'),
+              onPressed: () => context.push(AppConstants.routeAiImport),
+              child: const Text('All imports'),
+            ),
+          ),
           children: [
             for (final job in jobs)
               if (job.state(now, maxJobSeconds) case final state?)

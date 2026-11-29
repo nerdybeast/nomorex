@@ -16,6 +16,11 @@ class AiImportJob {
     this.failureCode,
     this.finishedAt,
     this.provider = 'hosted',
+    this.source,
+    this.acceptedWorkoutId,
+    this.acceptedProgramId,
+    this.savedName,
+    this.resultTitle,
   });
 
   factory AiImportJob.fromJson(Map<String, dynamic> json) => AiImportJob(
@@ -28,11 +33,24 @@ class AiImportJob {
     failureCode: json['failure_code'] as String?,
     finishedAt: json['finished_at'] == null ? null : DateTime.parse(json['finished_at'] as String),
     provider: json['provider'] as String? ?? 'hosted',
+    source: ImportSource.fromJson(json['source']),
+    acceptedWorkoutId: json['accepted_workout_id'] as String?,
+    acceptedProgramId: json['accepted_program_id'] as String?,
+    savedName: _embedded(json['saved_workout'], 'title') ?? _embedded(json['saved_program'], 'name'),
+    resultTitle: _embedded(json['result'], 'title'),
   );
 
   /// The columns [AiImportJob.fromJson] reads.
   static const columns = 'id, import_id, status, started_at, requested_type, detected_type, failure_code, finished_at, '
       'provider';
+
+  /// [columns] plus what the import list shows: the files, and the title of
+  /// the result or of what it was saved as. Only the result's title is read,
+  /// never the whole payload.
+  static const historyColumns =
+      '$columns, source, accepted_workout_id, accepted_program_id, '
+      'saved_workout:workouts!accepted_workout_id(title), saved_program:programs!accepted_program_id(name), '
+      'result:ai_import_results(title:payload->>title)';
 
   final String id;
   final String importId;
@@ -48,6 +66,27 @@ class AiImportJob {
   /// Who read it: `hosted` (the `ai` function), or the app itself with the
   /// lifter's own key (`anthropic`, `openai`, `gemini`) or on device.
   final String provider;
+
+  /// What was imported, when the run recorded it.
+  final ImportSource? source;
+
+  /// What an accepted import was saved as (one of the two), while it exists.
+  final String? acceptedWorkoutId;
+  final String? acceptedProgramId;
+
+  /// The saved workout's or program's name, as it is now.
+  final String? savedName;
+
+  /// The title the model gave a ready import.
+  final String? resultTitle;
+
+  /// What the import list calls this import: what it became, else its files.
+  String get displayName {
+    for (final name in [savedName, resultTitle]) {
+      if (name != null && name.trim().isNotEmpty) return name.trim();
+    }
+    return source?.label ?? 'Import';
+  }
 
   /// `workout` or `program`: what the user asked for, else what was found.
   String? get type => requestedType ?? detectedType;
@@ -80,8 +119,68 @@ class AiImportJob {
       'unreadable_file' => "The files couldn't be read. A password-protected PDF can't be imported.",
       'timeout' => 'Reading the files took too long. Try fewer pages.',
       'model_error' => 'The AI service was unavailable. Try again later.',
+      'key_refused' => "${_providerLabel ?? 'Your AI'} didn't accept your key. Check it in AI assistant settings.",
+      'quota' => 'Your ${_providerLabel ?? 'AI'} account is out of credit or over its usage limit.',
+      'invalid_output' => "The AI's answer couldn't be read. Trying again usually works.",
       'abandoned' => 'The import stopped before it finished. Try again.',
       _ => 'Something went wrong reading the import. Try again.',
     };
+  }
+}
+
+/// The provider's name for messages, for a run with the lifter's own key.
+extension on AiImportJob {
+  String? get _providerLabel => switch (provider) {
+    'anthropic' => 'Claude',
+    'openai' => 'ChatGPT',
+    'gemini' => 'Gemini',
+    _ => null,
+  };
+}
+
+/// An embedded row's [field], whether PostgREST returned an object or a list.
+String? _embedded(Object? value, String field) {
+  final row = value is List ? value.firstOrNull : value;
+  return row is Map ? row[field] as String? : null;
+}
+
+/// What an import read: photos or PDFs, how many, and the PDFs' names.
+/// Stored on the job as `source`, so a run has a name before it has a title.
+class ImportSource {
+  const ImportSource({required this.isPdf, required this.count, this.names = const []});
+
+  final bool isPdf;
+  final int count;
+
+  /// File names, where the files had them (PDFs; photos are numbered).
+  final List<String> names;
+
+  static ImportSource? fromJson(Object? json) {
+    if (json is! Map) return null;
+    final count = (json['count'] as num?)?.toInt();
+    final kind = json['kind'];
+    if (count == null || (kind != 'images' && kind != 'pdfs')) return null;
+    final names = json['names'];
+    return ImportSource(
+      isPdf: kind == 'pdfs',
+      count: count,
+      names: names is List ? [for (final n in names) if (n is String && n.isNotEmpty) n] : const [],
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'kind': isPdf ? 'pdfs' : 'images',
+    'count': count,
+    if (names.isNotEmpty) 'names': names.take(20).map((n) => n.length > 120 ? n.substring(0, 120) : n).toList(),
+  };
+
+  /// "week-1.pdf + 3 more", "3 photos", "1 PDF".
+  String get label {
+    if (names.isNotEmpty) {
+      final rest = count - 1;
+      return rest > 0 ? '${names.first} + $rest more' : names.first;
+    }
+    if (isPdf) return count == 1 ? '1 PDF' : '$count PDFs';
+    return count == 1 ? '1 photo' : '$count photos';
   }
 }

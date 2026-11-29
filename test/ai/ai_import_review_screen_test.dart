@@ -12,7 +12,7 @@ import 'package:nomorex/features/exercises/providers/exercises_provider.dart';
 import 'ai_import_job_fakes.dart';
 import 'ai_import_review_fixtures.dart';
 import 'package:nomorex/features/ai/utils/import_file_cache.dart';
-import 'package:nomorex/features/ai/providers/ai_import_intake_provider.dart';
+import 'package:nomorex/features/ai/providers/ai_import_runs_provider.dart';
 
 /// What the fake server was asked to do.
 class ReviewServer {
@@ -70,14 +70,14 @@ AiImportReview readyReview(Map<String, dynamic> payload, {String status = 'ready
     );
 
 /// Re-runs from this device's copy without reading anything.
-class _RerunIntake extends AiImportIntakeNotifier {
-  final reruns = <(String, String)>[];
+class _RerunIntake extends AiImportRunsNotifier {
+  final reruns = <(String, String?)>[];
 
   @override
-  ImportIntakeState build() => const ImportIntakeState();
+  Map<String, ImportRun> build() => const {};
 
   @override
-  Future<bool> rerunFromCache(String importId, String requestedType) async {
+  Future<bool> rerunFromCache(String importId, String? requestedType) async {
     reruns.add((importId, requestedType));
     return true;
   }
@@ -131,7 +131,7 @@ void main() {
           aiImportReviewProvider('j1').overrideWith(() => FakeReviewNotifier(server)),
           exercisesProvider.overrideWith(FakeExercises.new),
           cachedImportProvider('import-j1').overrideWith((ref) async => cached),
-          aiImportIntakeProvider.overrideWith(() => intake),
+          aiImportRunsProvider.overrideWith(() => intake),
         ],
         child: MaterialApp.router(routerConfig: router),
       ),

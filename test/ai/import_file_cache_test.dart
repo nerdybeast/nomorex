@@ -48,15 +48,14 @@ void main() {
     expect(again.isPdf, isTrue);
   });
 
-  test('finds the newest unfinished run, and not a saved one', () async {
+  test('lists the imports it has files for, and forgets removed ones', () async {
     await cache.save(CachedImport(importId: _a, provider: 'openai', pages: [_page(ImportFileType.jpeg, [1])]));
     await cache.save(
       CachedImport(importId: _b, provider: 'gemini', pages: [_page(ImportFileType.png, [2])], jobId: 'job-1'),
     );
-    expect((await cache.unfinished())?.importId, _a);
-
-    await cache.save(CachedImport(importId: _a, provider: 'openai', pages: [_page(ImportFileType.jpeg, [1])], jobId: 'j'));
-    expect(await cache.unfinished(), isNull);
+    expect(await cache.ids(), {_a, _b});
+    await cache.remove(_a);
+    expect(await cache.ids(), {_b});
   });
 
   test('a save after the files changed leaves none of the old ones', () async {

@@ -31,10 +31,12 @@ select results_eq(
   $$ values (5, 30, 10, 8, 10, 7000000::bigint, 20000000::bigint) $$,
   'limits start at the agreed caps');
 
--- Generous limits, so each section only trips the one it is testing.
+-- Generous limits, so each section only trips the one it is testing. One
+-- import at a time, so the running-import refusals below need only one job;
+-- import_history.test.sql covers the cap above one.
 update public.ai_import_limits set
   enabled = true, daily_limit = 100, monthly_limit = 100,
-  uncounted_failure_daily_limit = 100;
+  uncounted_failure_daily_limit = 100, max_concurrent = 1;
 
 insert into public.ai_import_consents (user_id) select owner_id from t;
 
@@ -69,14 +71,16 @@ select throws_ok(
   $$ insert into public.ai_import_limits (id) values (false) $$,
   '23514', null, 'limits table cannot hold a second row');
 
--- The constraint is what holds under concurrency. ai_imports_concurrency.test.sql
--- exercises two real connections.
+-- Several processing jobs may coexist (imports run side by side, up to
+-- ai_import_limits.max_concurrent, counted under ai_import_start's lock).
+-- ai_imports_concurrency.test.sql exercises two real connections.
 insert into public.ai_import_jobs (id, user_id, import_id)
 select '10000000-0000-4000-8000-000000000001'::uuid, other_id, gen_random_uuid() from t;
-select throws_ok(
-  format($$ insert into public.ai_import_jobs (user_id, import_id)
-            values (%L, gen_random_uuid()) $$, (select other_id from t)),
-  '23505', null, 'a user cannot hold two processing jobs');
+select lives_ok(
+  format($$ insert into public.ai_import_jobs (id, user_id, import_id)
+            values ('10000000-0000-4000-8000-000000000002', %L, gen_random_uuid()) $$, (select other_id from t)),
+  'a user can hold two processing jobs');
+delete from public.ai_import_jobs where id = '10000000-0000-4000-8000-000000000002';
 delete from public.ai_import_jobs where id = '10000000-0000-4000-8000-000000000001';
 
 select is(

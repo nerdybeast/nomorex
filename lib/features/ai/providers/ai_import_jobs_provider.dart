@@ -55,6 +55,7 @@ class AiImportJobsNotifier extends _$AiImportJobsNotifier {
     try {
       await ref.read(importFileCacheProvider).remove(importId);
       ref.invalidate(cachedImportProvider(importId));
+      ref.invalidate(cachedImportIdsProvider);
     } catch (e) {
       debugPrint('[ai_import] removing cached files failed: $e');
     }
@@ -72,7 +73,7 @@ class AiImportJobsNotifier extends _$AiImportJobsNotifier {
   Future<List<AiImportJob>> fetchJobs(String userId) async {
     final rows = await Supabase.instance.client
         .from('ai_import_jobs')
-        .select(AiImportJob.columns)
+        .select(AiImportJob.historyColumns)
         .eq('user_id', userId)
         .inFilter('status', const ['processing', 'ready', 'failed'])
         .order('started_at', ascending: false)

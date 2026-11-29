@@ -105,7 +105,8 @@ final class AiImportLimitsProvider
 
 String _$aiImportLimitsHash() => r'778ad6e842b89cfbb71f222a38ba8249ddbdc412';
 
-/// Picks, checks and uploads the files for one import, then starts it.
+/// Picks and checks the files for the next import, then hands them to
+/// [AiImportRunsNotifier] and starts empty again, so another can follow.
 ///
 /// Every check here is for the user's benefit: it names the limit before an
 /// upload is wasted. The server enforces the same rules on the bytes (#82),
@@ -114,14 +115,16 @@ String _$aiImportLimitsHash() => r'778ad6e842b89cfbb71f222a38ba8249ddbdc412';
 @ProviderFor(AiImportIntakeNotifier)
 final aiImportIntakeProvider = AiImportIntakeNotifierProvider._();
 
-/// Picks, checks and uploads the files for one import, then starts it.
+/// Picks and checks the files for the next import, then hands them to
+/// [AiImportRunsNotifier] and starts empty again, so another can follow.
 ///
 /// Every check here is for the user's benefit: it names the limit before an
 /// upload is wasted. The server enforces the same rules on the bytes (#82),
 /// and the bucket's insert policy runs `ai_import_check()` on every file.
 final class AiImportIntakeNotifierProvider
     extends $NotifierProvider<AiImportIntakeNotifier, ImportIntakeState> {
-  /// Picks, checks and uploads the files for one import, then starts it.
+  /// Picks and checks the files for the next import, then hands them to
+  /// [AiImportRunsNotifier] and starts empty again, so another can follow.
   ///
   /// Every check here is for the user's benefit: it names the limit before an
   /// upload is wasted. The server enforces the same rules on the bytes (#82),
@@ -154,9 +157,10 @@ final class AiImportIntakeNotifierProvider
 }
 
 String _$aiImportIntakeNotifierHash() =>
-    r'5d5795e6c0b3fb34b50d7e20fa0d59d783c5f246';
+    r'20b28d825b1caf4fca7dd391e7db949e5ce27107';
 
-/// Picks, checks and uploads the files for one import, then starts it.
+/// Picks and checks the files for the next import, then hands them to
+/// [AiImportRunsNotifier] and starts empty again, so another can follow.
 ///
 /// Every check here is for the user's benefit: it names the limit before an
 /// upload is wasted. The server enforces the same rules on the bytes (#82),

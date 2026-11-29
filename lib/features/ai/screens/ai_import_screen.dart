@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -7,264 +5,572 @@ import 'package:go_router/go_router.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../shared/widgets/list_group.dart';
+import '../../../shared/widgets/responsive_layout.dart';
 import '../../../shared/widgets/start_option_tile.dart';
 import '../core/ai_provider.dart';
 import '../core/ai_task.dart';
 import '../core/model_router_provider.dart';
 import '../models/ai_import_limits.dart';
-import '../providers/ai_import_alerts_provider.dart';
+import '../models/import_list_item.dart';
 import '../providers/ai_import_gate_provider.dart';
+import '../providers/ai_import_history_provider.dart';
 import '../providers/ai_import_intake_provider.dart';
+import '../providers/ai_import_jobs_provider.dart';
 import '../providers/ai_import_path_provider.dart';
 import '../utils/ai_provider_info.dart';
 import '../utils/import_file_check.dart';
 import '../utils/import_messages.dart';
+import '../widgets/import_list.dart';
 
-/// Choose the photos, images or PDFs for an AI import, and read them.
-/// Reached from the "New" menus: the sidebar's, and the phone's + sheet
-/// (`kAiImportAction`).
+/// Import a workout or program from photos or PDFs, and see every import:
+/// the ones running (several can at once), the ones waiting for review, and
+/// what became of the rest. Reached from the "New" menus (`kAiImportAction`)
+/// and the sidebar's Imports section.
 ///
-/// Which way it reads them is [aiImportPathProvider]'s choice:
+/// The top of the screen picks the files ([AiImportIntakeNotifier]); starting
+/// an import hands them to [AiImportRunsNotifier] and clears the picker for
+/// the next one. Below it, "Your imports" lists [importListProvider].
+///
+/// Which way the files are read is [aiImportPathProvider]'s choice:
 /// - **With the lifter's own key** ([ImportPath.local]): in the app, straight
-///   to their provider. A one-time notice per provider comes first; a progress
-///   screen shows while it reads; the review opens when it's saved. A run that
-///   fails or was cut short by the app closing keeps its files on the device
-///   and offers "Try again".
+///   to their provider, after a one-time notice per provider.
 /// - **The hosted alpha** ([ImportPath.hosted]): uploaded and read by the `ai`
 ///   function. It checks first ([aiImportGateProvider]): before the first
 ///   import it shows the notice naming Anthropic, and when the user can't
-///   import right now it says why instead of offering files to choose.
+///   start one right now it says why in place of the picker.
 /// - **Neither** ([ImportPath.needsKey]): it offers the AI assistant settings.
-class AiImportScreen extends ConsumerStatefulWidget {
+class AiImportScreen extends ConsumerWidget {
   const AiImportScreen({super.key});
 
   @override
-  ConsumerState<AiImportScreen> createState() => _AiImportScreenState();
-}
-
-class _AiImportScreenState extends ConsumerState<AiImportScreen> {
-  @override
-  void initState() {
-    super.initState();
-    // A run the app was closed in the middle of comes back to try again.
-    Future.microtask(() {
-      if (mounted) ref.read(aiImportIntakeProvider.notifier).restoreUnfinished();
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final state = ref.watch(aiImportIntakeProvider);
+  Widget build(BuildContext context, WidgetRef ref) {
     final path = ref.watch(aiImportPathProvider);
+    final wide = !isMobile(context);
+    final intake = ref.watch(aiImportIntakeProvider);
+    final items = ref.watch(importListProvider);
+    final hasImports = items.value?.isNotEmpty ?? false;
 
-    // A local run's result is saved: open its review in this screen's place.
-    ref.listen(aiImportIntakeProvider, (previous, next) {
-      final jobId = next.jobId;
-      if (next.phase == ImportIntakePhase.started &&
-          next.provider != null &&
-          jobId != null &&
-          previous?.phase != ImportIntakePhase.started) {
-        // Opened here, so the "ready to review" alert would only repeat it.
-        ref.read(importAlertSnackBarsProvider).suppress(jobId);
-        context.pushReplacement(AppConstants.routeAiImportReview(jobId));
-      }
+    // A finished, cancelled or started import can change what the caps allow.
+    ref.listen(aiImportJobsProvider, (_, _) {
+      if (path == ImportPath.hosted) ref.invalidate(aiImportGateProvider);
     });
 
-    final Widget body;
-    if (state.isRunningLocally || (state.phase == ImportIntakePhase.started && state.provider != null)) {
-      body = _LocalProgress(state: state);
-    } else if (state.phase == ImportIntakePhase.failed) {
-      body = _LocalFailed(state: state);
-    } else if (state.phase == ImportIntakePhase.started) {
-      body = _Started(jobId: state.jobId);
-    } else {
-      body = switch (path) {
-        ImportPath.local => _localIntake(state),
-        ImportPath.hosted => _hostedBody(state),
-        ImportPath.needsKey => const _NoKey(),
-        ImportPath.unavailable => const _Unavailable(),
-        null => const Center(child: CircularProgressIndicator()),
-      };
+    Widget composer(AiImportLimits limits, {CloudAiProvider? provider}) =>
+        _Composer(state: intake, limits: limits, provider: provider, wide: wide, firstImport: !hasImports);
+
+    final limits = ref.watch(aiImportIntakeLimitsProvider);
+    final Widget? top;
+    var showList = true;
+    switch (path) {
+      case ImportPath.local:
+        final cloud = ref.watch(modelForTaskProvider(AiTask.import))?.cloud;
+        top = switch (limits) {
+          AsyncValue(value: final l?) when cloud != null => composer(l, provider: cloud),
+          AsyncError() => _LoadError(onRetry: () => ref.invalidate(aiImportIntakeLimitsProvider)),
+          _ => const _Loading(),
+        };
+      case ImportPath.hosted:
+        final check = ref.watch(aiImportGateProvider);
+        final l = limits.value;
+        if (l != null && intake.pages.isNotEmpty) {
+          // Once files are chosen, a re-check can't take them away.
+          top = composer(l);
+        } else if (check.value case final c? when c.reason == 'consent_required') {
+          top = const _Notice();
+          showList = false;
+        } else if (check.value case final c? when !c.allowed) {
+          top = _Refused(check: c);
+        } else if (check.value != null && l != null) {
+          top = composer(l);
+        } else if (check.hasError || limits.hasError) {
+          top = _LoadError(
+            onRetry: () {
+              ref.invalidate(aiImportGateProvider);
+              ref.invalidate(aiImportLimitsProvider);
+            },
+          );
+        } else {
+          top = const _Loading();
+        }
+      case ImportPath.needsKey:
+        top = const _NoKey();
+      case ImportPath.unavailable:
+        top = const _Unavailable();
+      case null:
+        top = const _Loading();
+        showList = false;
     }
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Import from file')),
+      appBar: AppBar(title: const Text('Import')),
       body: SafeArea(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.all(20),
+          padding: EdgeInsets.symmetric(horizontal: wide ? 24 : 16, vertical: wide ? 24 : 16),
           child: Center(
-            child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 520), child: body),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: wide ? 920 : 560),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  top,
+                  if (showList) ...[
+                    if (!hasImports && top is _Composer && intake.pages.isEmpty) ...[
+                      const SizedBox(height: 24),
+                      _HowItWorks(wide: wide),
+                    ],
+                    SizedBox(height: wide ? 32 : 24),
+                    _ImportsSection(wide: wide),
+                  ],
+                ],
+              ),
+            ),
           ),
         ),
       ),
     );
   }
-
-  Widget _localIntake(ImportIntakeState state) {
-    final cloud = ref.watch(modelForTaskProvider(AiTask.import))?.cloud;
-    return switch (ref.watch(aiImportIntakeLimitsProvider)) {
-      AsyncData(value: final limits) when cloud != null => _Intake(state: state, limits: limits, provider: cloud),
-      AsyncError() => _LoadError(onRetry: () => ref.invalidate(aiImportIntakeLimitsProvider)),
-      _ => const Center(child: CircularProgressIndicator()),
-    };
-  }
-
-  Widget _hostedBody(ImportIntakeState state) {
-    final limitsAsync = ref.watch(aiImportIntakeLimitsProvider);
-    final gateAsync = ref.watch(aiImportGateProvider);
-    return switch ((gateAsync, limitsAsync)) {
-      // Once the intake is under way, a re-check (which could now see this
-      // user's own running import) can't take it away.
-      (_, AsyncData(value: final limits)) when state.phase != ImportIntakePhase.selecting || state.pages.isNotEmpty =>
-        _Intake(state: state, limits: limits),
-      (AsyncData(value: final check), AsyncData(value: final limits)) when check.allowed => _Intake(
-        state: state,
-        limits: limits,
-      ),
-      (AsyncData(value: final check), _) when check.reason == 'consent_required' => const _Notice(),
-      (AsyncData(value: final check), _) when !check.allowed => _Refused(check: check),
-      (AsyncError(), _) || (_, AsyncError()) => _LoadError(
-        onRetry: () {
-          ref.invalidate(aiImportGateProvider);
-          ref.invalidate(aiImportLimitsProvider);
-        },
-      ),
-      _ => const Center(child: CircularProgressIndicator()),
-    };
-  }
 }
 
-/// What a run reads, for messages: "3 photos", "1 PDF".
-String _filesLabel(ImportIntakeState state) {
-  final n = state.pages.length;
-  if (state.isPdf) return n == 1 ? '1 PDF' : '$n PDFs';
-  return n == 1 ? '1 photo' : '$n photos';
+class _Loading extends StatelessWidget {
+  const _Loading();
+
+  @override
+  Widget build(BuildContext context) =>
+      const Padding(padding: EdgeInsets.all(32), child: Center(child: CircularProgressIndicator()));
 }
 
-class _Intake extends ConsumerWidget {
-  const _Intake({required this.state, required this.limits, this.provider});
+// -----------------------------------------------------------------------------
+// Choosing files
+// -----------------------------------------------------------------------------
+
+/// Picking the next import's files. Empty, it explains what can be imported;
+/// with files chosen, it lists them above the Import button.
+class _Composer extends ConsumerWidget {
+  const _Composer({
+    required this.state,
+    required this.limits,
+    required this.wide,
+    required this.firstImport,
+    this.provider,
+  });
 
   final ImportIntakeState state;
   final AiImportLimits limits;
+  final bool wide;
+  final bool firstImport;
 
   /// Set when the files are read in the app with this provider's key.
   final CloudAiProvider? provider;
 
   /// Shows the provider's one-time notice if this device hasn't yet, then
-  /// reads the files.
-  Future<void> _importLocally(BuildContext context, WidgetRef ref, CloudAiProvider provider) async {
-    final seen = await ref.read(aiImportNoticeProvider.future);
-    if (!seen.contains(provider)) {
-      if (!context.mounted) return;
-      final accepted = await showLocalImportNotice(context, provider, isPdf: state.isPdf);
-      if (accepted != true) return;
-      await ref.read(aiImportNoticeProvider.notifier).accept(provider);
+  /// starts the import.
+  Future<void> _import(BuildContext context, WidgetRef ref) async {
+    final provider = this.provider;
+    if (provider != null) {
+      final seen = await ref.read(aiImportNoticeProvider.future);
+      if (!seen.contains(provider)) {
+        if (!context.mounted) return;
+        final accepted = await showLocalImportNotice(context, provider, isPdf: state.isPdf);
+        if (accepted != true) return;
+        await ref.read(aiImportNoticeProvider.notifier).accept(provider);
+      }
     }
-    await ref.read(aiImportIntakeProvider.notifier).runLocally();
+    await ref.read(aiImportIntakeProvider.notifier).submit();
   }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final tokens = NomorexTokens.of(context);
+    final palette = tokens.palette;
     final notifier = ref.read(aiImportIntakeProvider.notifier);
     final canTakePhoto = ref.watch(importFilePickerProvider).canTakePhoto;
     final editable = !state.isBusy;
     final imagesFull = state.pages.length >= limits.maxImages;
     final pdfsFull = state.pages.length >= limits.maxPdfPages;
+    final muted = theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant);
 
-    final pickerStyle = tokens.secondaryButtonStyle;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text(
-          'Add photos of a workout or program, or PDFs of one, such as a file for each week. '
-          'An import is up to ${limits.maxImages} images, or PDFs with up to '
-          '${limits.maxPdfPages} pages in total, each up to ${formatMegabytes(limits.maxPdfBytes)}.'
-          '${provider == null ? '' : ' Read with ${provider!.label}, using your key.'}',
-          key: const Key('ai_import_limits_text'),
-          style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+    final pickers = [
+      if (canTakePhoto)
+        FilledButton.icon(
+          key: const Key('ai_import_take_photo'),
+          style: tokens.secondaryButtonStyle,
+          onPressed: editable && !state.isPdf && !imagesFull ? notifier.takePhoto : null,
+          icon: const Icon(Icons.photo_camera_outlined),
+          label: const Text('Camera'),
         ),
-        if (provider == null && editable && state.pages.isEmpty)
-          Align(
-            alignment: AlignmentDirectional.centerStart,
+      FilledButton.icon(
+        key: const Key('ai_import_choose_images'),
+        style: tokens.secondaryButtonStyle,
+        onPressed: editable && !state.isPdf && !imagesFull ? notifier.chooseImages : null,
+        icon: const Icon(Icons.photo_library_outlined),
+        label: const Text('Photos'),
+      ),
+      FilledButton.icon(
+        key: const Key('ai_import_choose_pdf'),
+        style: tokens.secondaryButtonStyle,
+        onPressed: editable && !state.hasImages && !pdfsFull ? notifier.choosePdfs : null,
+        icon: const Icon(Icons.picture_as_pdf_outlined),
+        label: const Text('PDFs'),
+      ),
+    ];
+
+    final readBy = Text.rich(
+      key: const Key('ai_import_limits_text'),
+      TextSpan(
+        style: muted,
+        children: [
+          TextSpan(
+            text:
+                'Up to ${limits.maxImages} photos, or PDFs with up to ${limits.maxPdfPages} pages in all, '
+                'each up to ${formatMegabytes(limits.maxPdfBytes)}. ',
+          ),
+          TextSpan(text: provider == null ? 'Read by NoMoreX AI' : 'Read with ${provider!.label} · your key'),
+        ],
+      ),
+    );
+    final ownKey = provider == null
+        ? Align(
+            alignment: wide ? AlignmentDirectional.centerStart : Alignment.center,
             child: TextButton(
               key: const Key('ai_import_use_own_key'),
-              onPressed: () => context.push(AppConstants.routeAiAssistant),
-              child: const Text('Have your own AI key? Set it up'),
-            ),
-          ),
-        const SizedBox(height: 16),
-        if (canTakePhoto) ...[
-          FilledButton.icon(
-            key: const Key('ai_import_take_photo'),
-            style: pickerStyle,
-            onPressed: editable && !state.isPdf && !imagesFull ? notifier.takePhoto : null,
-            icon: const Icon(Icons.photo_camera_outlined),
-            label: const Text('Take photo'),
-          ),
-          const SizedBox(height: 8),
-        ],
-        FilledButton.icon(
-          key: const Key('ai_import_choose_images'),
-          style: pickerStyle,
-          onPressed: editable && !state.isPdf && !imagesFull ? notifier.chooseImages : null,
-          icon: const Icon(Icons.photo_library_outlined),
-          label: const Text('Choose images'),
-        ),
-        const SizedBox(height: 8),
-        FilledButton.icon(
-          key: const Key('ai_import_choose_pdf'),
-          style: pickerStyle,
-          onPressed: editable && !state.hasImages && !pdfsFull ? notifier.choosePdfs : null,
-          icon: const Icon(Icons.picture_as_pdf_outlined),
-          label: const Text('Choose PDFs'),
-        ),
-        if (state.phase == ImportIntakePhase.preparing) ...[
-          const SizedBox(height: 16),
-          const LinearProgressIndicator(key: Key('ai_import_preparing')),
-        ],
-        if (state.pages.isNotEmpty) ...[
-          const SizedBox(height: 20),
-          ListGroup(
-            key: const Key('ai_import_pages'),
-            header: ListGroupHeader(
-              title: state.isPdf ? 'PDFS' : 'IMAGES',
-              trailing: Text(
-                !state.isPdf
-                    ? '${state.pages.length}/${limits.maxImages}'
-                    : state.pdfPagesKnown
-                    ? '${state.pdfPageTotal}/${limits.maxPdfPages} pages'
-                    : '${state.pages.length} ${state.pages.length == 1 ? 'file' : 'files'}',
-                key: const Key('ai_import_pages_count'),
-                style: tokens.eyebrow,
+              style: TextButton.styleFrom(
+                foregroundColor: palette.primaryText,
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                minimumSize: const Size(0, 36),
+                textStyle: theme.textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w500),
               ),
+              onPressed: () => context.push(AppConstants.routeAiAssistant),
+              child: const Text('Use your own key'),
             ),
+          )
+        : null;
+    final error = state.error == null
+        ? null
+        : Text(state.error!, key: const Key('ai_import_error'), style: TextStyle(color: theme.colorScheme.error));
+    final preparing = state.phase == ImportIntakePhase.preparing
+        ? const LinearProgressIndicator(key: Key('ai_import_preparing'))
+        : null;
+
+    final decoration = BoxDecoration(
+      color: palette.bg1,
+      border: Border.all(color: state.pages.isEmpty ? palette.borderControl : palette.borderDefault),
+      borderRadius: BorderRadius.circular(NomorexSizes.radiusLg),
+    );
+
+    if (state.pages.isEmpty) {
+      final intro = Column(
+        crossAxisAlignment: wide ? CrossAxisAlignment.start : CrossAxisAlignment.center,
+        children: [
+          Text(
+            'Import a workout or program',
+            style: theme.textTheme.titleMedium,
+            textAlign: wide ? TextAlign.start : TextAlign.center,
+          ),
+          const SizedBox(height: 6),
+          Text(
+            "Photos of a whiteboard or a printed plan, or a coach's PDF. NoMoreX turns it into something you can "
+            'edit and log.',
+            style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+            textAlign: wide ? TextAlign.start : TextAlign.center,
+          ),
+          if (wide) ...[const SizedBox(height: 8), readBy, ?ownKey],
+        ],
+      );
+      return Container(
+        key: const Key('ai_import_composer'),
+        decoration: decoration,
+        padding: EdgeInsets.all(wide ? 24 : 16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (wide)
+              Row(
+                children: [
+                  if (firstImport) ...[const _Sheets(), const SizedBox(width: 24)],
+                  Expanded(child: intro),
+                  const SizedBox(width: 24),
+                  SizedBox(
+                    width: 180,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [for (final p in pickers) Padding(padding: const EdgeInsets.only(bottom: 8), child: p)],
+                    ),
+                  ),
+                ],
+              )
+            else ...[
+              if (firstImport) ...[const Center(child: _Sheets()), const SizedBox(height: 16)],
+              intro,
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  for (var i = 0; i < pickers.length; i++) ...[
+                    if (i > 0) const SizedBox(width: 8),
+                    Expanded(child: pickers[i]),
+                  ],
+                ],
+              ),
+              const SizedBox(height: 12),
+              DefaultTextStyle.merge(textAlign: TextAlign.center, child: readBy),
+              ?ownKey,
+            ],
+            if (preparing != null) ...[const SizedBox(height: 12), preparing],
+            if (error != null) ...[const SizedBox(height: 12), error],
+          ],
+        ),
+      );
+    }
+
+    final count = !state.isPdf
+        ? '${state.pages.length}/${limits.maxImages}'
+        : state.pdfPagesKnown
+        ? '${state.pdfPageTotal}/${limits.maxPdfPages} pages'
+        : '${state.pages.length} ${state.pages.length == 1 ? 'file' : 'files'}';
+    final submitting = state.phase == ImportIntakePhase.submitting;
+    return ListGroup(
+      key: const Key('ai_import_composer'),
+      header: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 4, 4, 4),
+        child: Row(
+          children: [
+            Expanded(child: Text('New import', style: theme.textTheme.titleSmall)),
+            Text(count, key: const Key('ai_import_pages_count'), style: tokens.eyebrow),
+            const SizedBox(width: 4),
+            TextButton(
+              key: const Key('ai_import_add_more'),
+              onPressed: editable && !(state.isPdf ? pdfsFull : imagesFull)
+                  ? (state.isPdf ? notifier.choosePdfs : notifier.chooseImages)
+                  : null,
+              child: Text(state.isPdf ? 'Add PDFs' : 'Add photos'),
+            ),
+          ],
+        ),
+      ),
+      children: [
+        for (var i = 0; i < state.pages.length; i++)
+          _PageRow(index: i, page: state.pages[i], onRemove: editable ? () => notifier.removeAt(i) : null),
+        GroupableTile(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              for (var i = 0; i < state.pages.length; i++)
-                _PageRow(index: i, page: state.pages[i], onRemove: editable ? () => notifier.removeAt(i) : null),
+              ?preparing,
+              if (error != null) ...[error, const SizedBox(height: 12)],
+              FilledButton(
+                key: const Key('ai_import_upload'),
+                onPressed: editable && state.pages.isNotEmpty ? () => _import(context, ref) : null,
+                child: submitting
+                    ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                    : Text('Import ${state.filesLabel}'),
+              ),
+              const SizedBox(height: 4),
+              TextButton(
+                key: const Key('ai_import_clear'),
+                onPressed: editable ? notifier.reset : null,
+                child: const Text('Clear'),
+              ),
+              readBy,
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Two sheets of paper: the empty state's drawing, decoration only.
+class _Sheets extends StatelessWidget {
+  const _Sheets();
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = NomorexTokens.of(context).palette;
+    Widget sheet(List<double> lines) => Container(
+      width: 52,
+      height: 66,
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+      decoration: BoxDecoration(
+        color: palette.bg2,
+        border: Border.all(color: palette.borderDefault),
+        borderRadius: BorderRadius.circular(NomorexSizes.radiusSm),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final w in lines) ...[
+            FractionallySizedBox(
+              widthFactor: w,
+              child: Container(height: 2, color: palette.borderControl),
+            ),
+            const SizedBox(height: 5),
+          ],
+        ],
+      ),
+    );
+    return ExcludeSemantics(
+      child: SizedBox(
+        width: 88,
+        height: 72,
+        child: Stack(
+          children: [
+            Positioned(left: 4, top: 4, child: Transform.rotate(angle: -0.1, child: sheet([0.7, 1, 0.85, 1, 0.6]))),
+            Positioned(left: 30, top: 0, child: sheet([0.55, 1, 1, 0.8, 1, 0.65])),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// What happens after picking files, for someone who hasn't imported yet.
+class _HowItWorks extends StatelessWidget {
+  const _HowItWorks({required this.wide});
+
+  final bool wide;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final muted = theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant);
+    final strong = theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w500);
+    Widget step(IconData icon, String lead, String rest) => Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(icon, size: 18, color: NomorexTokens.of(context).palette.fg3),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Text.rich(TextSpan(style: muted, children: [TextSpan(text: lead, style: strong), TextSpan(text: ' $rest')])),
+        ),
+      ],
+    );
+    final steps = [
+      step(Icons.upload_outlined, 'Pick the files.', 'Start another any time; they run side by side.'),
+      step(Icons.schedule, "It's read in a minute or two.", 'Progress shows below.'),
+      step(Icons.check, "You review it before it's saved.", 'Fix exercises, weights or days first.'),
+    ];
+    return Semantics(
+      container: true,
+      label: 'How importing works',
+      child: wide
+          ? Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (var i = 0; i < steps.length; i++) ...[
+                  if (i > 0) const SizedBox(width: 24),
+                  Expanded(child: steps[i]),
+                ],
+              ],
+            )
+          : Column(
+              children: [
+                for (var i = 0; i < steps.length; i++) ...[
+                  if (i > 0) const SizedBox(height: 12),
+                  steps[i],
+                ],
+              ],
+            ),
+    );
+  }
+}
+
+// -----------------------------------------------------------------------------
+// Your imports
+// -----------------------------------------------------------------------------
+
+class _ImportsSection extends ConsumerStatefulWidget {
+  const _ImportsSection({required this.wide});
+
+  final bool wide;
+
+  @override
+  ConsumerState<_ImportsSection> createState() => _ImportsSectionState();
+}
+
+class _ImportsSectionState extends ConsumerState<_ImportsSection> {
+  ImportFilter _filter = ImportFilter.all;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final itemsAsync = ref.watch(importListProvider);
+    final history = ref.watch(aiImportHistoryProvider).value;
+    final all = itemsAsync.value ?? const <ImportListItem>[];
+    final shown = all.where((i) => _filter.matches(i.state)).toList();
+    final counts = {for (final f in ImportFilter.values) f: all.where((i) => f.matches(i.state)).length};
+
+    final chips = Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        for (final f in ImportFilter.values)
+          if (f == ImportFilter.all || counts[f]! > 0 || _filter == f)
+            ChoiceChip(
+              key: Key('ai_import_filter_${f.name}'),
+              label: Text(f == ImportFilter.all ? f.label : '${f.label} ${counts[f]}'),
+              selected: _filter == f,
+              onSelected: (_) => setState(() => _filter = f),
+            ),
+      ],
+    );
+
+    final Widget body;
+    if (itemsAsync.hasError && all.isEmpty) {
+      body = _LoadError(
+        message: "Couldn't load your imports. Check your connection and try again.",
+        onRetry: () => ref.invalidate(aiImportHistoryProvider),
+      );
+    } else if (itemsAsync.value == null) {
+      body = const _Loading();
+    } else if (shown.isEmpty) {
+      body = ListGroup(
+        key: const Key('ai_import_list_empty'),
+        children: [
+          GroupableTile(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+            child: Text(
+              all.isEmpty
+                  ? "Nothing imported yet. Each import shows up here while it runs, and stays here once it's done."
+                  : 'No imports here.',
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+            ),
+          ),
+        ],
+      );
+    } else if (widget.wide) {
+      body = ImportTable(items: shown);
+    } else {
+      body = ListGroup(key: const Key('ai_import_list'), children: [for (final i in shown) ImportRow(item: i)]);
+    }
+
+    return Column(
+      key: const Key('ai_import_history'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text('Your imports', style: widget.wide ? theme.textTheme.titleLarge : theme.textTheme.titleMedium),
+        if (all.isNotEmpty) ...[const SizedBox(height: 10), chips],
+        const SizedBox(height: 12),
+        body,
+        if (history != null && (history.hasMore || all.isNotEmpty)) ...[
+          const SizedBox(height: 8),
+          Wrap(
+            alignment: WrapAlignment.center,
+            children: [
+              if (history.hasMore)
+                TextButton(
+                  key: const Key('ai_import_load_more'),
+                  onPressed: () => ref.read(aiImportHistoryProvider.notifier).loadMore(),
+                  child: const Text('Show more'),
+                ),
+              TextButton(
+                key: const Key('ai_import_show_discarded'),
+                onPressed: () =>
+                    ref.read(aiImportHistoryProvider.notifier).setShowDiscarded(!history.showDiscarded),
+                child: Text(history.showDiscarded ? 'Hide discarded' : 'Show discarded'),
+              ),
             ],
           ),
         ],
-        if (state.error != null) ...[
-          const SizedBox(height: 16),
-          Text(
-            state.error!,
-            key: const Key('ai_import_error'),
-            style: TextStyle(color: theme.colorScheme.error),
-          ),
-        ],
-        const SizedBox(height: 24),
-        if (state.isBusy && state.phase != ImportIntakePhase.preparing)
-          _Progress(state: state, onCancel: state.canCancel ? notifier.cancel : null)
-        else
-          FilledButton(
-            key: const Key('ai_import_upload'),
-            onPressed: editable && state.pages.isNotEmpty
-                ? () => provider == null ? notifier.submit() : _importLocally(context, ref, provider!)
-                : null,
-            child: Text(provider == null ? 'Upload and import' : 'Import ${_filesLabel(state)}'),
-          ),
       ],
     );
   }
@@ -331,77 +637,6 @@ class _PageRow extends StatelessWidget {
   }
 }
 
-class _Progress extends StatelessWidget {
-  const _Progress({required this.state, required this.onCancel});
-
-  final ImportIntakeState state;
-  final VoidCallback? onCancel;
-
-  @override
-  Widget build(BuildContext context) {
-    final total = state.pages.length;
-    final (label, value) = switch (state.phase) {
-      ImportIntakePhase.checking => ('Checking your import limits…', null),
-      ImportIntakePhase.uploading => (
-        total == 1 ? 'Uploading…' : 'Uploading ${state.uploaded + 1 > total ? total : state.uploaded + 1} of $total…',
-        total == 0 ? null : state.uploaded / total,
-      ),
-      _ => ('Starting the import…', null),
-    };
-    return Column(
-      key: const Key('ai_import_progress'),
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text(label, key: const Key('ai_import_progress_label')),
-        const SizedBox(height: 8),
-        LinearProgressIndicator(value: value?.toDouble()),
-        if (onCancel != null) ...[
-          const SizedBox(height: 12),
-          FilledButton(
-            key: const Key('ai_import_cancel'),
-            style: NomorexTokens.of(context).secondaryButtonStyle,
-            onPressed: onCancel,
-            child: const Text('Cancel upload'),
-          ),
-        ],
-      ],
-    );
-  }
-}
-
-class _Started extends ConsumerWidget {
-  const _Started({required this.jobId});
-
-  final String? jobId;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final theme = Theme.of(context);
-    return Column(
-      key: const Key('ai_import_started'),
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text('Import started', style: theme.textTheme.titleMedium),
-        const SizedBox(height: 8),
-        Text(
-          "Your files are uploaded and being read. It's safe to leave this screen.",
-          style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-        ),
-        if (jobId != null) ...[
-          const SizedBox(height: 8),
-          SelectableText('Job $jobId', style: theme.textTheme.bodySmall),
-        ],
-        const SizedBox(height: 24),
-        FilledButton(
-          key: const Key('ai_import_another'),
-          style: NomorexTokens.of(context).secondaryButtonStyle,
-          onPressed: () => ref.read(aiImportIntakeProvider.notifier).reset(),
-          child: const Text('Import something else'),
-        ),
-      ],
-    );
-  }
-}
 
 /// The one-time notice before a user's first upload. Accepting records it in
 /// `ai_import_consents`; "Not now" leaves without uploading anything.
@@ -500,28 +735,26 @@ class _Refused extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final running = check.reason == 'active_import';
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text(importCheckMessage(check), key: const Key('ai_import_refused'), style: theme.textTheme.bodyLarge),
-        if (running) ...[
-          const SizedBox(height: 16),
-          FilledButton(
-            key: const Key('ai_import_refused_home'),
-            onPressed: () => context.go(AppConstants.routeHome),
-            child: const Text('See it on Home'),
-          ),
-        ],
-      ],
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: NomorexTokens.of(context).palette.bg1,
+        border: Border.all(color: NomorexTokens.of(context).palette.borderDefault),
+        borderRadius: BorderRadius.circular(NomorexSizes.radiusLg),
+      ),
+      child: Text(importCheckMessage(check), key: const Key('ai_import_refused'), style: theme.textTheme.bodyLarge),
     );
   }
 }
 
 class _LoadError extends StatelessWidget {
-  const _LoadError({required this.onRetry});
+  const _LoadError({
+    required this.onRetry,
+    this.message = "Couldn't check whether you can import right now. Check your connection and try again.",
+  });
 
   final VoidCallback onRetry;
+  final String message;
 
   @override
   Widget build(BuildContext context) {
@@ -529,7 +762,7 @@ class _LoadError extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          "Couldn't check whether you can import right now. Check your connection and try again.",
+          message,
           key: const Key('ai_import_limits_error'),
           style: TextStyle(color: Theme.of(context).colorScheme.error),
         ),
@@ -602,234 +835,6 @@ Future<bool?> showLocalImportNotice(BuildContext context, CloudAiProvider provid
   );
 }
 
-/// Reading in the app: the steps, the time so far, and Cancel. The files stay
-/// on this device, so the lifter can leave and the run still finishes and
-/// saves; its review then arrives as an alert.
-class _LocalProgress extends ConsumerStatefulWidget {
-  const _LocalProgress({required this.state});
-
-  final ImportIntakeState state;
-
-  @override
-  ConsumerState<_LocalProgress> createState() => _LocalProgressState();
-}
-
-class _LocalProgressState extends ConsumerState<_LocalProgress> {
-  Timer? _tick;
-
-  @override
-  void initState() {
-    super.initState();
-    _tick = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted) setState(() {});
-    });
-  }
-
-  @override
-  void dispose() {
-    _tick?.cancel();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final state = widget.state;
-    final theme = Theme.of(context);
-    final tokens = NomorexTokens.of(context);
-    final muted = theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant);
-    final name = state.provider?.label ?? 'Your AI';
-    final elapsed = state.readingSince == null ? Duration.zero : DateTime.now().difference(state.readingSince!);
-    final clock = '${elapsed.inMinutes}:${(elapsed.inSeconds % 60).toString().padLeft(2, '0')}';
-    final what = switch (state.requestedType) {
-      'program' => 'program',
-      'workout' => 'workout',
-      _ => 'import',
-    };
-    final reading = state.phase == ImportIntakePhase.reading;
-    final saving = state.phase == ImportIntakePhase.saving;
-
-    return Column(
-      key: const Key('ai_import_local_progress'),
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('Reading your $what', style: theme.textTheme.titleLarge),
-                  const SizedBox(height: 4),
-                  Text('$name is reading ${_filesLabel(state)}. This usually takes a minute or two.', style: muted),
-                ],
-              ),
-            ),
-            const SizedBox(width: 16),
-            Semantics(
-              label: 'Elapsed ${elapsed.inSeconds} seconds',
-              excludeSemantics: true,
-              child: Text(clock, key: const Key('ai_import_elapsed'), style: tokens.weightMd),
-            ),
-          ],
-        ),
-        const SizedBox(height: 20),
-        ListGroup(
-          children: [
-            _Step(done: true, label: 'Checked ${_filesLabel(state)}'),
-            _Step(done: !reading, active: reading, label: 'Reading with $name', showBar: reading),
-            _Step(done: !reading && !saving, active: saving, label: 'Matching exercises to your list'),
-            _Step(done: state.phase == ImportIntakePhase.started, label: 'Ready to review'),
-          ],
-        ),
-        const SizedBox(height: 16),
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Icon(Icons.phone_android_outlined, size: 18, color: theme.colorScheme.onSurfaceVariant),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                "Keep NoMoreX open until it's done. If it stops, your files stay on this device so you can "
-                'try again.',
-                style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 24),
-        FilledButton(
-          key: const Key('ai_import_cancel'),
-          style: tokens.secondaryButtonStyle,
-          onPressed: reading ? ref.read(aiImportIntakeProvider.notifier).cancel : null,
-          child: const Text('Cancel'),
-        ),
-      ],
-    );
-  }
-}
-
-class _Step extends StatelessWidget {
-  const _Step({required this.label, this.done = false, this.active = false, this.showBar = false});
-
-  final String label;
-  final bool done;
-  final bool active;
-  final bool showBar;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final palette = NomorexTokens.of(context).palette;
-    final Widget mark = done
-        ? Icon(Icons.check_circle, size: 20, color: theme.colorScheme.onSurfaceVariant)
-        : active
-        ? const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2))
-        : Icon(Icons.radio_button_unchecked, size: 20, color: palette.bg3);
-    return GroupableTile(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          mark,
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  label,
-                  style: active
-                      ? theme.textTheme.bodyLarge
-                      : theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-                ),
-                if (showBar) ...[const SizedBox(height: 8), const LinearProgressIndicator()],
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// A local run that stopped: failed, or cut short when the app closed. The
-/// files are still on this device, so the lifter can try again, change the
-/// files, or discard them.
-class _LocalFailed extends ConsumerWidget {
-  const _LocalFailed({required this.state});
-
-  final ImportIntakeState state;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final theme = Theme.of(context);
-    final tokens = NomorexTokens.of(context);
-    final notifier = ref.read(aiImportIntakeProvider.notifier);
-    final failure = state.failure;
-    final action = failure?.action ?? ImportFailureAction.tryAgain;
-    final name = state.provider?.label ?? 'your AI';
-    final files = _filesLabel(state);
-
-    final tryAgain = FilledButton.icon(
-      key: const Key('ai_import_try_again'),
-      style: action == ImportFailureAction.tryAgain ? null : tokens.secondaryButtonStyle,
-      onPressed: () => notifier.runLocally(),
-      icon: const Icon(Icons.refresh),
-      label: const Text('Try again'),
-    );
-    final settings = FilledButton(
-      key: const Key('ai_import_open_settings'),
-      onPressed: () => context.push(AppConstants.routeAiAssistant),
-      child: Text(action == ImportFailureAction.checkKey ? 'Check key' : 'Choose another provider'),
-    );
-
-    return Column(
-      key: const Key('ai_import_failed'),
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text(failure?.title ?? 'The import stopped', style: theme.textTheme.titleLarge),
-        const SizedBox(height: 6),
-        Text(
-          failure?.message ?? '',
-          key: const Key('ai_import_failed_message'),
-          style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-        ),
-        const SizedBox(height: 20),
-        ...switch (action) {
-          ImportFailureAction.tryAgain => [tryAgain],
-          ImportFailureAction.checkKey || ImportFailureAction.switchProvider => [
-            settings,
-            const SizedBox(height: 8),
-            tryAgain,
-          ],
-          ImportFailureAction.none => const <Widget>[],
-        },
-        if (action != ImportFailureAction.none) const SizedBox(height: 8),
-        FilledButton(
-          key: const Key('ai_import_change_files'),
-          style: action == ImportFailureAction.none ? null : tokens.secondaryButtonStyle,
-          onPressed: notifier.backToFiles,
-          child: const Text('Change files'),
-        ),
-        const SizedBox(height: 8),
-        FilledButton(
-          key: const Key('ai_import_discard_run'),
-          style: tokens.secondaryButtonStyle,
-          onPressed: () => notifier.discardRun(),
-          child: Text(state.isPdf ? 'Discard PDFs' : 'Discard photos'),
-        ),
-        if (action != ImportFailureAction.none) ...[
-          const SizedBox(height: 16),
-          Text(
-            'Trying again reads all $files from the start and uses your $name key again.',
-            style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-          ),
-        ],
-      ],
-    );
-  }
-}
 
 /// No key yet, and the hosted alpha is off: the way in is the settings.
 class _NoKey extends StatelessWidget {

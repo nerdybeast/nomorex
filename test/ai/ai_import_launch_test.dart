@@ -144,12 +144,12 @@ void main() {
       );
     });
 
-    testWidgets('an import already running, with a way to see it', (tester) async {
+    testWidgets('as many imports running as allowed, listed below', (tester) async {
       expect(
         await refusal(tester, const AiImportCheck(allowed: false, reason: 'active_import')),
-        'An import is already running. Wait for it to finish, then try again.',
+        "You're running as many imports as you can at once. Wait for one to finish, then try again.",
       );
-      expect(find.byKey(const Key('ai_import_refused_home')), findsOneWidget);
+      expect(find.byKey(const Key('ai_import_history')), findsOneWidget);
     });
 
     testWidgets('the daily cap, and when it resets', (tester) async {

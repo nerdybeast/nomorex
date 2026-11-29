@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:nomorex/features/ai/models/ai_import_job.dart';
 import 'package:nomorex/features/ai/models/ai_import_limits.dart';
 import 'package:nomorex/features/ai/providers/ai_import_gate_provider.dart';
+import 'package:nomorex/features/ai/providers/ai_import_history_provider.dart';
 import 'package:nomorex/features/ai/providers/ai_import_intake_provider.dart';
 import 'package:nomorex/features/ai/providers/ai_import_jobs_provider.dart';
 import 'package:nomorex/features/auth/providers/auth_provider.dart';
@@ -81,6 +82,16 @@ class FakeJobsNotifier extends AiImportJobsNotifier {
   }
 }
 
+/// The import list's history, read from the same fake server.
+class FakeHistoryNotifier extends AiImportHistoryNotifier {
+  FakeHistoryNotifier(this.server);
+  final FakeJobServer server;
+
+  @override
+  Future<List<AiImportJob>> fetchHistory(String userId, {required int limit, required bool includeDiscarded}) async =>
+      (server.jobs[userId] ?? const <AiImportJob>[]).take(limit).toList();
+}
+
 /// Records Realtime subscriptions instead of opening a socket.
 class FakeSubscriber {
   int subscribes = 0;
@@ -122,6 +133,7 @@ List<Override> jobOverrides(
   testUserProvider.overrideWith(() => TestUser(user ?? testUser('u1'))),
   currentAuthUserProvider.overrideWith((ref) => ref.watch(testUserProvider)),
   aiImportJobsProvider.overrideWith(() => FakeJobsNotifier(server)),
+  aiImportHistoryProvider.overrideWith(() => FakeHistoryNotifier(server)),
   aiImportJobSubscriberProvider.overrideWithValue(subscriber.fn),
   aiImportLimitsProvider.overrideWith((ref) async => limits),
   ...aiDeviceOverrides(),

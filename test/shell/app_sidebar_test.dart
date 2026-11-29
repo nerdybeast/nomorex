@@ -19,6 +19,9 @@ import 'package:nomorex/features/workouts/providers/in_progress_workouts_provide
 import 'package:nomorex/shared/widgets/responsive_layout.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:nomorex/features/ai/core/ai_key_store.dart';
+import 'package:nomorex/features/ai/models/ai_import_job.dart';
+import 'package:nomorex/features/ai/models/import_list_item.dart';
+import 'package:nomorex/features/ai/providers/ai_import_history_provider.dart';
 import '../ai/core/ai_fakes.dart';
 
 class _Workouts extends InProgressWorkoutsNotifier {
@@ -46,6 +49,7 @@ Future<void> _pump(WidgetTester tester, {
   bool importEnabled = true,
   List<Workout> workouts = const [],
   List<ProgramInstance> instances = const [],
+  List<ImportListItem> imports = const [],
 }) {
   final router = GoRouter(
     initialLocation: initial,
@@ -87,6 +91,7 @@ Future<void> _pump(WidgetTester tester, {
           ),
           GoRoute(path: '/program-instances/:id', builder: (_, _) => _page('Run')),
           GoRoute(path: '/workouts/:id', builder: (_, _) => _page('Session')),
+          GoRoute(path: '/ai-import/review/:jobId', builder: (_, _) => _page('Import review')),
         ],
       ),
     ],
@@ -95,6 +100,7 @@ Future<void> _pump(WidgetTester tester, {
     overrides: [
       inProgressWorkoutsProvider.overrideWith(() => _Workouts(workouts)),
       currentProgramInstancesProvider.overrideWith(() => _Instances(instances)),
+      activeImportsProvider.overrideWithValue(imports),
       currentUserRolesProvider.overrideWith((ref) async => roles),
       // A device that can store keys counts as able to import (it offers
       // the settings), so "switched off" here also means it can't.
@@ -268,6 +274,50 @@ void main() {
     await tester.tap(_inSidebar('Admin'));
     await tester.pumpAndSettle();
     expect(find.text('Admin page'), findsOneWidget);
+  });
+
+  testWidgets('Imports is hidden while nothing runs or waits for review', (tester) async {
+    _setWidth(tester, 1280);
+    await _pump(tester);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('sidebar_imports')), findsNothing);
+  });
+
+  testWidgets('Imports lists running and ready imports, and opens a review or the import screen', (tester) async {
+    _setWidth(tester, 1280);
+    final now = DateTime.now();
+    await _pump(
+      tester,
+      imports: [
+        ImportListItem(
+          importId: 'a',
+          name: 'week-1.pdf + 3 more',
+          state: ImportItemState.reading,
+          startedAt: now,
+          job: AiImportJob(id: 'job-a', importId: 'a', status: 'processing', startedAt: now),
+        ),
+        ImportListItem(
+          importId: 'b',
+          name: 'Hypertrophy Block A',
+          state: ImportItemState.ready,
+          startedAt: now,
+          job: AiImportJob(id: 'job-b', importId: 'b', status: 'ready', startedAt: now),
+        ),
+      ],
+    );
+    await tester.pump();
+
+    expect(find.byKey(const Key('sidebar_imports')), findsOneWidget);
+    expect(_inSidebar('IMPORTS'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('sidebar_import_b')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('Import review page'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('sidebar_imports_all')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('Import page'), findsOneWidget);
   });
 
   testWidgets('Running is hidden when nothing is running', (tester) async {

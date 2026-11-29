@@ -1,0 +1,19 @@
+[     448ms] [WARNING] Found an existing <meta name="viewport"> tag. Flutter Web uses its own viewport configuration for better compatibility with Flutter, so maximum-scale, user-scalable will be ignored. Its `viewport-fit`, if any, is preserved. @ http://127.0.0.1:8765/main.dart.js:105979
+[     601ms] [WARNING] Sentry Logger [warn]: No DSN provided, client will not send events. @ https://browser.sentry-cdn.com/11.14.0/bundle.tracing.js:102
+[     607ms] [LOG] supabase.supabase_flutter: INFO: ***** Supabase init completed *****  @ http://127.0.0.1:8765/main.dart.js:97468
+[   36171ms] [VERBOSE] [DOM] Password forms should have (optionally hidden) username fields for accessibility: (More info: https://goo.gl/9p2vKq) %o @ http://127.0.0.1:8765/#/login:1
+[   36935ms] [WARNING] Unable to create a text session because the service is not running. @ http://127.0.0.1:8765/#/shell/home:1
+[   62924ms] [WARNING] Found an existing <meta name="viewport"> tag. Flutter Web uses its own viewport configuration for better compatibility with Flutter, so maximum-scale, user-scalable will be ignored. Its `viewport-fit`, if any, is preserved. @ http://127.0.0.1:8765/main.dart.js:105979
+[   62932ms] [WARNING] Sentry Logger [warn]: No DSN provided, client will not send events. @ https://browser.sentry-cdn.com/11.14.0/bundle.tracing.js:102
+[   62934ms] [LOG] supabase.supabase_flutter: INFO: ***** Supabase init completed *****  @ http://127.0.0.1:8765/main.dart.js:97468
+[   62990ms] [WARNING] Unable to create a text session because the service is not running. @ http://127.0.0.1:8765/#/ai-import:1
+[  159212ms] [WARNING] Found an existing <meta name="viewport"> tag. Flutter Web uses its own viewport configuration for better compatibility with Flutter, so maximum-scale, user-scalable will be ignored. Its `viewport-fit`, if any, is preserved. @ http://127.0.0.1:8765/main.dart.js:105979
+[  159224ms] [WARNING] Sentry Logger [warn]: No DSN provided, client will not send events. @ https://browser.sentry-cdn.com/11.14.0/bundle.tracing.js:102
+[  159229ms] [LOG] supabase.supabase_flutter: INFO: ***** Supabase init completed *****  @ http://127.0.0.1:8765/main.dart.js:97468
+[  159351ms] [WARNING] Unable to create a text session because the service is not running. @ http://127.0.0.1:8765/#/ai-import:1
+[  172871ms] Error
+    at Object.wrapException (http://127.0.0.1:8765/main.dart.js:9584:47)
+    at _AsyncCompleter.complete$1 (http://127.0.0.1:8765/main.dart.js:130994:17)
+    at DomHelper_getFiles_closure1.call$1 (http://127.0.0.1:8765/main.dart.js:150617:22)
+    at _callDartFunctionFast1 (http://127.0.0.1:8765/main.dart.js:18783:25)
+    at HTMLInputElement.<anonymous> (http://127.0.0.1:8765/main.dart.js:18759:18)

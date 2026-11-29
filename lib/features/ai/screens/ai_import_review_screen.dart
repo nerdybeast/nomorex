@@ -16,7 +16,7 @@ import '../../exercises/widgets/exercise_picker.dart';
 import '../../workouts/utils/set_resolver.dart';
 import '../core/ai_provider.dart';
 import '../models/ai_import_result.dart';
-import '../providers/ai_import_intake_provider.dart';
+import '../providers/ai_import_runs_provider.dart';
 import '../providers/ai_import_review_provider.dart';
 import '../utils/import_file_cache.dart';
 import '../utils/genkit_call.dart';
@@ -204,16 +204,14 @@ class _ReviewBodyState extends ConsumerState<_ReviewBody> {
     }
   }
 
-  /// Reads this device's copy of the files again, on the import screen, which
-  /// shows the progress and opens the new review when it's done.
+  /// Reads this device's copy of the files again, then shows the import
+  /// screen, where the run's row shows its progress.
   Future<void> _rerunOnDevice() async {
     setState(() {
       _busy = true;
       _error = null;
     });
-    final started = await ref
-        .read(aiImportIntakeProvider.notifier)
-        .rerunFromCache(widget.review.importId, _other);
+    final started = await ref.read(aiImportRunsProvider.notifier).rerunFromCache(widget.review.importId, _other);
     if (!mounted) return;
     if (!started) {
       setState(() {

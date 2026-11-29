@@ -15,7 +15,10 @@ import '../../workouts/models/workout.dart';
 import '../../workouts/providers/in_progress_workouts_provider.dart';
 import '../../workouts/widgets/elapsed_timer.dart';
 import '../nav_section.dart';
+import '../../ai/models/import_list_item.dart';
+import '../../ai/providers/ai_import_history_provider.dart';
 import '../../ai/providers/ai_import_path_provider.dart';
+import '../../ai/widgets/import_list.dart';
 
 /// Everyone is on the free plan today. When paid tiers exist this comes from
 /// the account, and a paid plan shows in `primaryText` instead of `info`.
@@ -69,6 +72,7 @@ class AppSidebar extends ConsumerWidget {
                     const SizedBox(height: 2),
                   ],
                   _Running(location: location, collapsed: collapsed),
+                  _Imports(location: location, collapsed: collapsed),
                 ],
               ),
             ),
@@ -473,6 +477,84 @@ class _Running extends ConsumerWidget {
     final week = _todayWeek(instance);
     if (week == null) return 'In progress';
     return _todayIsRest(instance) ? 'Week $week · rest day' : 'Week $week';
+  }
+}
+
+/// Imports running or waiting for review, so their
+/// progress shows on any page. Hidden when there are none.
+class _Imports extends ConsumerWidget {
+  const _Imports({required this.location, required this.collapsed});
+
+  final String location;
+  final bool collapsed;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final tokens = NomorexTokens.of(context);
+    final imports = ref.watch(activeImportsProvider);
+    if (imports.isEmpty) return const SizedBox.shrink();
+
+    final items = [
+      for (final item in imports)
+        _RunningItem(
+          key: ValueKey('sidebar_import_${item.importId}'),
+          title: item.name,
+          detail: item.statusLabel,
+          live: true,
+          trailing: item.state.isRunning
+              ? ImportElapsed(
+                  since: item.run?.startedAt ?? item.startedAt,
+                  style: tokens.weightSm.copyWith(color: tokens.palette.fg2),
+                )
+              : null,
+          railLabel: item.state.isRunning ? 'Import' : 'Review',
+          selected: item.jobId != null && location == AppConstants.routeAiImportReview(item.jobId!),
+          collapsed: collapsed,
+          onTap: () => item.state == ImportItemState.ready && item.jobId != null
+              ? context.push(AppConstants.routeAiImportReview(item.jobId!))
+              : _openOnTop(context, location, AppConstants.routeAiImport),
+        ),
+    ];
+
+    if (collapsed) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 10),
+        child: DecoratedBox(
+          decoration: BoxDecoration(border: Border(top: BorderSide(color: tokens.palette.borderSubtle))),
+          child: Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [for (final item in items) ...[item, const SizedBox(height: 2)]],
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Padding(
+      key: const Key('sidebar_imports'),
+      padding: const EdgeInsets.only(top: 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 4, 2),
+            child: Row(
+              children: [
+                Expanded(child: Text('IMPORTS', style: tokens.eyebrow.copyWith(color: tokens.palette.fg3))),
+                TextButton(
+                  key: const Key('sidebar_imports_all'),
+                  onPressed: () => _openOnTop(context, location, AppConstants.routeAiImport),
+                  child: const Text('All'),
+                ),
+              ],
+            ),
+          ),
+          ...items,
+        ],
+      ),
+    );
   }
 }
 
