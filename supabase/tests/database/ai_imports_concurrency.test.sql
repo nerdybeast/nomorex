@@ -43,6 +43,8 @@ select dblink_exec('setup', format(
   'insert into public.ai_import_consents (user_id) values (%L)', (select user_id from t)));
 
 select ok((select enabled from public.ai_import_limits), 'imports are switched on in the local seed');
+-- One at a time, so the second of two racing starts is the one over the cap.
+select dblink_exec('setup', 'update public.ai_import_limits set max_concurrent = 1');
 
 -- The first start takes the lock and hasn't committed.
 select dblink_exec('first', 'begin');
@@ -115,6 +117,7 @@ select dblink_exec('setup', format(
   (select user_id from t)));
 
 select pg_temp.clear();
+select dblink_exec('setup', 'update public.ai_import_limits set max_concurrent = 3');
 select dblink_disconnect('setup');
 select dblink_disconnect('first');
 select dblink_disconnect('second');

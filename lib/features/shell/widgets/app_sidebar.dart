@@ -15,6 +15,8 @@ import '../../workouts/models/workout.dart';
 import '../../workouts/providers/in_progress_workouts_provider.dart';
 import '../../workouts/widgets/elapsed_timer.dart';
 import '../nav_section.dart';
+import '../../ai/models/import_list_item.dart';
+import '../../ai/providers/ai_import_history_provider.dart';
 import '../../ai/providers/ai_import_path_provider.dart';
 
 /// Everyone is on the free plan today. When paid tiers exist this comes from
@@ -69,6 +71,7 @@ class AppSidebar extends ConsumerWidget {
                     const SizedBox(height: 2),
                   ],
                   _Running(location: location, collapsed: collapsed),
+                  _Imports(location: location, collapsed: collapsed),
                 ],
               ),
             ),
@@ -476,6 +479,94 @@ class _Running extends ConsumerWidget {
   }
 }
 
+/// Imports running or waiting for review, so their
+/// progress shows on any page. Hidden when there are none.
+class _Imports extends ConsumerWidget {
+  const _Imports({required this.location, required this.collapsed});
+
+  final String location;
+  final bool collapsed;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final tokens = NomorexTokens.of(context);
+    final imports = ref.watch(activeImportsProvider);
+    if (imports.isEmpty) return const SizedBox.shrink();
+
+    // Ready first: those need the lifter; the running ones only need waiting.
+    final ordered = [...imports]..sort((a, b) => (a.state == ImportItemState.ready ? 0 : 1).compareTo(
+      b.state == ImportItemState.ready ? 0 : 1,
+    ));
+    final items = [
+      for (final item in ordered)
+        if (item.state == ImportItemState.ready)
+          _RunningItem(
+            key: ValueKey('sidebar_import_${item.importId}'),
+            title: item.name,
+            detail: 'Ready to review',
+            highlight: true,
+            leading: Icon(Icons.checklist, size: 14, color: tokens.palette.primaryText),
+            railLabel: 'Review',
+            selected: item.jobId != null && location == AppConstants.routeAiImportReview(item.jobId!),
+            collapsed: collapsed,
+            onTap: () => item.jobId != null
+                ? context.push(AppConstants.routeAiImportReview(item.jobId!))
+                : _openOnTop(context, location, AppConstants.routeAiImport),
+          )
+        else
+          _RunningItem(
+            key: ValueKey('sidebar_import_${item.importId}'),
+            title: item.name,
+            detail: item.statusLabel,
+            railLabel: 'Import',
+            selected: false,
+            collapsed: collapsed,
+            onTap: () => _openOnTop(context, location, AppConstants.routeAiImport),
+          ),
+    ];
+
+    if (collapsed) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 10),
+        child: DecoratedBox(
+          decoration: BoxDecoration(border: Border(top: BorderSide(color: tokens.palette.borderSubtle))),
+          child: Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [for (final item in items) ...[item, const SizedBox(height: 2)]],
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Padding(
+      key: const Key('sidebar_imports'),
+      padding: const EdgeInsets.only(top: 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 4, 2),
+            child: Row(
+              children: [
+                Expanded(child: Text('IMPORTS', style: tokens.eyebrow.copyWith(color: tokens.palette.fg3))),
+                TextButton(
+                  key: const Key('sidebar_imports_all'),
+                  onPressed: () => _openOnTop(context, location, AppConstants.routeAiImport),
+                  child: const Text('All'),
+                ),
+              ],
+            ),
+          ),
+          ...items,
+        ],
+      ),
+    );
+  }
+}
+
 class _RunningItem extends StatelessWidget {
   const _RunningItem({
     super.key,
@@ -488,6 +579,8 @@ class _RunningItem extends StatelessWidget {
     this.live = true,
     this.today = false,
     this.trailing,
+    this.leading,
+    this.highlight = false,
   });
 
   final String title;
@@ -505,19 +598,27 @@ class _RunningItem extends StatelessWidget {
   final bool today;
   final Widget? trailing;
 
+  /// Replaces the dot: a mark for something waiting on the lifter rather
+  /// than happening (an import ready to review).
+  final Widget? leading;
+
+  /// Shows the detail in the accent colour.
+  final bool highlight;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final palette = NomorexTokens.of(context).palette;
-    final dot = Container(
-      width: 8,
-      height: 8,
-      decoration: BoxDecoration(
-        color: live ? palette.primary : palette.fg3,
-        shape: BoxShape.circle,
-        boxShadow: live ? [BoxShadow(color: palette.primarySubtle, spreadRadius: 3)] : null,
-      ),
-    );
+    final dot = leading ??
+        Container(
+          width: 8,
+          height: 8,
+          decoration: BoxDecoration(
+            color: live ? palette.primary : palette.fg3,
+            shape: BoxShape.circle,
+            boxShadow: live ? [BoxShadow(color: palette.primarySubtle, spreadRadius: 3)] : null,
+          ),
+        );
 
     final Widget content;
     if (collapsed) {
@@ -543,13 +644,16 @@ class _RunningItem extends StatelessWidget {
         ),
       );
     } else {
-      final detailStyle = theme.textTheme.bodySmall?.copyWith(color: palette.fg2);
+      final detailStyle = theme.textTheme.bodySmall?.copyWith(
+        color: highlight ? palette.primaryText : palette.fg2,
+        fontWeight: highlight ? FontWeight.w500 : null,
+      );
       content = Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Padding(padding: const EdgeInsets.only(top: 6), child: dot),
+            Padding(padding: EdgeInsets.only(top: leading == null ? 6 : 2), child: dot),
             const SizedBox(width: 10),
             Expanded(
               child: Column(

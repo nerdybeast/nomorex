@@ -17,7 +17,7 @@ class MemoryImportFileCache implements ImportFileCache {
   Future<CachedImport?> load(String importId) async => _imports[importId];
 
   @override
-  Future<CachedImport?> unfinished() async => _imports.values.where((i) => i.jobId == null).lastOrNull;
+  Future<Set<String>> ids() async => {..._imports.keys};
 
   @override
   Future<void> remove(String importId) async => _imports.remove(importId);

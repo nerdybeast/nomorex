@@ -290,15 +290,23 @@ export function defineStartAiImport(ai: Ai, model: ModelArgument, runtime: JobRu
       inputSchema: z.object({
         importId: z.string().uuid(),
         requestedType: z.enum(['workout', 'program']).optional(),
+        // What the import list calls the run until it has a title: file names
+        // only, never their contents. ai_import_start checks it again.
+        source: z.object({
+          kind: z.enum(['images', 'pdfs']),
+          count: z.number().int().min(1).max(100),
+          names: z.array(z.string().max(120)).max(20).optional(),
+        }).optional(),
       }),
       outputSchema: z.object({ jobId: z.string() }),
     },
-    async ({ importId, requestedType }, { context }) => {
+    async ({ importId, requestedType, source }, { context }) => {
       const { auth, supabase } = requireUserContext(context);
 
       const { data: jobId, error } = await supabase.rpc('ai_import_start', {
         p_import_id: importId,
         p_requested_type: requestedType ?? null,
+        p_source: source ?? null,
       });
       if (error) {
         const reason = error.message.match(/^([a-z_]+):/)?.[1];

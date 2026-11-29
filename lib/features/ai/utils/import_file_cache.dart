@@ -85,13 +85,25 @@ abstract class ImportFileCache {
   Future<void> save(CachedImport import);
   Future<CachedImport?> load(String importId);
 
-  /// The most recent import whose run never finished, if any.
-  Future<CachedImport?> unfinished();
+  /// The imports this device has files for: runs with the lifter's own key
+  /// that haven't been accepted or discarded. One the import list shows as
+  /// processing but isn't running here was cut short by the app closing.
+  Future<Set<String>> ids();
   Future<void> remove(String importId);
 }
 
 @Riverpod(keepAlive: true)
 ImportFileCache importFileCache(Ref ref) => createImportFileCache();
+
+/// [ImportFileCache.ids], re-read when a run starts or its files are removed.
+@Riverpod(keepAlive: true)
+Future<Set<String>> cachedImportIds(Ref ref) async {
+  try {
+    return await ref.watch(importFileCacheProvider).ids();
+  } catch (_) {
+    return const {};
+  }
+}
 
 /// One import's cached files, for the review screen's re-run.
 @riverpod

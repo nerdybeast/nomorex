@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -8,7 +7,7 @@ import 'package:image/image.dart' as img;
 import 'package:image_picker/image_picker.dart';
 import 'package:nomorex/features/ai/models/ai_import_limits.dart';
 import 'package:nomorex/features/ai/providers/ai_import_intake_provider.dart';
-import 'package:nomorex/features/ai/utils/genkit_call.dart';
+import 'package:nomorex/features/ai/providers/ai_import_runs_provider.dart';
 import 'package:nomorex/features/ai/utils/import_file_check.dart';
 import 'package:nomorex/features/ai/utils/import_file_picker.dart';
 import 'package:nomorex/features/auth/providers/auth_provider.dart';
@@ -26,7 +25,6 @@ const _user = User(
 
 const _limits = AiImportLimits(maxImages: 3, maxPdfPages: 10, maxImageBytes: 7000000, maxPdfBytes: 1000);
 
-final _uuid = RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$');
 
 XFile _png(String name, {int width = 40}) => XFile.fromData(
   img.encodePng(img.Image(width: width, height: 30)),
@@ -64,53 +62,15 @@ class _FakePicker implements ImportFilePicker {
   }
 }
 
-/// How a test makes [_FakeIntake] answer: refuse the check, fail or block an
-/// upload, or fail the start. Kept off the notifier itself, which may expose
-/// only final fields (riverpod_lint's `avoid_public_notifier_properties`).
-class _IntakeScript {
-  AiImportCheck check = const AiImportCheck(allowed: true);
-  int? failUploadAt;
-  Completer<void>? holdFirstUpload;
-  Object? startError;
-}
-
-/// Records every network call, and fails or blocks on demand.
-class _FakeIntake extends AiImportIntakeNotifier {
-  final script = _IntakeScript();
-  final List<String> calls = [];
-  final List<(String, String)> uploads = [];
-  final List<List<String>> removed = [];
-  final List<String> startedImportIds = [];
+/// Takes the import instead of starting it, answering with [error].
+class _StubRuns extends AiImportRunsNotifier {
+  final started = <List<ImportPage>>[];
+  final errors = <String?>[];
 
   @override
-  String? currentUserId() => 'u1';
-
-  @override
-  Future<AiImportCheck> checkImport() async {
-    calls.add('check');
-    return script.check;
-  }
-
-  @override
-  Future<void> uploadFile(String path, Uint8List bytes, String contentType) async {
-    calls.add('upload');
-    if (uploads.isEmpty && script.holdFirstUpload != null) await script.holdFirstUpload!.future;
-    if (script.failUploadAt == uploads.length) throw const StorageException('network down');
-    uploads.add((path, contentType));
-  }
-
-  @override
-  Future<void> removeFiles(List<String> paths) async {
-    calls.add('remove');
-    removed.add(paths);
-  }
-
-  @override
-  Future<String> startImport(String importId, {String? requestedType}) async {
-    calls.add('start');
-    startedImportIds.add(importId);
-    if (script.startError != null) throw script.startError!;
-    return 'job-1';
+  Future<String?> start(List<ImportPage> pages, {String? requestedType}) async {
+    started.add(pages);
+    return errors.isEmpty ? null : errors.removeAt(0);
   }
 }
 
@@ -118,19 +78,19 @@ void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
   late _FakePicker picker;
-  late _FakeIntake intake;
+  late _StubRuns runs;
   late ProviderContainer container;
 
   setUp(() {
     picker = _FakePicker();
-    intake = _FakeIntake();
+    runs = _StubRuns();
     container = ProviderContainer(
       overrides: [
         currentAuthUserProvider.overrideWithValue(_user),
         aiImportLimitsProvider.overrideWith((ref) async => _limits),
         ...aiDeviceOverrides(),
         importFilePickerProvider.overrideWithValue(picker),
-        aiImportIntakeProvider.overrideWith(() => intake),
+        aiImportRunsProvider.overrideWith(() => runs),
       ],
     );
     container.listen(aiImportIntakeProvider, (_, _) {});
@@ -267,6 +227,24 @@ void main() {
     });
   });
 
+  group('dropped files', () {
+    test('PDFs go through the PDF checks, images through the image ones', () async {
+      await notifier().addDropped([_pdf('week 2.pdf', ''), _pdf('week 1.pdf', '')]);
+      expect(state().pages.map((p) => p.name), ['week 1.pdf', 'week 2.pdf']);
+
+      notifier().reset();
+      await notifier().addDropped([_png('a.png'), _png('b.PNG')]);
+      expect(state().pages, hasLength(2));
+      expect(state().hasImages, isTrue);
+    });
+
+    test('a mix of PDFs and images is refused, adding nothing', () async {
+      await notifier().addDropped([_pdf('plan.pdf', ''), _png('a.png')]);
+      expect(state().pages, isEmpty);
+      expect(state().error, contains('Drop either PDFs or images.'));
+    });
+  });
+
   group('PDFs or images, never both', () {
     test('images can\'t be added to PDFs', () async {
       await notifier().addPdfs([_pdf('plan.pdf', '')]);
@@ -287,109 +265,27 @@ void main() {
   });
 
   group('submit', () {
-    test('uploads several PDFs as numbered pages, in order', () async {
-      await notifier().addPdfs([_pdf('week 2.pdf', ''), _pdf('week 1.pdf', '')]);
-      await notifier().submit();
-
-      final importId = intake.startedImportIds.single;
-      expect(intake.uploads, [
-        ('u1/$importId/page-1.pdf', 'application/pdf'),
-        ('u1/$importId/page-2.pdf', 'application/pdf'),
-      ]);
-    });
-
-    test('checks, uploads every page in order, then starts the import', () async {
+    test('hands the files to a new run and clears them for the next import', () async {
       await notifier().addImages([_png('a.png'), _png('b.png')]);
       await notifier().submit();
-
-      expect(intake.calls, ['check', 'upload', 'upload', 'start']);
-      final importId = intake.startedImportIds.single;
-      expect(importId, matches(_uuid));
-      expect(intake.uploads, [('u1/$importId/page-1.png', 'image/png'), ('u1/$importId/page-2.png', 'image/png')]);
-      expect(state().phase, ImportIntakePhase.started);
-      expect(state().jobId, 'job-1');
+      expect(runs.started.single, hasLength(2));
       expect(state().pages, isEmpty);
-    });
-
-    test('uploads nothing when the check refuses, and says why', () async {
-      intake.script.check = const AiImportCheck(allowed: false, reason: 'active_import');
-      await notifier().addImages([_png('a.png')]);
-      await notifier().submit();
-
-      expect(intake.calls, ['check']);
-      expect(state().error, 'An import is already running. Wait for it to finish, then try again.');
-      expect(state().pages, hasLength(1), reason: 'the selection survives for a retry');
-    });
-
-    test('names the cap and when it resets', () async {
-      intake.script.check = AiImportCheck(
-        allowed: false,
-        reason: 'daily_limit',
-        dailyLimit: 5,
-        resetsAt: DateTime.utc(2026, 11, 10),
-      );
-      await notifier().addImages([_png('a.png')]);
-      await notifier().submit();
-      expect(state().error, startsWith("You've used all 5 of today's imports. You can import again at "));
-    });
-
-    test('a failed upload deletes the pages already uploaded', () async {
-      intake.script.failUploadAt = 1;
-      await notifier().addImages([_png('a.png'), _png('b.png'), _png('c.png')]);
-      await notifier().submit();
-
-      expect(intake.calls, ['check', 'upload', 'upload', 'remove']);
-      expect(intake.removed.single, [intake.uploads.single.$1]);
-      expect(state().error, 'The upload failed. Check your connection and try again.');
-      expect(state().phase, ImportIntakePhase.selecting);
-      expect(state().pages, hasLength(3));
-    });
-
-    test('cancelling stops after the current file and deletes what was uploaded', () async {
-      intake.script.holdFirstUpload = Completer<void>();
-      await notifier().addImages([_png('a.png'), _png('b.png')]);
-      final done = notifier().submit();
-      await Future<void>.delayed(Duration.zero);
-      expect(state().phase, ImportIntakePhase.uploading);
-      expect(state().canCancel, isTrue);
-
-      notifier().cancel();
-      intake.script.holdFirstUpload!.complete();
-      await done;
-
-      expect(intake.calls, ['check', 'upload', 'remove']);
-      expect(intake.removed.single, hasLength(1));
       expect(state().phase, ImportIntakePhase.selecting);
       expect(state().error, isNull);
     });
 
-    test('a refused start deletes the uploads and explains', () async {
-      intake.script.startError = const GenkitFlowException('RESOURCE_EXHAUSTED', 'monthly_limit');
+    test('a refusal keeps the files and says why', () async {
+      const refusal = "You're running as many imports as you can at once. Wait for one to finish, then try again.";
+      runs.errors.add(refusal);
       await notifier().addImages([_png('a.png')]);
       await notifier().submit();
-
-      expect(intake.calls, ['check', 'upload', 'start', 'remove']);
-      expect(state().error, "You've reached this month's import limit.");
-    });
-
-    test('a start with an unknown outcome leaves the uploads for the import to read', () async {
-      intake.script.startError = const GenkitFlowException('NETWORK', "Couldn't reach the AI service.");
-      await notifier().addImages([_png('a.png')]);
-      await notifier().submit();
-
-      expect(intake.calls, ['check', 'upload', 'start']);
-      expect(state().error, "Couldn't reach the AI service.");
+      expect(state().pages, hasLength(1), reason: 'the selection survives for a retry');
+      expect(state().error, refusal);
     });
 
     test('does nothing with no files', () async {
       await notifier().submit();
-      expect(intake.calls, isEmpty);
+      expect(runs.started, isEmpty);
     });
-  });
-
-  test('newImportId makes version 4 UUIDs', () {
-    final ids = {for (var i = 0; i < 50; i++) newImportId()};
-    expect(ids, hasLength(50));
-    expect(ids.every(_uuid.hasMatch), isTrue);
   });
 }

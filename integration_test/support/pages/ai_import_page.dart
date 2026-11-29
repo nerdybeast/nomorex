@@ -4,8 +4,8 @@ import 'package:flutter_test/flutter_test.dart';
 import '../harness.dart';
 
 /// The AI import flow: the entry point in the sidebar's "New" menu, the
-/// one-time notice, and the screen for choosing files. Nothing here picks a
-/// file or starts an import, so no model is ever called.
+/// one-time notice, and the screen for choosing files above "Your imports".
+/// Nothing here picks a file or starts an import, so no model is ever called.
 class AiImportPage {
   AiImportPage(this.tester);
 
@@ -17,6 +17,7 @@ class AiImportPage {
   static final chooseImages = find.byKey(const Key('ai_import_choose_images'));
   static final choosePdf = find.byKey(const Key('ai_import_choose_pdf'));
   static final useOwnKey = find.byKey(const Key('ai_import_use_own_key'));
+  static final history = find.byKey(const Key('ai_import_history'));
   static final _noticeOrFiles = find.byWidgetPredicate(
     (w) => w.key == const Key('ai_import_notice') || w.key == const Key('ai_import_choose_images'),
   );
@@ -49,18 +50,20 @@ class AiImportPage {
     await tester.pumpAndSettle();
   }
 
+  /// The file choices, with the list of the user's imports below them.
   Future<void> expectFileChoices() async {
     await waitFor(tester, chooseImages);
     expect(choosePdf, findsOneWidget);
     expect(notice, findsNothing);
+    await waitFor(tester, history);
   }
 
   /// True when this device already has a key saved, so the screen reads with
   /// it rather than offering the hosted path. A developer's Mac can, since
   /// the keychain outlives the app; CI never does.
-  bool get usingOwnKey => find.textContaining('using your key').evaluate().isNotEmpty;
+  bool get usingOwnKey => find.textContaining('· your key').evaluate().isNotEmpty;
 
-  /// Follows "Have your own AI key? Set it up" from the file choices to the
+  /// Follows "Use your own key" from the file choices to the
   /// AI assistant settings, waiting on [settingsLoaded].
   Future<void> openOwnKeySettings(Finder settingsLoaded) async {
     await waitFor(tester, useOwnKey);

@@ -61,7 +61,7 @@ final class AiImportJobsNotifierProvider
 }
 
 String _$aiImportJobsNotifierHash() =>
-    r'181f17890e8fabf3f291a67b59fa9a3e1722aa3c';
+    r'c09733829f54227e62f33ed0e94b4a88574f1d7d';
 
 /// The signed-in user's open imports: processing, ready to review, or failed
 /// and not yet dismissed. Newest first.

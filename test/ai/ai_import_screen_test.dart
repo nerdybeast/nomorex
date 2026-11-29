@@ -7,6 +7,7 @@ import 'package:image/image.dart' as img;
 import 'package:image_picker/image_picker.dart';
 import 'package:nomorex/features/ai/models/ai_import_limits.dart';
 import 'package:nomorex/features/ai/providers/ai_import_gate_provider.dart';
+import 'package:nomorex/features/ai/providers/ai_import_history_provider.dart';
 import 'package:nomorex/features/ai/providers/ai_import_intake_provider.dart';
 import 'package:nomorex/features/ai/screens/ai_import_screen.dart';
 import 'package:nomorex/features/ai/utils/import_file_check.dart';
@@ -42,18 +43,19 @@ class _FakePicker implements ImportFilePicker {
   Future<List<XFile>> pickPdfs() async => const [];
 }
 
+class _StubHistory extends AiImportHistoryNotifier {
+  @override
+  Future<ImportHistory> build() async => const ImportHistory(jobs: [], hasMore: false, showDiscarded: false);
+}
+
 class _StubIntake extends AiImportIntakeNotifier {
   _StubIntake(this.initial);
 
   final ImportIntakeState initial;
-  final cancels = CallCounter();
   final submits = CallCounter();
 
   @override
   ImportIntakeState build() => initial;
-
-  @override
-  void cancel() => cancels();
 
   @override
   Future<void> submit({String? requestedType}) async => submits();
@@ -69,6 +71,8 @@ Future<_StubIntake> _pump(WidgetTester tester, ImportIntakeState initial, {bool 
         ...aiDeviceOverrides(),
         importFilePickerProvider.overrideWithValue(_FakePicker(canTakePhoto: canTakePhoto)),
         aiImportIntakeProvider.overrideWith(() => intake),
+        aiImportHistoryProvider.overrideWith(_StubHistory.new),
+        importListProvider.overrideWithValue(const AsyncData([])),
         aiImportGateProvider.overrideWith(() => FakeGate(const AiImportCheck(allowed: true))),
       ],
       child: const MaterialApp(home: AiImportScreen()),
@@ -85,15 +89,15 @@ bool _enabled(WidgetTester tester, String key) => tester.widget<ButtonStyleButto
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
-  testWidgets('states the limits and offers images and PDFs', (tester) async {
+  testWidgets('states the limits and offers photos and PDFs', (tester) async {
     await _pump(tester, const ImportIntakeState());
 
-    expect(find.textContaining('up to 8 images, or PDFs with up to 10 pages in total, each up to 20 MB'), findsOneWidget);
-    expect(find.text('Choose PDFs'), findsOneWidget);
+    expect(find.textContaining('Up to 8 photos, or PDFs with up to 10 pages in all, each up to 20 MB.'), findsOneWidget);
+    expect(find.text('PDFs'), findsOneWidget);
     expect(find.byKey(const Key('ai_import_take_photo')), findsNothing);
     expect(_enabled(tester, 'ai_import_choose_images'), isTrue);
     expect(_enabled(tester, 'ai_import_choose_pdf'), isTrue);
-    expect(_enabled(tester, 'ai_import_upload'), isFalse, reason: 'nothing to upload yet');
+    expect(find.byKey(const Key('ai_import_upload')), findsNothing, reason: 'nothing to import yet');
   });
 
   testWidgets('offers the camera only where the picker can use one', (tester) async {
@@ -107,7 +111,8 @@ void main() {
     expect(find.text('Page 1'), findsOneWidget);
     expect(find.text('Page 2'), findsOneWidget);
     expect(find.text('2/8'), findsOneWidget);
-    expect(_enabled(tester, 'ai_import_choose_pdf'), isFalse, reason: 'never a PDF with images');
+    expect(find.text('Add photos'), findsOneWidget, reason: 'never a PDF with images');
+    expect(find.text('Import 2 photos'), findsOneWidget);
     expect(_enabled(tester, 'ai_import_upload'), isTrue);
 
     await tester.tap(find.byTooltip('Remove page 1'));
@@ -116,38 +121,37 @@ void main() {
     expect(find.text('1/8'), findsOneWidget);
   });
 
-  testWidgets('chosen PDFs block adding images, but more PDFs can be added', (tester) async {
+  testWidgets('chosen PDFs can have more PDFs added', (tester) async {
     await _pump(
       tester,
       ImportIntakeState(pages: [_pdf(name: 'week 1.pdf', pages: 2), _pdf(name: 'week 2.pdf', pages: 1)]),
       canTakePhoto: true,
     );
 
-    expect(find.text('PDFS'), findsOneWidget);
     expect(find.text('week 1.pdf'), findsOneWidget);
     expect(find.text('week 2.pdf'), findsOneWidget);
     expect(find.textContaining('2 pages'), findsOneWidget);
-    expect(find.text('3/10 pages'), findsOneWidget);
-    expect(_enabled(tester, 'ai_import_take_photo'), isFalse);
-    expect(_enabled(tester, 'ai_import_choose_images'), isFalse);
-    expect(_enabled(tester, 'ai_import_choose_pdf'), isTrue);
+    expect(find.text('3/10 PAGES'), findsOneWidget);
+    expect(find.text('Add PDFs'), findsOneWidget);
+    expect(_enabled(tester, 'ai_import_add_more'), isTrue);
+    expect(find.text('Import 2 PDFs'), findsOneWidget);
     expect(find.byTooltip('Remove week 1.pdf'), findsOneWidget);
   });
 
   testWidgets('a PDF with no name or page count is numbered, and counted as a file', (tester) async {
     await _pump(tester, ImportIntakeState(pages: [_pdf(name: 'a.pdf', pages: 1), _pdf()]));
     expect(find.text('PDF 2'), findsOneWidget);
-    expect(find.text('2 files'), findsOneWidget);
+    expect(find.text('2 FILES'), findsOneWidget);
   });
 
   testWidgets('as many PDFs as the page cap blocks adding more', (tester) async {
     await _pump(tester, ImportIntakeState(pages: List.generate(10, (i) => _pdf(name: '$i.pdf'))));
-    expect(_enabled(tester, 'ai_import_choose_pdf'), isFalse);
+    expect(_enabled(tester, 'ai_import_add_more'), isFalse);
   });
 
   testWidgets('a full set of images blocks adding more', (tester) async {
     await _pump(tester, ImportIntakeState(pages: List.generate(8, (_) => _image())));
-    expect(_enabled(tester, 'ai_import_choose_images'), isFalse);
+    expect(_enabled(tester, 'ai_import_add_more'), isFalse);
   });
 
   testWidgets('shows the last error', (tester) async {
@@ -156,40 +160,17 @@ void main() {
     expect(find.text('PDFs can have up to 10 pages.'), findsOneWidget);
   });
 
-  testWidgets('upload shows progress and can be cancelled', (tester) async {
-    final intake = await _pump(
-      tester,
-      ImportIntakeState(pages: [_image(), _image(), _image()], phase: ImportIntakePhase.uploading, uploaded: 1),
-    );
-
-    expect(find.text('Uploading 2 of 3…'), findsOneWidget);
-    expect(find.byKey(const Key('ai_import_upload')), findsNothing);
-    expect(find.byTooltip('Remove page 1'), findsOneWidget);
+  testWidgets('while an import is handed over the files are locked', (tester) async {
+    await _pump(tester, ImportIntakeState(pages: [_image()], phase: ImportIntakePhase.submitting));
+    expect(_enabled(tester, 'ai_import_upload'), isFalse);
     expect(tester.widget<IconButton>(find.byKey(const Key('ai_import_remove_0'))).onPressed, isNull);
-
-    await tester.ensureVisible(find.byKey(const Key('ai_import_cancel')));
-    await tester.pump();
-    await tester.tap(find.byKey(const Key('ai_import_cancel')));
-    expect(intake.cancels.count, 1);
   });
 
-  testWidgets('starting the import can no longer be cancelled', (tester) async {
-    await _pump(tester, ImportIntakeState(pages: [_image()], phase: ImportIntakePhase.starting, uploaded: 1));
-    expect(find.text('Starting the import…'), findsOneWidget);
-    expect(find.byKey(const Key('ai_import_cancel')), findsNothing);
-  });
-
-  testWidgets('upload button submits', (tester) async {
+  testWidgets('the Import button submits', (tester) async {
     final intake = await _pump(tester, ImportIntakeState(pages: [_image()]));
     await tester.ensureVisible(find.byKey(const Key('ai_import_upload')));
     await tester.pump();
     await tester.tap(find.byKey(const Key('ai_import_upload')));
     expect(intake.submits.count, 1);
-  });
-
-  testWidgets('confirms once the import has started', (tester) async {
-    await _pump(tester, const ImportIntakeState(phase: ImportIntakePhase.started, jobId: 'job-1'));
-    expect(find.byKey(const Key('ai_import_started')), findsOneWidget);
-    expect(find.text('Import started'), findsOneWidget);
   });
 }

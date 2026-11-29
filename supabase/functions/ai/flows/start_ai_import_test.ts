@@ -32,6 +32,7 @@ interface Options {
   finishReason?: 'stop' | 'length';
   deadlineMs?: number;
   requestedType?: 'workout' | 'program';
+  source?: { kind: 'images' | 'pdfs'; count: number; names?: string[] };
 }
 
 /** Genkit with a fake model, a fake user client that records calls, and a runtime the test can await. */
@@ -156,7 +157,10 @@ function setup(options: Options = {}) {
   const flow = defineStartAiImport(ai, model, runtime);
   const context: UserContext = { auth: { uid: 'user-1' }, supabase };
   const run = async () => {
-    const out = await flow({ importId: IMPORT_ID, requestedType: options.requestedType }, { context });
+    const out = await flow(
+      { importId: IMPORT_ID, requestedType: options.requestedType, source: options.source },
+      { context },
+    );
     await Promise.all(background);
     return out;
   };
@@ -263,6 +267,16 @@ Deno.test('a re-run tells the model the requested type', async () => {
   assertEquals(t.rpcs[0].params.p_requested_type, 'program');
   assertEquals(t.modelCalls[0].text.includes('this file is a program'), true);
   assertEquals((t.finishes()[0].p_result as { type: string }).type, 'program');
+});
+
+Deno.test('the files are named on the job, and left out when not given', async () => {
+  const source = { kind: 'pdfs' as const, count: 2, names: ['week-1.pdf', 'week-2.pdf'] };
+  const named = setup({ source });
+  await named.run();
+  assertEquals(named.rpcs[0].params.p_source, source);
+  const plain = setup();
+  await plain.run();
+  assertEquals(plain.rpcs[0].params.p_source, null);
 });
 
 for (

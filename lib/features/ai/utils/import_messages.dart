@@ -10,7 +10,7 @@ String importRefusalMessage(String? reason, {DateTime? resetsAt, int? dailyLimit
   return switch (reason) {
     'imports_disabled' => 'Imports are switched off right now. Try again later.',
     'consent_required' => 'Accept the AI import notice before uploading files.',
-    'active_import' => 'An import is already running. Wait for it to finish, then try again.',
+    'active_import' => "You're running as many imports as you can at once. Wait for one to finish, then try again.",
     'daily_limit' => [
       dailyLimit == null ? "You've reached today's import limit." : "You've used all $dailyLimit of today's imports.",
       if (local != null) 'You can import again at ${DateFormat.jm().format(local)}.',

@@ -51,6 +51,50 @@ final class ImportFileCacheProvider
 
 String _$importFileCacheHash() => r'419642e0440c135150b27d68d03bdef165bc7c4e';
 
+/// [ImportFileCache.ids], re-read when a run starts or its files are removed.
+
+@ProviderFor(cachedImportIds)
+final cachedImportIdsProvider = CachedImportIdsProvider._();
+
+/// [ImportFileCache.ids], re-read when a run starts or its files are removed.
+
+final class CachedImportIdsProvider
+    extends
+        $FunctionalProvider<
+          AsyncValue<Set<String>>,
+          Set<String>,
+          FutureOr<Set<String>>
+        >
+    with $FutureModifier<Set<String>>, $FutureProvider<Set<String>> {
+  /// [ImportFileCache.ids], re-read when a run starts or its files are removed.
+  CachedImportIdsProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'cachedImportIdsProvider',
+        isAutoDispose: false,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$cachedImportIdsHash();
+
+  @$internal
+  @override
+  $FutureProviderElement<Set<String>> $createElement(
+    $ProviderPointer pointer,
+  ) => $FutureProviderElement(pointer);
+
+  @override
+  FutureOr<Set<String>> create(Ref ref) {
+    return cachedImportIds(ref);
+  }
+}
+
+String _$cachedImportIdsHash() => r'36024096ecfa55daf49b298e0f592b680670fa7e';
+
 /// One import's cached files, for the review screen's re-run.
 
 @ProviderFor(cachedImport)

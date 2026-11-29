@@ -71,21 +71,16 @@ class DirectoryImportFileCache implements ImportFileCache {
   }
 
   @override
-  Future<CachedImport?> unfinished() async {
+  Future<Set<String>> ids() async {
     final root = await _root();
-    if (!await root.exists()) return null;
-    final candidates = <(DateTime, Directory)>[];
+    if (!await root.exists()) return const {};
+    final ids = <String>{};
     await for (final entry in root.list()) {
       if (entry is! Directory) continue;
-      final meta = File('${entry.path}/meta.json');
-      if (await meta.exists()) candidates.add((await meta.lastModified(), entry));
+      final id = entry.path.split(Platform.pathSeparator).last;
+      if (_validId.hasMatch(id) && await File('${entry.path}/meta.json').exists()) ids.add(id);
     }
-    candidates.sort((a, b) => b.$1.compareTo(a.$1));
-    for (final (_, folder) in candidates) {
-      final cached = await _read(folder);
-      if (cached != null && cached.jobId == null) return cached;
-    }
-    return null;
+    return ids;
   }
 
   @override
