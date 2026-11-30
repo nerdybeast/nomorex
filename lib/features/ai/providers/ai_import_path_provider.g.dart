@@ -61,21 +61,21 @@ final class AiImportPathProvider
 String _$aiImportPathHash() => r'44607991466b0d5045a67a8a5d18808beadbbaa0';
 
 /// Whether the import entry points show: the "New" menus, Home's getting
-/// started and Programs' "Add a program". False while loading, so nothing
+/// started and Training's add controls. False while loading, so nothing
 /// appears and then vanishes.
 
 @ProviderFor(aiImportAvailable)
 final aiImportAvailableProvider = AiImportAvailableProvider._();
 
 /// Whether the import entry points show: the "New" menus, Home's getting
-/// started and Programs' "Add a program". False while loading, so nothing
+/// started and Training's add controls. False while loading, so nothing
 /// appears and then vanishes.
 
 final class AiImportAvailableProvider
     extends $FunctionalProvider<bool, bool, bool>
     with $Provider<bool> {
   /// Whether the import entry points show: the "New" menus, Home's getting
-  /// started and Programs' "Add a program". False while loading, so nothing
+  /// started and Training's add controls. False while loading, so nothing
   /// appears and then vanishes.
   AiImportAvailableProvider._()
     : super(

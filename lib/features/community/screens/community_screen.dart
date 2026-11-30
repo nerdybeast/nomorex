@@ -7,13 +7,18 @@ import '../../../core/utils/owner_name.dart';
 import '../../../shared/widgets/list_group.dart';
 import '../../../shared/widgets/dashboard_empty_state_card.dart';
 import '../../../shared/widgets/responsive_layout.dart';
+import '../models/community_tab_request.dart';
 import '../providers/community_programs_provider.dart';
 import '../providers/community_workouts_provider.dart';
 import '../widgets/community_cards.dart';
 import '../../../shared/widgets/load_failure.dart';
 
 class CommunityScreen extends ConsumerStatefulWidget {
-  const CommunityScreen({super.key});
+  const CommunityScreen({super.key, this.tabRequest});
+
+  /// A tab another screen asked for (see [openCommunity]); null keeps the tab
+  /// the lifter was on.
+  final CommunityTabRequest? tabRequest;
 
   @override
   ConsumerState<CommunityScreen> createState() => _CommunityScreenState();
@@ -22,7 +27,21 @@ class CommunityScreen extends ConsumerStatefulWidget {
 class _CommunityScreenState extends ConsumerState<CommunityScreen>
     with SingleTickerProviderStateMixin {
   String _searchQuery = '';
-  late final TabController _tabController = TabController(length: 2, vsync: this);
+  late final TabController _tabController = TabController(
+    length: CommunityTab.values.length,
+    initialIndex: widget.tabRequest?.tab.index ?? 0,
+    vsync: this,
+  );
+
+  @override
+  void didUpdateWidget(CommunityScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final request = widget.tabRequest;
+    // The shell keeps this screen alive, so a later request arrives here.
+    if (request != null && !identical(request, oldWidget.tabRequest)) {
+      _tabController.index = request.tab.index;
+    }
+  }
 
   @override
   void dispose() {

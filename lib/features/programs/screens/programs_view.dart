@@ -24,11 +24,11 @@ import '../../../shared/widgets/load_failure.dart';
 import '../../../shared/widgets/action_sheet.dart';
 import '../utils/start_program_flow.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
-import '../../../shared/widgets/start_option_tile.dart';
 import '../../../core/theme/app_theme.dart';
-import '../../shell/nav_section.dart';
 import '../providers/finished_program_instances_provider.dart';
-import '../../ai/providers/ai_import_path_provider.dart';
+import '../../community/models/community_tab_request.dart';
+import '../../training/widgets/training_add.dart';
+import '../../training/widgets/training_search.dart';
 
 /// The run whose row foot gets the page's one orange fill: the first with
 /// a workout today not yet finished (Today's workout), else the first whose
@@ -83,7 +83,6 @@ class _ProgramsViewState extends ConsumerState<ProgramsView> {
     final activeAsync = ref.watch(programsProvider);
     final archivedAsync = ref.watch(archivedProgramsProvider);
     final archivedCount = archivedAsync.asData?.value.length;
-    final mobile = isMobile(context);
     final runs = ref.watch(currentProgramInstancesProvider).asData?.value ?? const <ProgramInstance>[];
     final activeIds = {for (final p in activeAsync.asData?.value ?? const <Program>[]) p.id};
     // While a program is current, this page is about that run, so building
@@ -97,22 +96,10 @@ class _ProgramsViewState extends ConsumerState<ProgramsView> {
           child: Row(
             children: [
               Expanded(
-                child: TextField(
-                  key: const Key('programs_search'),
+                child: TrainingSearchField(
+                  keyPrefix: 'programs',
                   controller: _search,
-                  decoration: InputDecoration(
-                    hintText: _showArchived ? 'Search archived programs…' : 'Search programs…',
-                    prefixIcon: const Icon(Icons.search),
-                    suffixIcon: _searchQuery.isEmpty
-                        ? null
-                        : IconButton(
-                            key: const Key('programs_search_clear'),
-                            icon: const Icon(Icons.close),
-                            tooltip: 'Clear search',
-                            onPressed: _clearSearch,
-                          ),
-                    isDense: true,
-                  ),
+                  hint: _showArchived ? 'Search archived programs…' : 'Search programs…',
                   onChanged: (v) => setState(() => _searchQuery = v),
                 ),
               ),
@@ -128,27 +115,12 @@ class _ProgramsViewState extends ConsumerState<ProgramsView> {
                   onChanged: (v) => setState(() => _showArchived = v),
                 ),
               ],
-              // The page's one orange fill until a program is current: then
-              // the current row's foot (Today's workout, Complete program)
-              // is what this page is for, and this steps down to the neutral
-              // button. On a phone, New in the bottom bar already offers it
-              // and the row has no room.
-              if (!mobile && !_showArchived) ...[
+              // The wide New button is the page's one orange fill until a
+              // program is current: then the current row's foot (Today's
+              // workout, Complete program) is what this page is for.
+              if (!_showArchived) ...[
                 const SizedBox(width: 8),
-                // Keyed by its role so a change of style (when the runs
-                // load) swaps the button rather than animating between two
-                // text styles, which Flutter can't interpolate.
-                KeyedSubtree(
-                  key: ValueKey(hasCurrent),
-                  child: FilledButton.icon(
-                    key: const Key('programs_new'),
-                    style: (hasCurrent ? NomorexTokens.of(context).secondaryButtonStyle : const ButtonStyle())
-                        .copyWith(minimumSize: const WidgetStatePropertyAll(Size(0, NomorexSizes.touchTarget))),
-                    onPressed: () => context.push(AppConstants.routeProgramNew),
-                    icon: const Icon(Icons.add, size: 18),
-                    label: const Text('New program'),
-                  ),
-                ),
+                TrainingAddControls(kind: TrainingAddKind.program, quiet: hasCurrent),
               ],
             ],
           ),
@@ -211,18 +183,16 @@ class _ProgramList extends ConsumerWidget {
             padding: shellListPadding(context),
             children: [
               DashboardEmptyStateCard(
-                ctaStyle: EmptyStateCtaStyle.link,
                 icon: archived ? Icons.archive_outlined : Icons.checklist_outlined,
                 title: archived ? 'No archived programs' : 'No programs yet',
                 message: archived
                     ? 'Programs you archive show up here.'
                     : 'Build a reusable template to plan your training.',
-                // Wider, New program sits beside search already; one way
-                // to create is enough.
-                ctaLabel: archived || !isMobile(context) ? null : 'Create your first program',
-                onCta: archived || !isMobile(context) ? null : () => context.push(AppConstants.routeProgramNew),
               ),
-              if (!archived) ...[const SizedBox(height: 24), const _AddProgramGroup()],
+              if (!archived) ...[
+                const SizedBox(height: 24),
+                const TrainingStartOptions(kind: TrainingAddKind.program),
+              ],
             ],
           );
         }
@@ -235,25 +205,11 @@ class _ProgramList extends ConsumerWidget {
                 return name.contains(q) || description.contains(q);
               }).toList();
         if (filtered.isEmpty) {
-          return Center(
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    archived ? 'No archived programs match "$query".' : 'No programs match "$query".',
-                    textAlign: TextAlign.center,
-                  ),
-                  const SizedBox(height: 8),
-                  TextButton(
-                    key: const Key('programs_no_results_clear'),
-                    onPressed: onClearSearch,
-                    child: const Text('Clear search'),
-                  ),
-                ],
-              ),
-            ),
+          return NoSearchResults(
+            keyPrefix: 'programs',
+            message: archived ? 'No archived programs match "$query".' : 'No programs match "$query".',
+            onClear: onClearSearch,
+            community: archived ? null : CommunityTab.programs,
           );
         }
 
@@ -272,10 +228,14 @@ class _ProgramList extends ConsumerWidget {
           lastRun.putIfAbsent(run.programId, () => run.completedAt ?? run.startedAt);
         }
         // The library leads with what was run most recently, the way a
-        // lifter remembers programs, then newest created.
+        // lifter remembers programs, then newest created. Programs with no
+        // weeks yet go last, so unfinished drafts don't bury the real ones.
         DateTime recency(Program p) => lastRun[p.id] ?? p.createdAt;
         final library = [for (final p in filtered) if (!runningIds.contains(p.id)) p]
-          ..sort((a, b) => recency(b).compareTo(recency(a)));
+          ..sort((a, b) {
+            if (a.weeks.isEmpty != b.weeks.isEmpty) return a.weeks.isEmpty ? 1 : -1;
+            return recency(b).compareTo(recency(a));
+          });
 
         return ListView(
           padding: shellListPadding(context),
@@ -306,43 +266,9 @@ class _ProgramList extends ConsumerWidget {
                     _ProgramTile(program: p, lastRun: lastRun[p.id], showArchived: archived),
                 ],
               ),
-            if (!archived && q.isEmpty) ...[const SizedBox(height: 24), const _AddProgramGroup()],
           ],
         );
       },
-    );
-  }
-}
-
-/// Other ways to a program, under the list: importing one from paper (while
-/// imports are switched on) and finding one in Community. Building one is
-/// New program beside search, or New in the bottom bar on a phone.
-class _AddProgramGroup extends ConsumerWidget {
-  const _AddProgramGroup();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final importEnabled = ref.watch(aiImportAvailableProvider);
-    return ListGroup(
-      key: const Key('programs_add'),
-      header: const ListGroupHeader(title: 'Add a program'),
-      children: [
-        if (importEnabled)
-          StartOptionTile(
-            key: const Key('programs_add_import'),
-            icon: kAiImportAction.icon,
-            title: 'Import a program',
-            detail: "From a PDF or photos of your coach's sheet.",
-            onTap: () => context.push(kAiImportAction.route),
-          ),
-        StartOptionTile(
-          key: const Key('programs_add_community'),
-          icon: NavSection.community.icon,
-          title: 'Find a program in Community',
-          detail: 'Save your own copy of a program someone shared.',
-          onTap: () => context.go(AppConstants.routeCommunity),
-        ),
-      ],
     );
   }
 }
@@ -429,14 +355,16 @@ class _ProgramTile extends ConsumerWidget {
       status: activeInstance == null ? null : _runStatus(activeInstance),
       // The created date lives on the program screen; here it wrapped onto a
       // line of its own and repeated the days chip's calendar icon.
-      chips: programListChips(
-        stats,
-        // Days a week helps choose a program; once it's running, the status
-        // line and the workouts done say more.
-        daysPerWeek: activeInstance == null ? daysPerWeek : null,
-        // The tile says how many weeks ("6wk").
-        showWeeks: false,
-      ),
+      chips: stats.weeks == 0
+          ? const [SummaryInfoChip(Icons.edit_outlined, 'Empty')]
+          : programListChips(
+              stats,
+              // Days a week helps choose a program; once it's running, the
+              // status line and the workouts done say more.
+              daysPerWeek: activeInstance == null ? daysPerWeek : null,
+              // The tile says how many weeks ("6wk").
+              showWeeks: false,
+            ),
       // A current program opens its run (what's done, what's next); the
       // template is View program in the ⋯ menu.
       onTap: () => context.push(

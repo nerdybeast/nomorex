@@ -97,7 +97,7 @@ const kNewItemActions = [
 /// device or the hosted alpha is switched on. The admin off switch now only
 /// stops the hosted path; with no key, the import screen offers the settings.
 const kAiImportAction = NewItemAction(
-  'Import from photos or PDFs',
+  'Import a program or workout',
   Icons.document_scanner_outlined,
   AppConstants.routeAiImport,
 );

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nomorex/core/utils/owner_name.dart';
 import 'package:nomorex/features/community/models/community_page.dart';
+import 'package:nomorex/features/community/models/community_tab_request.dart';
 import 'package:nomorex/features/community/providers/community_programs_provider.dart';
 import 'package:nomorex/features/community/providers/community_workouts_provider.dart';
 import 'package:nomorex/features/community/screens/community_screen.dart';
@@ -125,6 +126,33 @@ WorkoutExercise _exercise(String workoutId, int position, String name) => Workou
     );
 
 void main() {
+  testWidgets('a tab request switches tabs, even for the same tab asked twice', (tester) async {
+    Future<void> pump(CommunityTabRequest? request) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            communityWorkoutsProvider.overrideWith(() => _StubCommunityWorkoutsNotifier(const [])),
+            communityProgramsProvider.overrideWith(() => _StubCommunityProgramsNotifier(const [])),
+          ],
+          child: MaterialApp(home: CommunityScreen(tabRequest: request)),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    int tab() => tester.widget<TabBar>(find.byType(TabBar)).controller!.index;
+
+    await pump(CommunityTabRequest(CommunityTab.workouts));
+    expect(tab(), CommunityTab.workouts.index);
+
+    await tester.tap(find.byKey(const Key('community_tab_programs')));
+    await tester.pumpAndSettle();
+    expect(tab(), CommunityTab.programs.index);
+
+    await pump(CommunityTabRequest(CommunityTab.workouts));
+    expect(tab(), CommunityTab.workouts.index);
+  });
+
   testWidgets('a workout card previews its exercises and counts them', (tester) async {
     final workout = Workout(
       id: 'w1',

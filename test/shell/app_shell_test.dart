@@ -75,7 +75,7 @@ void main() {
     for (final entry in ['New personal best', 'New workout', 'New program']) {
       expect(find.widgetWithText(ListTile, entry), findsOneWidget);
     }
-    expect(find.widgetWithText(ListTile, 'Import from photos or PDFs'), findsOneWidget);
+    expect(find.widgetWithText(ListTile, 'Import a program or workout'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('ai_import_entry')));
     await tester.pumpAndSettle();

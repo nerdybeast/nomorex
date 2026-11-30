@@ -44,7 +44,7 @@ ImportPath? aiImportPath(Ref ref) {
 }
 
 /// Whether the import entry points show: the "New" menus, Home's getting
-/// started and Programs' "Add a program". False while loading, so nothing
+/// started and Training's add controls. False while loading, so nothing
 /// appears and then vanishes.
 @riverpod
 bool aiImportAvailable(Ref ref) {

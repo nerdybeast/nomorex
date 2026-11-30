@@ -38,6 +38,7 @@ import 'features/workouts/screens/edit_workout_screen.dart';
 import 'features/workouts/screens/workout_detail_screen.dart';
 import 'features/workouts/screens/finish_workout_screen.dart';
 import 'features/workouts/screens/workout_history_screen.dart';
+import 'features/community/models/community_tab_request.dart';
 import 'features/community/screens/community_screen.dart';
 import 'features/community/screens/community_program_detail_screen.dart';
 import 'features/community/screens/community_workout_detail_screen.dart';
@@ -112,7 +113,9 @@ GoRouter router(Ref ref) {
               StatefulShellBranch(routes: [
                 GoRoute(
                   path: AppConstants.routeCommunity,
-                  builder: (_, _) => const CommunityScreen(),
+                  builder: (_, state) => CommunityScreen(
+                    tabRequest: state.extra is CommunityTabRequest ? state.extra as CommunityTabRequest : null,
+                  ),
                 ),
               ]),
             ],

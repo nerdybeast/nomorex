@@ -10,6 +10,9 @@ import '../../../shared/widgets/dashboard_empty_state_card.dart';
 import '../../../shared/widgets/responsive_layout.dart';
 import '../../../shared/widgets/copied_from_badge.dart';
 import '../../../shared/widgets/summary_card.dart';
+import '../../community/models/community_tab_request.dart';
+import '../../training/widgets/training_add.dart';
+import '../../training/widgets/training_search.dart';
 import '../models/workout.dart';
 import '../providers/workouts_provider.dart';
 import '../utils/can_archive_workout.dart';
@@ -35,8 +38,20 @@ class WorkoutsView extends ConsumerStatefulWidget {
 }
 
 class _WorkoutsViewState extends ConsumerState<WorkoutsView> {
+  final _search = TextEditingController();
   String _searchQuery = '';
   bool _showArchived = false;
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  void _clearSearch() {
+    _search.clear();
+    setState(() => _searchQuery = '');
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -50,19 +65,16 @@ class _WorkoutsViewState extends ConsumerState<WorkoutsView> {
           child: Row(
             children: [
               Expanded(
-                child: TextField(
-                  key: const Key('workouts_search'),
-                  decoration: InputDecoration(
-                    hintText: _showArchived ? 'Search archived workouts…' : 'Search workouts…',
-                    prefixIcon: const Icon(Icons.search),
-                    isDense: true,
-                  ),
+                child: TrainingSearchField(
+                  keyPrefix: 'workouts',
+                  controller: _search,
+                  hint: _showArchived ? 'Search archived workouts…' : 'Search workouts…',
                   onChanged: (v) => setState(() => _searchQuery = v),
                 ),
               ),
               // Nothing to switch to while nothing is archived; it comes back
               // with the first archived workout (and stays while it's on).
-              if (archivedAsync.asData?.value.isNotEmpty != false || _showArchived) ...[
+              if (archivedAsync.asData?.value.isNotEmpty == true || _showArchived) ...[
                 const SizedBox(width: 8),
                 ArchivedToggle(
                   key: const Key('archived_toggle'),
@@ -71,13 +83,17 @@ class _WorkoutsViewState extends ConsumerState<WorkoutsView> {
                   onChanged: (v) => setState(() => _showArchived = v),
                 ),
               ],
+              if (!_showArchived) ...[
+                const SizedBox(width: 8),
+                const TrainingAddControls(kind: TrainingAddKind.workout),
+              ],
             ],
           ),
         ),
         Expanded(
           child: _showArchived
-              ? _WorkoutList(key: const ValueKey('archived'), workoutsAsync: archivedAsync, archived: true, query: _searchQuery, onRetry: () => ref.invalidate(archivedWorkoutsProvider))
-              : _WorkoutList(key: const ValueKey('active'), workoutsAsync: activeAsync, archived: false, query: _searchQuery, onRetry: () => ref.invalidate(workoutsProvider)),
+              ? _WorkoutList(key: const ValueKey('archived'), workoutsAsync: archivedAsync, archived: true, query: _searchQuery, onClearSearch: _clearSearch, onRetry: () => ref.invalidate(archivedWorkoutsProvider))
+              : _WorkoutList(key: const ValueKey('active'), workoutsAsync: activeAsync, archived: false, query: _searchQuery, onClearSearch: _clearSearch, onRetry: () => ref.invalidate(workoutsProvider)),
         ),
       ],
     );
@@ -91,10 +107,14 @@ class _WorkoutList extends StatelessWidget {
     required this.archived,
     required this.query,
     required this.onRetry,
+    required this.onClearSearch,
   });
 
   /// Reloads whichever list this is, after a failed load.
   final VoidCallback onRetry;
+
+  /// Empties the search field, from the no-results state.
+  final VoidCallback onClearSearch;
 
   final AsyncValue<List<Workout>> workoutsAsync;
   final bool archived;
@@ -115,15 +135,16 @@ class _WorkoutList extends StatelessWidget {
             padding: shellListPadding(context),
             children: [
               DashboardEmptyStateCard(
-                ctaStyle: EmptyStateCtaStyle.link,
                 icon: archived ? Icons.archive_outlined : Icons.fitness_center_outlined,
-                title: archived ? 'No archived workouts' : 'No workouts yet.',
+                title: archived ? 'No archived workouts' : 'No workouts yet',
                 message: archived
                     ? 'Workouts you archive show up here.'
                     : 'Create a workout to start logging your training.',
-                ctaLabel: archived ? null : 'Create your first workout',
-                onCta: archived ? null : () => context.push(AppConstants.routeWorkoutNew),
               ),
+              if (!archived) ...[
+                const SizedBox(height: 24),
+                const TrainingStartOptions(kind: TrainingAddKind.workout),
+              ],
             ],
           );
         }
@@ -131,7 +152,12 @@ class _WorkoutList extends StatelessWidget {
             ? workouts
             : workouts.where((w) => w.title.toLowerCase().contains(query.toLowerCase())).toList();
         if (filtered.isEmpty) {
-          return const Center(child: Text('No workouts match your search.'));
+          return NoSearchResults(
+            keyPrefix: 'workouts',
+            message: archived ? 'No archived workouts match "$query".' : 'No workouts match "$query".',
+            onClear: onClearSearch,
+            community: archived ? null : CommunityTab.workouts,
+          );
         }
         // Rows in one bordered container rather than a card each.
         return ListView(

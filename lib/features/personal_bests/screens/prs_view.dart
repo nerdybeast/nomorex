@@ -9,6 +9,8 @@ import '../../../shared/widgets/responsive_layout.dart';
 import '../utils/estimated_pr_label.dart';
 import '../widgets/pr_progression.dart';
 import '../../../core/constants/app_constants.dart';
+import '../../training/widgets/training_add.dart';
+import '../../training/widgets/training_search.dart';
 import '../../../core/utils/weight_converter.dart';
 import '../../../core/utils/date_formatter.dart';
 import '../../profile/providers/profile_provider.dart';
@@ -29,7 +31,14 @@ class PrsView extends ConsumerStatefulWidget {
 }
 
 class _PrsViewState extends ConsumerState<PrsView> {
+  final _search = TextEditingController();
   String _searchQuery = '';
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -51,14 +60,19 @@ class _PrsViewState extends ConsumerState<PrsView> {
         children: [
           Padding(
             padding: contentPadding(context, top: 12, bottom: 0),
-            child: TextField(
-              key: const Key('prs_search'),
-              decoration: const InputDecoration(
-                hintText: 'Search lifts...',
-                prefixIcon: Icon(Icons.search),
-                isDense: true,
-              ),
-              onChanged: (v) => setState(() => _searchQuery = v),
+            child: Row(
+              children: [
+                Expanded(
+                  child: TrainingSearchField(
+                    keyPrefix: 'prs',
+                    controller: _search,
+                    hint: 'Search lifts…',
+                    onChanged: (v) => setState(() => _searchQuery = v),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                const TrainingAddControls(kind: TrainingAddKind.pr),
+              ],
             ),
           ),
           Expanded(
@@ -77,23 +91,23 @@ class _PrsViewState extends ConsumerState<PrsView> {
                       DashboardEmptyStateCard(
                         ctaStyle: EmptyStateCtaStyle.link,
                         icon: Icons.emoji_events_outlined,
-                        title: 'No PRs yet.',
+                        title: 'No PRs yet',
                         message: 'Log a personal best to start tracking your progress.',
-                        ctaLabel: 'Log your first PR',
-                        onCta: () => context.push(AppConstants.routeAddPr),
+                        // Wider, New PR sits beside search already.
+                        ctaLabel: isMobile(context) ? 'Log your first PR' : null,
+                        onCta: isMobile(context) ? () => context.push(AppConstants.routeAddPr) : null,
                       ),
                     ],
                   );
                 }
                 if (filtered.isEmpty) {
-                  return const Center(
-                    child: Padding(
-                      padding: EdgeInsets.all(32),
-                      child: Text(
-                        'No PRs found.',
-                        textAlign: TextAlign.center,
-                      ),
-                    ),
+                  return NoSearchResults(
+                    keyPrefix: 'prs',
+                    message: 'No lifts match "$_searchQuery".',
+                    onClear: () {
+                      _search.clear();
+                      setState(() => _searchQuery = '');
+                    },
                   );
                 }
                 // A separate card per lift rather than one ListGroup: each

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-11-12T23:17:02+00:00",
+  "generatedAt": "2026-11-30T03:44:33+00:00",
   "title": "Design System: NoMoreX",
   "extensions": {
     "colorMeta": {
@@ -634,8 +634,20 @@
     ],
     "breakpoints": [
       {
+        "name": "compact-toggle",
+        "value": "400px"
+      },
+      {
         "name": "mobile",
         "value": "600px"
+      },
+      {
+        "name": "content-max",
+        "value": "840px"
+      },
+      {
+        "name": "sidebar-expanded",
+        "value": "1024px"
       }
     ]
   },
@@ -646,7 +658,7 @@
       "refersTo": "button-primary",
       "description": "The one main action on a screen. Full width, 44px.",
       "html": "<button class=\"ds-btn-primary\">Start workout</button>",
-      "css": ".ds-btn-primary { font-family: Inter, system-ui, sans-serif; background:#C8470F; color:#FFFFFF; border:1px solid #DD6A35; border-radius:6px; height:44px; min-width:240px; padding:0 16px; font-size:14px; line-height:20px; font-weight:500; cursor:pointer; transition:background 150ms ease-out; } .ds-btn-primary:hover, .ds-btn-primary:active { background:#B8420F; } .ds-btn-primary:focus-visible { outline:2px solid #C8470F; outline-offset:2px; }"
+      "css": ".ds-btn-primary { font-family: Inter, system-ui, sans-serif; background:#C8470F; color:#FFFFFF; border:1px solid #DD6A35; border-radius:6px; height:44px; min-width:240px; padding:0 16px; font-size:14px; line-height:20px; font-weight:500; cursor:pointer; transition:background 150ms ease-out; } .ds-btn-primary:hover, .ds-btn-primary:active { background:#B8420F; } .ds-btn-primary:focus-visible { outline:2px solid #EDEDED; outline-offset:-1px; }"
     },
     {
       "name": "Secondary Button",
@@ -654,7 +666,7 @@
       "refersTo": "button-secondary",
       "description": "Equal-weight neutral alternate beside a primary (Pause, Cancel).",
       "html": "<button class=\"ds-btn-secondary\">Pause</button>",
-      "css": ".ds-btn-secondary { font-family: Inter, system-ui, sans-serif; background:#1C1C1C; color:#EDEDED; border:1px solid #333333; border-radius:6px; height:44px; min-width:240px; padding:0 16px; font-size:14px; line-height:20px; font-weight:500; cursor:pointer; transition:background 150ms ease-out; } .ds-btn-secondary:hover, .ds-btn-secondary:active { background:#262626; } .ds-btn-secondary:focus-visible { outline:2px solid #C8470F; outline-offset:2px; }"
+      "css": ".ds-btn-secondary { font-family: Inter, system-ui, sans-serif; background:#1C1C1C; color:#EDEDED; border:1px solid #333333; border-radius:6px; height:44px; min-width:240px; padding:0 16px; font-size:14px; line-height:20px; font-weight:500; cursor:pointer; transition:background 150ms ease-out; } .ds-btn-secondary:hover, .ds-btn-secondary:active { background:#262626; } .ds-btn-secondary:focus-visible { outline:2px solid #EDEDED; outline-offset:-1px; }"
     },
     {
       "name": "Danger Button",
@@ -662,7 +674,7 @@
       "refersTo": "button-danger",
       "description": "Irreversible actions only (Discard, Delete permanently).",
       "html": "<button class=\"ds-btn-danger\">Discard</button>",
-      "css": ".ds-btn-danger { font-family: Inter, system-ui, sans-serif; background:#C93434; color:#FFFFFF; border:1px solid #C93434; border-radius:6px; height:44px; min-width:240px; padding:0 16px; font-size:14px; line-height:20px; font-weight:500; cursor:pointer; transition:background 150ms ease-out; } .ds-btn-danger:hover, .ds-btn-danger:active { background:#B52E2E; } .ds-btn-danger:focus-visible { outline:2px solid #C8470F; outline-offset:2px; }"
+      "css": ".ds-btn-danger { font-family: Inter, system-ui, sans-serif; background:#C93434; color:#FFFFFF; border:1px solid #C93434; border-radius:6px; height:44px; min-width:240px; padding:0 16px; font-size:14px; line-height:20px; font-weight:500; cursor:pointer; transition:background 150ms ease-out; } .ds-btn-danger:hover, .ds-btn-danger:active { background:#B52E2E; } .ds-btn-danger:focus-visible { outline:2px solid #EDEDED; outline-offset:-1px; }"
     },
     {
       "name": "Number Stepper",
@@ -670,7 +682,7 @@
       "refersTo": "stepper-increment",
       "description": "Tap-first numeric input: − / typeable value / +. Used for sets, reps, %1RM, weight and RPE.",
       "html": "<div class=\"ds-stepper\"><span class=\"ds-stepper-label\">Reps</span><div class=\"ds-stepper-row\"><button class=\"ds-stepper-dec\" aria-label=\"Decrease Reps\"><svg width=\"20\" height=\"20\" viewBox=\"0 0 24 24\"><path d=\"M19 13H5v-2h14v2z\" fill=\"currentColor\"/></svg></button><input class=\"ds-stepper-value\" value=\"5\" aria-label=\"Reps\"><button class=\"ds-stepper-inc\" aria-label=\"Increase Reps\"><svg width=\"20\" height=\"20\" viewBox=\"0 0 24 24\"><path d=\"M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z\" fill=\"currentColor\"/></svg></button></div></div>",
-      "css": ".ds-stepper { font-family: Inter, system-ui, sans-serif; display:inline-flex; flex-direction:column; gap:6px; color:#EDEDED; } .ds-stepper-label { font-size:13px; font-weight:500; color:#A1A1A1; } .ds-stepper-row { display:flex; align-items:center; gap:8px; } .ds-stepper-dec, .ds-stepper-inc { width:40px; height:40px; border-radius:6px; display:grid; place-items:center; cursor:pointer; transition:background 150ms ease-out; } .ds-stepper-dec { background:#1C1C1C; color:#EDEDED; border:1px solid #6B6B6B; } .ds-stepper-dec:hover { background:#262626; } .ds-stepper-inc { background:#C8470F; color:#FFFFFF; border:1px solid #DD6A35; } .ds-stepper-inc:hover { background:#B8420F; } .ds-stepper-dec:focus-visible, .ds-stepper-inc:focus-visible { outline:2px solid #C8470F; outline-offset:2px; } .ds-stepper-value { font-family: Inter, system-ui, sans-serif; width:80px; background:transparent; border:none; color:#EDEDED; text-align:center; font-size:24px; line-height:30px; font-weight:600; letter-spacing:-0.24px; font-variant-numeric:tabular-nums; } .ds-stepper-value:focus { outline:none; }"
+      "css": ".ds-stepper { font-family: Inter, system-ui, sans-serif; display:inline-flex; flex-direction:column; gap:6px; color:#EDEDED; } .ds-stepper-label { font-size:13px; font-weight:500; color:#A1A1A1; } .ds-stepper-row { display:flex; align-items:center; gap:8px; } .ds-stepper-dec, .ds-stepper-inc { width:40px; height:40px; border-radius:6px; display:grid; place-items:center; cursor:pointer; transition:background 150ms ease-out; } .ds-stepper-dec { background:#1C1C1C; color:#EDEDED; border:1px solid #6B6B6B; } .ds-stepper-dec:hover { background:#262626; } .ds-stepper-inc { background:#C8470F; color:#FFFFFF; border:1px solid #DD6A35; } .ds-stepper-inc:hover { background:#B8420F; } .ds-stepper-dec:focus-visible, .ds-stepper-inc:focus-visible { outline:2px solid #EDEDED; outline-offset:-1px; } .ds-stepper-value { font-family: Inter, system-ui, sans-serif; width:80px; background:transparent; border:none; color:#EDEDED; text-align:center; font-size:24px; line-height:30px; font-weight:600; letter-spacing:-0.24px; font-variant-numeric:tabular-nums; } .ds-stepper-value:focus { outline:none; }"
     },
     {
       "name": "Text Field",
@@ -697,17 +709,33 @@
       "css": ".ds-badge { font-family: Inter, system-ui, sans-serif; display:inline-flex; align-items:center; gap:4px; padding:2px 8px; border:1px solid #333333; border-radius:999px; color:#A1A1A1; font-size:12px; line-height:16px; }"
     },
     {
-      "name": "Navigation Rail",
+      "name": "Add Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "The \"+\" beside search on a phone in Training: every way to add, in a place that never scrolls away.",
+      "html": "<button class=\"ds-add\" aria-label=\"Add a program\"><svg width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z\" fill=\"currentColor\"/></svg></button>",
+      "css": ".ds-add { width:48px; height:48px; display:grid; place-items:center; background:#1C1C1C; color:#EDEDED; border:1px solid #333333; border-radius:6px; cursor:pointer; } .ds-add:hover, .ds-add:focus-visible { background:#262626; }"
+    },
+    {
+      "name": "Archived Toggle",
+      "kind": "chip",
+      "refersTo": "button-secondary",
+      "description": "Switches a Training list to its archived items.",
+      "html": "<button class=\"ds-archived\" aria-pressed=\"false\"><svg width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M3 4h18v4H3zM5 10h14v10H5zm4 2v2h6v-2z\" fill=\"currentColor\"/></svg><span>Archived</span><span class=\"ds-archived-count\">3</span></button>",
+      "css": ".ds-archived { font-family: Inter, system-ui, sans-serif; height:48px; display:inline-flex; align-items:center; gap:6px; padding:0 12px; background:#1C1C1C; color:#A1A1A1; border:1px solid #333333; border-radius:6px; font-size:13px; font-weight:500; cursor:pointer; } .ds-archived-count { font-family:'JetBrains Mono', ui-monospace, monospace; font-size:11px; color:#8F8F8F; } .ds-archived:hover, .ds-archived:focus-visible { background:#262626; } .ds-archived[aria-pressed=\"true\"] { background:rgba(200,71,15,0.16); color:#F5814A; border-color:#DD6A35; }"
+    },
+    {
+      "name": "Sidebar",
       "kind": "nav",
-      "refersTo": "nav-rail-selected",
-      "description": "Shell navigation at 600px and wider; bottom app bar below.",
-      "html": "<nav class=\"ds-rail\"><a class=\"ds-rail-item is-active\" href=\"#\"><svg width=\"20\" height=\"20\" viewBox=\"0 0 24 24\"><path d=\"M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z\" fill=\"currentColor\"/></svg><span>Home</span></a><a class=\"ds-rail-item\" href=\"#\"><svg width=\"20\" height=\"20\" viewBox=\"0 0 24 24\"><path d=\"M20.57 14.86 22 13.43 20.57 12 17 15.57 8.43 7 12 3.43 10.57 2 9.14 3.43 7.71 2 5.57 4.14 4.14 2.71 2.71 4.14l1.43 1.43L2 7.71l1.43 1.43L2 10.57 3.43 12 7 8.43 15.57 17 12 20.57 13.43 22l1.43-1.43L16.29 22l2.14-2.14 1.43 1.43 1.43-1.43-1.43-1.43L22 16.29z\" fill=\"currentColor\"/></svg><span>Workouts</span></a></nav>",
-      "css": ".ds-rail { font-family: Inter, system-ui, sans-serif; background:#171717; border-right:1px solid #262626; display:flex; flex-direction:column; gap:8px; padding:12px 8px; width:80px; } .ds-rail-item { display:flex; flex-direction:column; align-items:center; gap:4px; padding:6px 0; border-radius:6px; color:#8F8F8F; text-decoration:none; font-size:11px; line-height:14px; font-weight:500; transition:background 150ms ease-out; } .ds-rail-item:hover { background:#262626; } .ds-rail-item.is-active { background:#262626; color:#EDEDED; } .ds-rail-item.is-active svg { color:#F5814A; } .ds-rail-item:focus-visible { outline:2px solid #C8470F; outline-offset:2px; }"
+      "refersTo": "nav-item-selected",
+      "description": "Navigation beside every signed-in page from 600px; collapses to a rail.",
+      "html": "<nav class=\"ds-side\"><button class=\"ds-side-new\"><svg width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z\" fill=\"currentColor\"/></svg><span>New</span></button><a class=\"ds-side-item\" href=\"#\"><svg width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z\" fill=\"currentColor\"/></svg><span>Home</span></a><a class=\"ds-side-item is-active\" href=\"#\"><svg width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z\" fill=\"currentColor\"/></svg><span>Training</span></a><a class=\"ds-side-item\" href=\"#\"><svg width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"9\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"/><path d=\"M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"/></svg><span>Community</span></a></nav>",
+      "css": ".ds-side { font-family: Inter, system-ui, sans-serif; width:232px; box-sizing:border-box; display:flex; flex-direction:column; gap:4px; padding:12px; background:#171717; border-right:1px solid #262626; } .ds-side-new { height:44px; display:flex; align-items:center; gap:12px; padding:0 12px; background:#1C1C1C; color:#EDEDED; border:1px solid #333333; border-radius:6px; font-size:14px; font-weight:500; } .ds-side-item { height:44px; display:flex; align-items:center; gap:12px; padding:0 12px; border-radius:6px; color:#A1A1A1; font-size:14px; font-weight:500; text-decoration:none; } .ds-side-item svg { color:#8F8F8F; } .ds-side-item:hover, .ds-side-item:focus-visible { background:#262626; } .ds-side-item.is-active { background:#262626; color:#EDEDED; } .ds-side-item.is-active svg { color:#F5814A; }"
     }
   ],
   "narrative": {
     "northStar": "The Chalk Line",
-    "overview": "**Creative North Star: \"The Chalk Line\"**\n\nNoMoreX is used on the gym floor: chalky hands, a minute between sets, the phone propped on a bench, read at arm's length. The Chalk Line is that floor made into an interface. It's plain and sturdy. Gray surfaces separated by hairlines stay out of the way, and one orange mark says what to do next. Every common action is a tap: steppers instead of text fields, a \"Log RPE\" button instead of a form, one obvious primary button per screen. The same system has to hold up at a desk, where coaches and athletes author multi-week programs on a wider screen, so it scales by layout (bottom bar below 600px, navigation rail above) rather than by changing character.\n\nInside that, the rule is **quiet chrome, loud data**. Loads, reps, percentages and PRs are what you see first: weights are set in mono so they line up down a list, counts and timers use tabular figures so digits don't jump. Precision shows up in alignment and exact numbers, never in density: when a bigger tap target and one more row on screen compete, the tap target wins.\n\nThe world is literal and functional. The gym is in how the app is used, not in how it's decorated: no chalk textures, plates, grit, gradients, glows or glass.",
+    "overview": "**Creative North Star: \"The Chalk Line\"**\n\nNoMoreX is used on the gym floor: chalky hands, a minute between sets, the phone propped on a bench, read at arm's length. The Chalk Line is that floor made into an interface. It's plain and sturdy. Gray surfaces separated by hairlines stay out of the way, and one orange mark says what to do next. Every common action is a tap: steppers instead of text fields, a checkbox and a \"Log\" chip instead of a form, one obvious primary button per screen. The same system has to hold up at a desk, where coaches and athletes author multi-week programs on a wider screen, so it scales by layout (bottom bar below 600px, a sidebar above) rather than by changing character.\n\nInside that, the rule is **quiet chrome, loud data**. Loads, reps, percentages and PRs are what you see first: weights are set in mono so they line up down a list, counts and timers use tabular figures so digits don't jump. Precision shows up in alignment and exact numbers, never in density: when a bigger tap target and one more row on screen compete, the tap target wins.\n\nThe world is literal and functional. The gym is in how the app is used, not in how it's decorated: no chalk textures, plates, grit, gradients, glows or glass.",
     "keyCharacteristics": [
       "Tap-first: steppers, switches and single-purpose buttons for anything done mid-session; 44px controls, 48px hit areas.",
       "Neutral gray surfaces in four close steps; 1px hairlines do the separating.",
@@ -719,7 +747,7 @@
     "rules": [
       {
         "name": "The One Mark Rule",
-        "body": "Orange fills appear on one main action per screen plus the current-place indicators (FAB, selected nav icon). Everything else is neutral. If two orange buttons are visible, one of them is the secondary style.",
+        "body": "Orange fills appear on one main action per screen plus the current-place indicator (the selected nav icon). Everything else is neutral. If two orange buttons are visible, one of them is the secondary style.",
         "section": "colors"
       },
       {
@@ -764,7 +792,7 @@
       }
     ],
     "dos": [
-      "**Do** make every mid-session action a tap: a stepper, switch or single-purpose button (\"Log reps\", \"Log RPE\", \"Log weight\"). Typing is the fallback.",
+      "**Do** make every mid-session action a tap: a stepper, switch, checkbox or single-purpose button (the \"Log\" chip). Typing is the fallback.",
       "**Do** keep small controls' hit areas at 48px even when they look smaller (the unit toggle, the inline \"set PR\" link's padded target).",
       "**Do** keep controls 44px tall with a 48px hit area, and give every icon-only control a tooltip or semantics label.",
       "**Do** read colors from `NomorexTokens.of(context)` / the theme; add a new token to `NomorexPalette` rather than hardcoding a `Color`.",

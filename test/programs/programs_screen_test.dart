@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nomorex/features/shell/nav_section.dart';
+import 'package:nomorex/features/community/models/community_tab_request.dart';
 import 'package:nomorex/features/training/screens/training_screen.dart';
 import 'package:go_router/go_router.dart';
 import 'package:nomorex/core/constants/app_constants.dart';
@@ -172,13 +173,17 @@ Future<void> _pumpList(
   await tester.pumpAndSettle();
 }
 
-Program _program(String id, String name, {String? description}) => Program(
+Program _program(String id, String name, {String? description, DateTime? created, int weeks = 0}) => Program(
   id: id,
   userId: 'u1',
   name: name,
   description: description,
-  createdAt: DateTime(2026, 8, 1),
+  createdAt: created ?? DateTime(2026, 8, 1),
   updatedAt: DateTime(2026, 8, 1),
+  weeks: [
+    for (var i = 0; i < weeks; i++)
+      ProgramWeek(id: '$id-w$i', programId: id, weekNumber: i + 1, position: i, days: const []),
+  ],
 );
 
 void main() {
@@ -301,11 +306,12 @@ void main() {
     expect(find.byType(DashboardEmptyStateCard), findsOneWidget);
     expect(find.text('No programs yet'), findsOneWidget);
     // Wide, New program beside search is the one way to create.
-    expect(find.text('Create your first program'), findsNothing);
+    expect(find.byKey(const Key('programs_start_build')), findsNothing);
+    expect(find.byKey(const Key('programs_start_community')), findsOneWidget);
     expect(find.byKey(const Key('programs_new')), findsOneWidget);
   });
 
-  testWidgets("on a phone, the empty state's link opens the new-program route", (tester) async {
+  testWidgets("on a phone, the empty state's Build row opens the new-program route", (tester) async {
     final router = GoRouter(
       routes: [
         GoRoute(path: '/', builder: (_, _) => const Scaffold(body: ProgramsView())),
@@ -314,9 +320,9 @@ void main() {
     );
     await _pumpList(tester, programs: const [], router: router, size: const Size(390, 844));
 
-    await tester.ensureVisible(find.text('Create your first program'));
+    await tester.ensureVisible(find.byKey(const Key('programs_start_build')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Create your first program'));
+    await tester.tap(find.byKey(const Key('programs_start_build')));
     await tester.pumpAndSettle();
 
     expect(find.text('new-program-screen'), findsOneWidget);
@@ -651,16 +657,84 @@ void main() {
   });
 
   group('add a program', () {
-    testWidgets('offers Community, and importing while imports are on', (tester) async {
-      await _pumpList(tester, programs: [_program('p1', 'Template')], importEnabled: true);
-      expect(find.byKey(const Key('programs_add_community')), findsOneWidget);
-      expect(find.byKey(const Key('programs_add_import')), findsOneWidget);
+    const phone = Size(390, 844);
+
+    testWidgets('the start options show only while the list is empty', (tester) async {
+      await _pumpList(tester, programs: const [], importEnabled: true, size: phone);
+      expect(find.byKey(const Key('programs_start_import')), findsOneWidget);
+      expect(find.byKey(const Key('programs_start_community')), findsOneWidget);
+
+      // A fresh scope, so the second list's programs take effect.
+      await tester.pumpWidget(const SizedBox());
+      await _pumpList(tester, programs: [_program('p1', 'Template')], importEnabled: true, size: phone);
+      expect(find.byKey(const Key('programs_start')), findsNothing);
     });
 
-    testWidgets('leaves importing out while imports are off', (tester) async {
+    testWidgets("a phone's + offers building, importing and Community", (tester) async {
+      await _pumpList(tester, programs: [_program('p1', 'Template')], importEnabled: true, size: phone);
+      await tester.tap(find.byKey(const Key('programs_add')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Build a program'), findsOneWidget);
+      expect(find.text('Import a program'), findsOneWidget);
+      expect(find.text('Find in Community'), findsOneWidget);
+    });
+
+    testWidgets('the + leaves importing out while imports are off', (tester) async {
+      await _pumpList(tester, programs: [_program('p1', 'Template')], size: phone);
+      await tester.tap(find.byKey(const Key('programs_add')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Find in Community'), findsOneWidget);
+      expect(find.text('Import a program'), findsNothing);
+    });
+
+    testWidgets('Find in Community asks for the Programs tab', (tester) async {
+      CommunityTab? asked;
+      final router = GoRouter(
+        routes: [
+          GoRoute(path: '/', builder: (_, _) => const Scaffold(body: ProgramsView())),
+          GoRoute(
+            path: AppConstants.routeCommunity,
+            builder: (_, state) {
+              asked = (state.extra as CommunityTabRequest?)?.tab;
+              return const Text('community-screen');
+            },
+          ),
+        ],
+      );
+      await _pumpList(tester, programs: [_program('p1', 'Template')], router: router, size: phone);
+      await tester.tap(find.byKey(const Key('programs_add')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Find in Community'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('community-screen'), findsOneWidget);
+      expect(asked, CommunityTab.programs);
+    });
+
+    testWidgets('Import sits beside New program on a wide screen while imports are on', (tester) async {
+      await _pumpList(tester, programs: [_program('p1', 'Template')], importEnabled: true);
+      expect(find.byKey(const Key('programs_import')), findsOneWidget);
+      expect(find.byKey(const Key('programs_add')), findsNothing);
+
+      await tester.pumpWidget(const SizedBox());
       await _pumpList(tester, programs: [_program('p1', 'Template')]);
-      expect(find.byKey(const Key('programs_add_community')), findsOneWidget);
-      expect(find.byKey(const Key('programs_add_import')), findsNothing);
+      expect(find.byKey(const Key('programs_import')), findsNothing);
+    });
+
+    testWidgets('a program with no weeks reads Empty and sorts last', (tester) async {
+      await _pumpList(tester, programs: [
+        _program('draft', 'Draft', created: DateTime(2026, 9, 1), weeks: 0),
+        _program('real', 'Real Block', created: DateTime(2026, 1, 1), weeks: 1),
+      ]);
+
+      expect(find.text('Empty'), findsOneWidget);
+      expect(find.text('0wk'), findsNothing);
+      expect(
+        tester.getTopLeft(find.text('Real Block')).dy,
+        lessThan(tester.getTopLeft(find.text('Draft')).dy),
+      );
     });
 
     testWidgets('New program sits beside search on a wide screen only', (tester) async {
@@ -789,6 +863,7 @@ void main() {
       await tester.enterText(find.byKey(const Key('programs_search')), 'deadlift');
       await tester.pumpAndSettle();
       expect(find.text('No programs match "deadlift".'), findsOneWidget);
+      expect(find.byKey(const Key('programs_no_results_community')), findsOneWidget);
 
       await tester.tap(find.byKey(const Key('programs_no_results_clear')));
       await tester.pumpAndSettle();
