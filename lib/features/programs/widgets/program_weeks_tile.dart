@@ -41,7 +41,7 @@ class ProgramWeeksTile extends StatelessWidget {
                 child: FittedBox(
                   fit: BoxFit.scaleDown,
                   child: Text(
-                    '${weeks}wk',
+                    weeks == 0 ? '–' : '${weeks}wk',
                     maxLines: 1,
                     style: tokens.weightXs.copyWith(color: palette.fg2),
                   ),

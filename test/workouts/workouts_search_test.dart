@@ -91,11 +91,14 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(DashboardEmptyStateCard), findsOneWidget);
-    expect(find.text('No workouts yet.'), findsOneWidget);
-    expect(find.text('Create your first workout'), findsOneWidget);
+    expect(find.text('No workouts yet'), findsOneWidget);
+    // Wide, New workout beside search is the one way to create.
+    expect(find.byKey(const Key('workouts_new')), findsOneWidget);
+    expect(find.byKey(const Key('workouts_start_build')), findsNothing);
+    expect(find.byKey(const Key('workouts_start_community')), findsOneWidget);
   });
 
-  testWidgets('the empty-state button opens the new-workout route', (
+  testWidgets('New workout opens the new-workout route', (
     tester,
   ) async {
     final router = GoRouter(
@@ -117,9 +120,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.ensureVisible(find.text('Create your first workout'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Create your first workout'));
+    await tester.tap(find.byKey(const Key('workouts_new')));
     await tester.pumpAndSettle();
 
     expect(find.text('new-workout-screen'), findsOneWidget);
@@ -241,7 +242,7 @@ void main() {
     await tester.enterText(find.byType(TextField), 'zzz');
     await tester.pumpAndSettle();
 
-    expect(find.text('No workouts match your search.'), findsOneWidget);
+    expect(find.text('No workouts match "zzz".'), findsOneWidget);
   });
 
   testWidgets('tapping the refresh icon refreshes the active and archived lists', (

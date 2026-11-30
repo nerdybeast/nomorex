@@ -88,11 +88,13 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(DashboardEmptyStateCard), findsOneWidget);
-    expect(find.text('No PRs yet.'), findsOneWidget);
-    expect(find.text('Log your first PR'), findsOneWidget);
+    expect(find.text('No PRs yet'), findsOneWidget);
+    // Wide, New PR beside search is the one way to log.
+    expect(find.byKey(const Key('prs_new')), findsOneWidget);
+    expect(find.text('Log your first PR'), findsNothing);
   });
 
-  testWidgets('a search with no matches keeps the plain "No PRs found." text', (tester) async {
+  testWidgets('a search with no matches names it and offers to clear it', (tester) async {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
@@ -106,8 +108,12 @@ void main() {
     await tester.enterText(find.byType(TextField), 'zzz');
     await tester.pumpAndSettle();
 
-    expect(find.text('No PRs found.'), findsOneWidget);
+    expect(find.text('No lifts match "zzz".'), findsOneWidget);
     expect(find.byType(DashboardEmptyStateCard), findsNothing);
+
+    await tester.tap(find.byKey(const Key('prs_no_results_clear')));
+    await tester.pumpAndSettle();
+    expect(find.byType(PrCard), findsOneWidget);
   });
 
   testWidgets('tapping the refresh icon calls refresh on the notifier', (tester) async {

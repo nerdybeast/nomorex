@@ -2,8 +2,8 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/theme/app_theme.dart';
 import 'list_group.dart';
 
-/// One way in to something new (Home's getting started, the Programs list's
-/// "Add a program" group): icon tile, what it is, why, and a chevron. The
+/// One way in to something new (Home's getting started, the start options
+/// under an empty Training list): icon tile, what it is, why, and a chevron. The
 /// whole row is the target, so there's no separate button inside it.
 class StartOptionTile extends StatelessWidget {
   const StartOptionTile({

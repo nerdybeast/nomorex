@@ -25,6 +25,9 @@ class ArchivedToggle extends StatelessWidget {
     final palette = tokens.palette;
     final fg = selected ? palette.primaryText : palette.fg2;
     final n = count;
+    // On a phone the search row also holds the add button, so the word gives
+    // way to the icon and count. It's still named "Archived" to a screen reader.
+    final compact = MediaQuery.sizeOf(context).width < 400;
     return Semantics(
       button: true,
       toggled: selected,
@@ -51,8 +54,10 @@ class ArchivedToggle extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Icon(Icons.archive_outlined, size: 18, color: fg),
-                  const SizedBox(width: 6),
-                  Text('Archived', style: tokens.buttonSmall.copyWith(color: fg)),
+                  if (!compact) ...[
+                    const SizedBox(width: 6),
+                    Text('Archived', style: tokens.buttonSmall.copyWith(color: fg)),
+                  ],
                   if (n != null) ...[
                     const SizedBox(width: 6),
                     Text('$n', style: tokens.eyebrow.copyWith(color: selected ? fg : palette.fg3)),
