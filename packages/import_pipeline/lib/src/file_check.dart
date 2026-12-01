@@ -107,7 +107,7 @@ class ImportFileLimits {
 /// starts from.
 const kDefaultImportFileLimits = ImportFileLimits(
   maxImages: 8,
-  maxPdfPages: 10,
+  maxPdfPages: 20,
   maxImageBytes: 7000000,
   maxPdfBytes: 20000000,
   maxTotalBytes: 24000000,
@@ -121,7 +121,7 @@ const kImportFileLimits = <String, ImportFileLimits>{
   'openai': kDefaultImportFileLimits,
   'googleai': ImportFileLimits(
     maxImages: 8,
-    maxPdfPages: 10,
+    maxPdfPages: 20,
     maxImageBytes: 7000000,
     maxPdfBytes: 14000000,
     maxTotalBytes: 14000000,

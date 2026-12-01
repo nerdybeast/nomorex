@@ -24,6 +24,11 @@ part 'ai_import_intake_provider.g.dart';
 /// The private bucket import files go to, at `{user_id}/{import_id}/{file}`.
 const kAiImportBucket = 'ai-imports';
 
+/// PDFs adding up to more pages than this are still taken, with a warning that
+/// the whole program may not be read: the reply is capped, and dense pages
+/// can fill it well before the page limit.
+const kLongPdfPages = 10;
+
 @riverpod
 ImportFilePicker importFilePicker(Ref ref) => ImportFilePicker();
 
@@ -63,6 +68,7 @@ class ImportIntakeState {
 
   /// Whether every PDF's page count is known, so [pdfPageTotal] is exact.
   bool get pdfPagesKnown => isPdf && pages.every((p) => p.pdfPages != null);
+  bool get isLongPdf => isPdf && pdfPageTotal > kLongPdfPages;
   bool get isBusy => phase != ImportIntakePhase.selecting;
   int get totalBytes => pages.fold(0, (sum, p) => sum + p.bytes.length);
 
