@@ -27,6 +27,7 @@ import '../widgets/live_set_row.dart';
 import '../../../shared/widgets/responsive_layout.dart';
 import '../../shell/widgets/breadcrumb_title.dart';
 import '../../../shared/widgets/load_failure.dart';
+import '../../../shared/widgets/page_action.dart';
 
 class WorkoutDetailScreen extends ConsumerWidget {
   const WorkoutDetailScreen({super.key, required this.workoutId});
@@ -108,11 +109,11 @@ class WorkoutDetailScreen extends ConsumerWidget {
             _WorkoutFacts(workout: workout),
             const SizedBox(height: 24),
             if (workout.isArchived) ...[
-              FilledButton(
-                key: const Key('workout_detail_restore'),
+              PageAction(
+                buttonKey: const Key('workout_detail_restore'),
                 style: NomorexTokens.of(context).secondaryButtonStyle,
                 onPressed: () => ref.read(workoutsProvider.notifier).restoreWorkout(workout),
-                child: const Text('Restore'),
+                label: 'Restore',
               ),
               const SizedBox(height: 16),
             ],
@@ -254,9 +255,10 @@ class _StatusSection extends StatelessWidget {
             notifier: notifier,
           );
         }
-        return FilledButton(
+        return PageAction(
           onPressed: isBusy ? null : () => notifier.startWorkout(),
-          child: const Text('Start workout'),
+          icon: Icons.play_arrow,
+          label: 'Start workout',
         );
     }
   }
@@ -317,8 +319,8 @@ class _StatusActions extends StatelessWidget {
 }
 
 // "Do This Workout Again" (duplicates this workout, sharing its
-// workoutGroupId, and immediately starts the copy), full-width like "Start
-// Workout", plus a "View History" link below it — shown once a workout
+// workoutGroupId, and immediately starts the copy), like "Start
+// Workout", plus a "View History" link — shown once a workout
 // reaches 'finished'.
 class _FinishedActions extends StatefulWidget {
   const _FinishedActions({required this.workout, required this.notifier});
@@ -398,8 +400,8 @@ class _NotStartedWithHistoryActionsState extends State<_NotStartedWithHistoryAct
   }
 }
 
-// Shared visual shell for "Do This Workout Again" (full-width, like "Start
-// Workout") + a right-aligned blue "View History" link below it.
+// Shared visual shell for "Do This Workout Again" (a PageAction, like "Start
+// Workout") with its "View history" link.
 class _PrimaryAndHistoryButtons extends StatelessWidget {
   const _PrimaryAndHistoryButtons({
     required this.primaryLabel,
@@ -415,29 +417,15 @@ class _PrimaryAndHistoryButtons extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        FilledButton(
-          onPressed: onPrimary,
-          child: isBusy
-              ? const SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : Text(primaryLabel),
-        ),
-        Align(
-          alignment: Alignment.centerRight,
-          // Ghost button: neutral, no hardcoded color.
-          child: TextButton(
-            onPressed: () =>
-                context.push(AppConstants.routeWorkoutHistoryFiltered(workoutGroupId)),
-            child: const Text('View history'),
-          ),
-        ),
-      ],
+    return PageAction(
+      onPressed: onPrimary,
+      busy: isBusy,
+      label: primaryLabel,
+      // Ghost button: neutral, no hardcoded color.
+      trailing: TextButton(
+        onPressed: () => context.push(AppConstants.routeWorkoutHistoryFiltered(workoutGroupId)),
+        child: const Text('View history'),
+      ),
     );
   }
 }
