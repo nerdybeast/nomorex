@@ -149,6 +149,24 @@ void main() {
     expect(_enabled(tester, 'ai_import_add_more'), isFalse);
   });
 
+  testWidgets('warns that PDFs over 10 pages may not be read in full, and still imports them', (tester) async {
+    await _pump(tester, ImportIntakeState(pages: [_pdf(name: 'a.pdf', pages: 6), _pdf(name: 'b.pdf', pages: 5)]));
+
+    expect(find.byKey(const Key('ai_import_long_pdf_warning')), findsOneWidget);
+    expect(find.textContaining('the entire program may not be read'), findsOneWidget);
+    expect(_enabled(tester, 'ai_import_upload'), isTrue);
+  });
+
+  testWidgets('no length warning at 10 pages', (tester) async {
+    await _pump(tester, ImportIntakeState(pages: [_pdf(name: 'a.pdf', pages: 10)]));
+    expect(find.byKey(const Key('ai_import_long_pdf_warning')), findsNothing);
+  });
+
+  testWidgets('no length warning for images', (tester) async {
+    await _pump(tester, ImportIntakeState(pages: [_image()]));
+    expect(find.byKey(const Key('ai_import_long_pdf_warning')), findsNothing);
+  });
+
   testWidgets('a full set of images blocks adding more', (tester) async {
     await _pump(tester, ImportIntakeState(pages: List.generate(8, (_) => _image())));
     expect(_enabled(tester, 'ai_import_add_more'), isFalse);

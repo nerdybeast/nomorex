@@ -350,7 +350,7 @@ Near-neutral grays with a single toned-down orange and two information hues that
 
 A 4px grid with a 2px half-step. List rows pad 12px × 16px; cards pad 16px; dialogs pad 20px (actions 20px sides, 16px bottom). Mobile screens use 16px side gutters and 24px between sections.
 
-Sizes are touch-first: primary, secondary and danger buttons are full width by default at 44px (`control-height-lg`), every control keeps a 48px hit area, stepper buttons are 40px squares beside an 80px value. Outlined and text buttons use 36px (`control-height`). App bar 52px, nav bar 56px.
+Sizes are touch-first: primary, secondary and danger buttons are full width by default at 44px (`control-height-lg`); from 600px up a screen's main action in the page flow sizes to its label instead (`PageAction`, below), every control keeps a 48px hit area, stepper buttons are 40px squares beside an 80px value. Outlined and text buttons use 36px (`control-height`). App bar 52px, nav bar 56px.
 
 Below 600px (`kMobileBreakpoint`) the shell is a bottom bar of Home, Training, Community and New, with nothing floating over the page; at 600px and above every signed-in page sits beside a sidebar on `bg-1`, which collapses to a rail. Both carry Home, Training and Community, in that order. Phone and desktop are equal citizens: the desktop layout gets more room, not more density. List and detail screens cap their content at 840px (`kContentMaxWidth`), centered, via `contentPadding()` / `shellListPadding()` in `responsive_layout.dart`. The cap is scroll-view padding, not a `ConstrainedBox`, so scrolling still works across the whole window. Forms cap at 520px.
 
@@ -382,6 +382,7 @@ The stock Material widgets are themed rather than wrapped; custom shared widgets
 ### Buttons
 Sturdy and plain: solid fills with a 1px edge in the fill's own family, no ripple (overlay transparent).
 - **Shape:** medium radius (6px), 44px tall, full width unless placed in a `Row`/`Expanded`.
+- **Page action** (`PageAction`, `lib/shared/widgets/page_action.dart`): a screen's main action in the page flow, such as Start program. Full width on a phone, with its one-line hint centered underneath. From 600px up it sizes to its label, aligned with the content's left edge, and the hint sits beside it, because an 840px-wide fill reads as a banner, not a button.
 - **Primary** (`FilledButton`): `primary` fill, `primary-border` edge, white 14/500 label. Hover/press: `primary-hover`.
 - **Secondary** (`NomorexTokens.secondaryButtonStyle`): same size, `bg-2` fill, `border-default` edge, `fg-1` label; hover `bg-3`. The equal-weight alternate beside a primary ("Pause" beside "Finish", "Cancel").
 - **Danger** (`dangerButtonStyle`): same shape in `danger`, for an irreversible action.

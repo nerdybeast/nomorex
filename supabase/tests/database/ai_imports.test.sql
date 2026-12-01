@@ -28,7 +28,7 @@ select results_eq(
   $$ select daily_limit, monthly_limit, uncounted_failure_daily_limit, max_images,
             max_pdf_pages, max_image_bytes, max_pdf_bytes
      from public.ai_import_limits $$,
-  $$ values (5, 30, 10, 8, 10, 7000000::bigint, 20000000::bigint) $$,
+  $$ values (5, 30, 10, 8, 20, 7000000::bigint, 20000000::bigint) $$,
   'limits start at the agreed caps');
 
 -- Generous limits, so each section only trips the one it is testing. One

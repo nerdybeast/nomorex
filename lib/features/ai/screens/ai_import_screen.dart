@@ -385,6 +385,24 @@ class _Composer extends ConsumerWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               ?preparing,
+              if (state.isLongPdf) ...[
+                Row(
+                  key: const Key('ai_import_long_pdf_warning'),
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(Icons.info_outline, size: 18, color: tokens.info),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Over $kLongPdfPages pages, so the entire program may not be read. '
+                        'If the import fails, try a few weeks at a time.',
+                        style: theme.textTheme.bodySmall,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+              ],
               if (error != null) ...[error, const SizedBox(height: 12)],
               if (wide)
                 // A desktop button fits its label, at the end of the panel.

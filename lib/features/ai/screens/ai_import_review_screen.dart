@@ -164,13 +164,13 @@ class _ReviewBodyState extends ConsumerState<_ReviewBody> {
     final local = widget.review.ranOnDevice;
     final confirmed = await showConfirmDialog(
       context,
-      title: 'Read it as a $_other?',
+      title: 'Extract as a $_other instead?',
       message: local
-          ? 'The files are read again as a $_other with $_rerunProviderName, using your key, '
-                'and what was read this time is replaced.'
-          : 'The files are read again as a $_other. This uses one of your imports, '
-                'and what was read this time is replaced.',
-      confirmLabel: 'Re-run',
+          ? 'Your files are read again and extracted as a $_other with $_rerunProviderName, using your key. '
+                'What was extracted this time is replaced.'
+          : 'Your files are read again and extracted as a $_other. This uses one of your imports. '
+                'What was extracted this time is replaced.',
+      confirmLabel: 'Extract as a $_other',
     );
     if (!confirmed || !mounted) return;
     if (local) return _rerunOnDevice();
@@ -287,50 +287,105 @@ class _ReviewBodyState extends ConsumerState<_ReviewBody> {
     return rows;
   }
 
+  /// What the files were read as, and the way to read them as the other
+  /// type. One group like the sections under it, so the page reads as one
+  /// stack: the type and its counts on the left, the re-run as a real button
+  /// with what it costs under it.
   Widget _summary() {
     final theme = Theme.of(context);
-    final muted = theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant);
+    final tokens = NomorexTokens.of(context);
+    final muted = theme.textTheme.bodySmall?.copyWith(color: tokens.fg3);
     final weeks = _result.weeks.length;
     final training = _result.days.where((d) => d.exercises.isNotEmpty).length;
     final rest = _result.days.where((d) => d.isRestDay).length;
-    final description = _result.isProgram
+    final exercises = _result.exercises.length;
+    final facts = _result.isProgram
         ? [
-            'Read as a program',
             '$weeks ${weeks == 1 ? 'week' : 'weeks'}',
             '$training training ${training == 1 ? 'day' : 'days'}',
             if (rest > 0) '$rest rest ${rest == 1 ? 'day' : 'days'}',
           ].join(' · ')
-        : 'Read as a workout · ${_result.exercises.length} exercises';
+        : '$exercises ${exercises == 1 ? 'exercise' : 'exercises'}';
+
+    final kind = Row(
+      children: [
+        Icon(
+          _result.isProgram ? Icons.checklist_outlined : Icons.fitness_center_outlined,
+          size: 20,
+          color: tokens.fg2,
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                _result.isProgram ? 'A program' : 'A workout',
+                key: const Key('ai_import_review_summary'),
+                style: theme.textTheme.titleMedium,
+              ),
+              const SizedBox(height: 2),
+              Text(facts, key: const Key('ai_import_review_facts'), style: muted),
+            ],
+          ),
+        ),
+      ],
+    );
+
+    // A run with the lifter's own key re-runs from this device's copy of the
+    // files, so it's offered only while the device has them.
+    final canRerun =
+        !widget.review.ranOnDevice || ref.watch(cachedImportProvider(widget.review.importId)).value != null;
+    final rerun = OutlinedButton.icon(
+      key: const Key('ai_import_review_rerun'),
+      onPressed: _busy ? null : _rerun,
+      icon: const Icon(Icons.swap_horiz),
+      label: Text('Extract as a $_other instead'),
+    );
+    final cost = Text(
+      widget.review.ranOnDevice ? 'Uses your $_rerunProviderName key again' : 'Uses one of your imports',
+      style: muted,
+    );
+
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      child: ListGroup(
+        header: const ListGroupHeader(
+          title: 'WHAT WAS READ',
+          subtitle: 'Check it against your files, then save it.',
+        ),
         children: [
-          Text(description, key: const Key('ai_import_review_summary'), style: theme.textTheme.titleMedium),
-          const SizedBox(height: 4),
-          Text('Check what was read against your files, then save it.', style: muted),
-          const SizedBox(height: 8),
-          // A run with the lifter's own key re-runs from this device's copy
-          // of the files, so it's offered only while the device has them.
-          if (!widget.review.ranOnDevice ||
-              ref.watch(cachedImportProvider(widget.review.importId)).value != null)
-            Wrap(
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: 8,
-              children: [
-                TextButton(
-                  key: const Key('ai_import_review_rerun'),
-                  onPressed: _busy ? null : _rerun,
-                  child: Text('Read it as a $_other instead'),
-                ),
-                Text(
-                  widget.review.ranOnDevice
-                      ? 'Uses your $_rerunProviderName key again'
-                      : 'Uses one of your imports',
-                  style: theme.textTheme.bodySmall?.copyWith(color: muted?.color),
-                ),
-              ],
+          GroupableTile(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                if (!canRerun) return kind;
+                // Side by side when there's room; a phone stacks the button
+                // under the type, full width.
+                if (constraints.maxWidth >= 480) {
+                  return Row(
+                    children: [
+                      Expanded(child: kind),
+                      const SizedBox(width: 16),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [rerun, const SizedBox(height: 4), cost],
+                      ),
+                    ],
+                  );
+                }
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    kind,
+                    const SizedBox(height: 12),
+                    rerun,
+                    const SizedBox(height: 4),
+                    Center(child: cost),
+                  ],
+                );
+              },
             ),
+          ),
         ],
       ),
     );

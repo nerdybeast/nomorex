@@ -155,7 +155,9 @@ void main() {
     testWidgets('previews everything that was read', (tester) async {
       await pump(tester, readyReview(workoutResult()));
 
-      expect(find.text('Read as a workout · 4 exercises'), findsOneWidget);
+      expect(find.text('A workout'), findsOneWidget);
+      expect(find.text('4 exercises'), findsOneWidget);
+      expect(find.text('Extract as a program instead'), findsOneWidget);
       expect(find.text('Lower body A'), findsOneWidget, reason: 'the title field');
       expect(find.text('Front Squat'), findsOneWidget);
       expect(find.textContaining('3 × 3 @ 70–72.5% of 2 Hang Clean + 1 Jerk'), findsOneWidget);
@@ -298,7 +300,9 @@ void main() {
     testWidgets('previews weeks, days and rest days, and saves without a unit choice', (tester) async {
       await pump(tester, readyReview(programResult()));
 
-      expect(find.text('Read as a program · 2 weeks · 2 training days · 2 rest days'), findsOneWidget);
+      expect(find.text('A program'), findsOneWidget);
+      expect(find.text('2 weeks · 2 training days · 2 rest days'), findsOneWidget);
+      expect(find.text('Extract as a workout instead'), findsOneWidget);
       expect(find.text('Week 1'), findsOneWidget);
       expect(find.text('Week 2'), findsOneWidget);
       expect(find.text('MONDAY'), findsNWidgets(2));
@@ -344,7 +348,7 @@ void main() {
 
       await tapKey(tester, 'ai_import_review_rerun');
       expect(find.textContaining('uses one of your imports'), findsOneWidget);
-      await tester.tap(find.text('Re-run'));
+      await tester.tap(find.text('Extract as a workout'));
       await tester.pumpAndSettle();
 
       expect(server.reruns, [('import-j1', 'workout')]);
@@ -356,7 +360,7 @@ void main() {
       server.rerunError = const GenkitFlowException('RESOURCE_EXHAUSTED', 'daily_limit');
 
       await tapKey(tester, 'ai_import_review_rerun');
-      await tester.tap(find.text('Re-run'));
+      await tester.tap(find.text('Extract as a workout'));
       await tester.pumpAndSettle();
 
       expect(find.text("You've reached today's import limit."), findsOneWidget);
@@ -373,7 +377,7 @@ void main() {
 
       await tapKey(tester, 'ai_import_review_rerun');
       expect(find.textContaining('with Gemini, using your key'), findsOneWidget);
-      await tester.tap(find.text('Re-run'));
+      await tester.tap(find.text('Extract as a workout'));
       await tester.pumpAndSettle();
 
       expect(intake.reruns, [('import-j1', 'workout')]);

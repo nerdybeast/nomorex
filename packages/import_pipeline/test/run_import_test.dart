@@ -66,6 +66,17 @@ void main() {
       );
     });
 
+    test('takes PDFs of up to 20 pages with every provider', () {
+      for (final model in ['anthropic/m', 'openai/m', 'googleai/m']) {
+        final limits = importFileLimitsFor(model);
+        expect(checkImportFiles([pdf('<< /Type /Pages /Count 20 >>')], limits), [ImportFileType.pdf]);
+        expect(
+          () => checkImportFiles([pdf('<< /Type /Pages /Count 21 >>')], limits),
+          rejects(ImportFileProblem.tooManyPages),
+        );
+      }
+    });
+
     test('applies the provider limits', () {
       const tight = ImportFileLimits(
         maxImages: 1,

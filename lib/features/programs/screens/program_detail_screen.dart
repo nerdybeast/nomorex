@@ -26,6 +26,7 @@ import '../utils/start_program_flow.dart';
 import '../../../shared/widgets/responsive_layout.dart';
 import '../../shell/widgets/breadcrumb_title.dart';
 import '../../../shared/widgets/load_failure.dart';
+import '../../../shared/widgets/page_action.dart';
 
 /// Read-only rollup of an authored program (mirrors WorkoutDetailScreen's
 /// read affordances), plus the "Start Program" call to action that
@@ -105,12 +106,12 @@ class ProgramDetailScreen extends ConsumerWidget {
             _ProgramFacts(program: program),
             const SizedBox(height: 24),
             if (program.isArchived) ...[
-              FilledButton(
-                key: const Key('program_detail_restore'),
+              PageAction(
+                buttonKey: const Key('program_detail_restore'),
                 style: NomorexTokens.of(context).secondaryButtonStyle,
                 onPressed: () =>
                     ref.read(programsProvider.notifier).restoreProgram(program.id),
-                child: const Text('Restore'),
+                label: 'Restore',
               ),
               const SizedBox(height: 16),
             ],
@@ -127,27 +128,21 @@ class ProgramDetailScreen extends ConsumerWidget {
                 const SizedBox(height: 12),
                 if (!isProgramUpcoming(activeInstance.startedAt))
                   _TodayRow(program: program, run: activeInstance),
-                FilledButton.icon(
+                PageAction(
                   onPressed: () => context
                       .push(AppConstants.routeProgramInstanceDetail(activeInstance!.id)),
-                  icon: const Icon(Icons.visibility_outlined),
-                  label: const Text('View progress'),
+                  icon: Icons.visibility_outlined,
+                  label: 'View progress',
                 ),
-              ] else ...[
-                FilledButton.icon(
+              ] else
+                PageAction(
                   onPressed: () => startProgramFlow(context, ref, program, replaceRoute: true),
-                  icon: const Icon(Icons.play_arrow),
-                  label: const Text('Start program'),
+                  icon: Icons.play_arrow,
+                  label: 'Start program',
+                  // Starting commits a lot: say so before the dialog does.
+                  hint: 'Schedules ${pluralize(programWorkoutCount(program), 'workout')} from the date you pick.',
+                  hintKey: const Key('program_start_hint'),
                 ),
-                const SizedBox(height: 8),
-                // Starting commits a lot: say so before the dialog does.
-                Text(
-                  'Schedules ${pluralize(programWorkoutCount(program), 'workout')} from the date you pick.',
-                  key: const Key('program_start_hint'),
-                  textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(color: NomorexTokens.of(context).fg3),
-                ),
-              ],
               // Expand all's own button height supplies the rest of the gap.
               const SizedBox(height: 8),
               _WeekList(program: program, run: activeInstance),
