@@ -3,6 +3,16 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/theme/app_theme.dart';
 import 'responsive_layout.dart';
 
+/// [style] (or the theme's filled style) sized for a page action: unchanged
+/// on a phone, where filled buttons are full width; from 600px up the theme's
+/// infinite minimum width is dropped and only the height kept, so the button
+/// fits its label. For screens that lay out several page actions themselves
+/// (Pause and Finish, Start and Save).
+ButtonStyle? pageActionStyle(BuildContext context, [ButtonStyle? style]) => isMobile(context)
+    ? style
+    : (style ?? const ButtonStyle())
+        .copyWith(minimumSize: const WidgetStatePropertyAll(Size(0, NomorexSizes.controlHeightLg)));
+
 /// A screen's main action where it sits in the page flow (Start program,
 /// View progress, Restore), with an optional one-line [hint] about what it
 /// does.
@@ -48,12 +58,7 @@ class PageAction extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final wide = !isMobile(context);
-    // The theme's minimum width is infinite (full width); from 600px up only
-    // the height is kept, so the button fits its label.
-    final sized = wide
-        ? (style ?? const ButtonStyle())
-            .copyWith(minimumSize: const WidgetStatePropertyAll(Size(0, NomorexSizes.controlHeightLg)))
-        : style;
+    final sized = pageActionStyle(context, style);
     final leading = busy
         ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
         : icon == null

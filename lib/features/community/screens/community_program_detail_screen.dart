@@ -17,6 +17,7 @@ import '../providers/community_program_detail_provider.dart';
 import '../../../shared/widgets/responsive_layout.dart';
 import '../../shell/widgets/breadcrumb_title.dart';
 import '../../../shared/widgets/load_failure.dart';
+import '../../../shared/widgets/page_action.dart';
 
 /// Read-only preview of another user's public program, mirroring
 /// [CommunityWorkoutDetailScreen]. The program itself is never editable here;
@@ -209,51 +210,69 @@ class _CopyActionsState extends ConsumerState<_CopyActions> with AutomaticKeepAl
     }
   }
 
+  Widget _actions(BuildContext context, NomorexTokens? tokens, int copies) {
+    final start = FilledButton.icon(
+      key: const Key('community_program_start'),
+      style: pageActionStyle(context),
+      onPressed: _busy ? null : _start,
+      icon: _busy
+          ? const SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : const Icon(Icons.play_arrow),
+      label: const Text('Start program'),
+    );
+    final save = FilledButton.icon(
+      key: const Key('community_program_save'),
+      style: pageActionStyle(context, tokens?.secondaryButtonStyle),
+      onPressed: _busy ? null : () => _copy(),
+      icon: const Icon(Icons.bookmark_add_outlined),
+      label: const Text('Save to my programs'),
+    );
+    final hint = copies == 0
+        ? null
+        : Text(
+            copies == 1 ? "You've saved this once" : "You've saved this $copies times",
+            key: const Key('community_program_saved_hint'),
+            textAlign: isMobile(context) ? TextAlign.center : TextAlign.start,
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+          );
+    // Beside the sidebar both fit their labels, side by side, with the hint
+    // after them (PageAction's rule); a phone stacks full-width buttons.
+    if (!isMobile(context)) {
+      return Row(
+        children: [
+          start,
+          const SizedBox(width: 12),
+          save,
+          if (hint != null) ...[const SizedBox(width: 16), Flexible(child: hint)],
+        ],
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        start,
+        const SizedBox(height: 8),
+        save,
+        if (hint != null) ...[const SizedBox(height: 6), hint],
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     super.build(context);
     final tokens = Theme.of(context).extension<NomorexTokens>();
     final copies = ref.watch(programCopyCountProvider(widget.programId)).asData?.value ?? 0;
-    final colorScheme = Theme.of(context).colorScheme;
 
     return PopScope(
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) _snackBar?.close();
       },
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          FilledButton.icon(
-            key: const Key('community_program_start'),
-            onPressed: _busy ? null : _start,
-            icon: _busy
-                ? const SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.play_arrow),
-            label: const Text('Start program'),
-          ),
-          const SizedBox(height: 8),
-          FilledButton.icon(
-            key: const Key('community_program_save'),
-            style: tokens?.secondaryButtonStyle,
-            onPressed: _busy ? null : () => _copy(),
-            icon: const Icon(Icons.bookmark_add_outlined),
-            label: const Text('Save to my programs'),
-          ),
-          if (copies > 0) ...[
-            const SizedBox(height: 6),
-            Text(
-              copies == 1 ? "You've saved this once" : "You've saved this $copies times",
-              key: const Key('community_program_saved_hint'),
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(color: colorScheme.onSurfaceVariant),
-            ),
-          ],
-        ],
-      ),
+      child: _actions(context, tokens, copies),
     );
   }
 }

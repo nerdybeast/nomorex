@@ -283,36 +283,38 @@ class _StatusActions extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = Theme.of(context).extension<NomorexTokens>();
+    final pause = FilledButton(
+      key: const Key('workout_pause_toggle'),
+      style: pageActionStyle(context, tokens?.secondaryButtonStyle),
+      onPressed: isBusy
+          ? null
+          : () => workout.status == 'in_progress' ? notifier.pauseWorkout() : notifier.resumeWorkout(),
+      child: Text(workout.status == 'in_progress' ? 'Pause' : 'Resume'),
+    );
+    final finish = FilledButton(
+      style: pageActionStyle(context),
+      onPressed: isBusy
+          ? null
+          : () async {
+              if (workout.status == 'in_progress') {
+                await notifier.pauseWorkout();
+              }
+              if (context.mounted) {
+                context.push(AppConstants.routeWorkoutFinish(workoutId));
+              }
+            },
+      child: const Text('Finish'),
+    );
+    // A phone splits the width between them; beside the sidebar each fits
+    // its label (PageAction's rule), lined up with the content's left edge.
+    if (!isMobile(context)) {
+      return Row(children: [pause, const SizedBox(width: 12), finish]);
+    }
     return Row(
       children: [
-        Expanded(
-          child: FilledButton(
-            key: const Key('workout_pause_toggle'),
-            style: tokens?.secondaryButtonStyle,
-            onPressed: isBusy
-                ? null
-                : () => workout.status == 'in_progress'
-                    ? notifier.pauseWorkout()
-                    : notifier.resumeWorkout(),
-            child: Text(workout.status == 'in_progress' ? 'Pause' : 'Resume'),
-          ),
-        ),
+        Expanded(child: pause),
         const SizedBox(width: 12),
-        Expanded(
-          child: FilledButton(
-            onPressed: isBusy
-                ? null
-                : () async {
-                    if (workout.status == 'in_progress') {
-                      await notifier.pauseWorkout();
-                    }
-                    if (context.mounted) {
-                      context.push(AppConstants.routeWorkoutFinish(workoutId));
-                    }
-                  },
-            child: const Text('Finish'),
-          ),
-        ),
+        Expanded(child: finish),
       ],
     );
   }
