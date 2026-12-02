@@ -478,6 +478,7 @@ class _SetEditorState extends ConsumerState<SetEditor> {
                 currentExerciseId: widget.currentExerciseId,
                 currentExerciseName: widget.currentExerciseName,
                 unit: widget.unit,
+                prefill: addSheetPrefill(widget.sets, percentage: true),
                 onSubmit: widget.onAddPercentageSets,
               ),
             ),
@@ -489,6 +490,7 @@ class _SetEditorState extends ConsumerState<SetEditor> {
                 context,
                 currentExerciseName: widget.currentExerciseName,
                 unit: widget.unit,
+                prefill: addSheetPrefill(widget.sets, percentage: false),
                 onSubmit: widget.onAddAbsoluteSets,
               ),
             ),
@@ -1587,9 +1589,46 @@ final SetType setType;
 final bool lockCount;
 }
 
+/// What an add-sets sheet opens with: the exercise's last group of the
+/// sheet's kind (a %1RM group for the % sheet, a fixed or open load for the
+/// weight sheet), whole: count, reps, load or %1RM and its basis, RPE and
+/// type. So "2 × 8 @ 145 lbs" then Add sets (weight) opens at 2 × 8 @ 145
+/// lbs, one tap from the next weight. "Last" is by place in the list, which
+/// keeps warm-ups first, so after adding a warm-up below working sets the
+/// next sheet starts from the last working group.
+///
+/// With no group of that kind yet, the last group of the other kind still
+/// gives the count, reps, RPE and type; the load starts where a blank sheet
+/// does (0 kg, 70%). Null when there are no sets: the sheet opens blank.
+SetsSheetInitial? addSheetPrefill(List<EditableSetRow> sets, {required bool percentage}) {
+  if (sets.isEmpty) return null;
+  bool ofKind(EditableSetRow s) => (s.weightMode == 'percentage') == percentage;
+  final groups = groupEditableSets(sets);
+  final same = groups.lastWhereOrNull((g) => ofKind(g.first));
+  final group = same ?? groups.last;
+  final first = group.first;
+  return SetsSheetInitial(
+    sets: group.length,
+    reps: first.targetReps ?? 1,
+    repsMax: first.targetRepsMax,
+    rpeMin: first.rpeMin,
+    rpeMax: first.rpeMax,
+    setType: first.setType,
+    percentage: same == null ? null : first.percentage,
+    percentageMax: same == null ? null : first.percentageMax,
+    basisExerciseId: same == null ? null : first.basisExerciseId,
+    basisExerciseName: same == null ? null : first.basisExerciseName,
+    // Null would read as "No set load", so a percentage group lends the
+    // weight sheet a plain 0 rather than an open load.
+    weightKg: same == null ? 0.0 : first.absoluteWeightKg,
+  );
+}
+
 /// The "%1RM" sets sheet. Adds a batch, or with [initial] edits an existing
 /// group: it opens filled in, reads "Save" and hands back the whole group.
-/// [onSubmit] gets one [ParsedSet] per set, all alike.
+/// [prefill] opens an add sheet filled in instead (the last batch, from
+/// [addSheetPrefill]), still reading "Add". [onSubmit] gets one [ParsedSet]
+/// per set, all alike.
 Future<void> showPercentageSetsSheet(
 BuildContext context, {
 required List<Exercise> exercises,
@@ -1598,25 +1637,27 @@ required String currentExerciseName,
 required String unit,
 required FutureOr<void> Function(List<ParsedSet> sets) onSubmit,
 SetsSheetInitial? initial,
+SetsSheetInitial? prefill,
 }) async {
-  var sets = initial?.sets ?? 1;
-  var reps = initial?.reps ?? 1;
-  int? repsMax = initial?.repsMax;
-  var percentage = initial?.percentage ?? 70.0;
-  double? percentageMax = initial?.percentageMax;
-  double? rpeMin = initial?.rpeMin;
-  double? rpeMax = initial?.rpeMax;
-  var setType = initial?.setType ?? SetType.working;
+  final from = initial ?? prefill;
+  var sets = from?.sets ?? 1;
+  var reps = from?.reps ?? 1;
+  int? repsMax = from?.repsMax;
+  var percentage = from?.percentage ?? 70.0;
+  double? percentageMax = from?.percentageMax;
+  double? rpeMin = from?.rpeMin;
+  double? rpeMax = from?.rpeMax;
+  var setType = from?.setType ?? SetType.working;
   // The dropdown matches by identity, so the basis has to be one of its
   // entries; a basis missing from the catalog (another user's lift on a
   // copy) is added so editing doesn't silently reset it.
   var pickable = exercises;
   Exercise? basisExercise;
-  final basisId = initial?.basisExerciseId;
+  final basisId = from?.basisExerciseId;
   if (basisId != null && basisId != currentExerciseId) {
     basisExercise = exercises.where((e) => e.id == basisId).firstOrNull;
     if (basisExercise == null) {
-      basisExercise = Exercise(id: basisId, name: initial?.basisExerciseName ?? 'Other lift', isPredefined: false);
+      basisExercise = Exercise(id: basisId, name: from?.basisExerciseName ?? 'Other lift', isPredefined: false);
       pickable = [basisExercise, ...exercises];
     }
   }
@@ -1739,23 +1780,26 @@ Future<void> _submitSheet(
 }
 
 /// The "weight" sets sheet: a fixed load or none ("No set load"). Adds a
-/// batch, or with [initial] edits an existing group.
+/// batch, or with [initial] edits an existing group. [prefill] opens an add
+/// sheet filled in, as for [showPercentageSetsSheet].
 Future<void> showAbsoluteSetsSheet(
 BuildContext context, {
 required String currentExerciseName,
 required String unit,
 required FutureOr<void> Function(AbsoluteSetBatch batch) onSubmit,
 SetsSheetInitial? initial,
+SetsSheetInitial? prefill,
 }) async {
-  var sets = initial?.sets ?? 1;
-  var reps = initial?.reps ?? 1;
-  int? repsMax = initial?.repsMax;
-  var openLoad = initial != null && initial.weightKg == null;
-  double? rpeMin = initial?.rpeMin;
-  double? rpeMax = initial?.rpeMax;
-  var setType = initial?.setType ?? SetType.working;
+  final from = initial ?? prefill;
+  var sets = from?.sets ?? 1;
+  var reps = from?.reps ?? 1;
+  int? repsMax = from?.repsMax;
+  var openLoad = from != null && from.weightKg == null;
+  double? rpeMin = from?.rpeMin;
+  double? rpeMax = from?.rpeMax;
+  var setType = from?.setType ?? SetType.working;
   var dialogUnit = unit == 'both' ? 'kg' : unit;
-  final initialKg = initial?.weightKg ?? 0.0;
+  final initialKg = from?.weightKg ?? 0.0;
   var weightDisplay = dialogUnit == 'lbs' ? kgToLbs(initialKg) : initialKg;
   final editing = initial != null;
   var busy = false;

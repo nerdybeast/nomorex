@@ -4,6 +4,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/percent_range.dart';
 import '../../../core/utils/rpe.dart';
 import '../../../core/utils/weight_converter.dart';
+import '../../../shared/models/editable_set_row.dart';
 import '../../../shared/models/one_rep_max.dart';
 import '../../../shared/widgets/confirm_dialog.dart';
 import '../../exercises/models/exercise.dart';
@@ -44,6 +45,7 @@ class _SetGroupEditorState extends ConsumerState<SetGroupEditor> {
 
   ProgramDetailNotifier get _notifier => ref.read(programDetailProvider(widget.programId).notifier);
   ProgramExercise get _exercise => widget.exercise;
+  List<EditableSetRow> get _editableSets => [for (final s in _exercise.sets) s.toEditableRow()];
 
   void _failed() {
     if (mounted) showEditSnack(context, "Couldn't save the sets. Try again.");
@@ -244,6 +246,7 @@ class _SetGroupEditorState extends ConsumerState<SetGroupEditor> {
                   currentExerciseId: _exercise.exerciseId,
                   currentExerciseName: _exercise.exerciseName,
                   unit: widget.unit,
+                  prefill: addSheetPrefill(_editableSets, percentage: true),
                   onSubmit: (parsed) => _notifier
                       .addPercentageSets(_exercise.id, [for (final p in parsed) _toParsedProgramSet(p)])
                       .catchError((_) => _failed()),
@@ -261,6 +264,7 @@ class _SetGroupEditorState extends ConsumerState<SetGroupEditor> {
                   context,
                   currentExerciseName: _exercise.exerciseName,
                   unit: widget.unit,
+                  prefill: addSheetPrefill(_editableSets, percentage: false),
                   onSubmit: (batch) => _notifier.addAbsoluteSets(_exercise.id, batch).catchError((_) => _failed()),
                 ),
                 icon: const Icon(Icons.fitness_center, size: 18),
