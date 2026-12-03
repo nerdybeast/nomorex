@@ -1,7 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:nomorex/features/profile/providers/profile_provider.dart';
 import 'package:nomorex/features/workouts/models/workout.dart';
+import 'package:nomorex/features/workouts/models/workout_exercise.dart';
+import 'package:nomorex/features/workouts/models/workout_set.dart';
 import 'package:nomorex/features/workouts/providers/finished_workouts_provider.dart';
 import 'package:nomorex/features/workouts/screens/workout_history_screen.dart';
 
@@ -19,6 +23,7 @@ Workout _finished({
   required DateTime finishedAt,
   Duration duration = const Duration(hours: 1),
   String? sessionNotes,
+  List<WorkoutSet> sets = const [],
 }) {
   return Workout(
     id: id,
@@ -31,6 +36,10 @@ Workout _finished({
     startedAt: finishedAt.subtract(duration),
     finishedAt: finishedAt,
     sessionNotes: sessionNotes,
+    exercises: [
+      if (sets.isNotEmpty)
+        WorkoutExercise(id: 'we1', workoutId: id, exerciseId: 'e1', exerciseName: 'Bench Press', position: 0, sets: sets),
+    ],
   );
 }
 
@@ -184,65 +193,80 @@ void main() {
     },
   );
 
-  testWidgets(
-    'shows completion date, duration, and typed notes for each entry',
-    (tester) async {
-      final workouts = [
-        _finished(
-          id: 'w1',
-          groupId: 'g1',
-          title: 'Push Day',
-          finishedAt: DateTime(2026, 8, 12),
-          duration: const Duration(hours: 1, minutes: 15, seconds: 30),
-          sessionNotes: 'Felt strong today',
-        ),
-      ];
-
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            finishedWorkoutsProvider.overrideWith(
-              () => _StubFinishedWorkoutsNotifier(workouts),
-            ),
-          ],
-          child: const MaterialApp(home: WorkoutHistoryScreen()),
-        ),
+  WorkoutSet set(String id, int pos, {SetStatus status = SetStatus.done, int reps = 5, double? kg = 100}) => WorkoutSet(
+        id: id,
+        workoutExerciseId: 'we1',
+        position: pos,
+        weightMode: 'absolute',
+        targetReps: 5,
+        absoluteWeightKg: 100,
+        status: status,
+        actualReps: status == SetStatus.skipped ? null : reps,
+        actualWeightKg: status == SetStatus.skipped ? null : kg,
       );
-      await tester.pumpAndSettle();
 
-      expect(find.textContaining('Completed'), findsOneWidget);
-      expect(find.text('Duration: 01:15:30'), findsOneWidget);
-      expect(find.text('Felt strong today'), findsOneWidget);
-      expect(find.text('No notes provided'), findsNothing);
-    },
-  );
+  Future<void> pumpHistory(WidgetTester tester, List<Workout> workouts, {String unit = 'kg'}) async {
+    final router = GoRouter(
+      routes: [
+        GoRoute(path: '/', builder: (_, _) => const WorkoutHistoryScreen()),
+        GoRoute(path: '/workouts/:id/session', builder: (_, state) => Text('session:${state.pathParameters['id']}')),
+      ],
+    );
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        finishedWorkoutsProvider.overrideWith(() => _StubFinishedWorkoutsNotifier(workouts)),
+        unitPreferenceProvider.overrideWithValue(unit),
+      ],
+      child: MaterialApp.router(routerConfig: router),
+    ));
+    await tester.pumpAndSettle();
+  }
 
-  testWidgets(
-    'shows italicized "No Notes Provided" when no notes were entered',
-    (tester) async {
-      final workouts = [
-        _finished(
-          id: 'w1',
-          groupId: 'g1',
-          title: 'Push Day',
-          finishedAt: DateTime(2026, 8, 12),
-        ),
-      ];
+  testWidgets('each session shows its date, duration, sets done and skipped, total load and notes', (tester) async {
+    await pumpHistory(tester, [
+      _finished(
+        id: 'w1',
+        groupId: 'g1',
+        title: 'Push Day',
+        finishedAt: DateTime(2026, 8, 12),
+        duration: const Duration(hours: 1, minutes: 15, seconds: 30),
+        sessionNotes: 'Felt strong today',
+        sets: [set('a', 0), set('b', 1, reps: 3, kg: 110), set('c', 2, status: SetStatus.skipped)],
+      ),
+    ]);
 
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            finishedWorkoutsProvider.overrideWith(
-              () => _StubFinishedWorkoutsNotifier(workouts),
-            ),
-          ],
-          child: const MaterialApp(home: WorkoutHistoryScreen()),
-        ),
-      );
-      await tester.pumpAndSettle();
+    expect(find.text('Aug 12, 2026'), findsOneWidget);
+    expect(find.text('01:15:30'), findsOneWidget);
+    expect(find.text('2/3 sets'), findsOneWidget);
+    expect(find.text('1 skipped'), findsOneWidget);
+    // 5 × 100 + 3 × 110.
+    expect(find.text('830 kg'), findsOneWidget);
+    expect(find.text('Felt strong today'), findsOneWidget);
+  });
 
-      final noNotes = tester.widget<Text>(find.text('No notes provided'));
-      expect(noNotes.style?.fontStyle, FontStyle.italic);
-    },
-  );
+  testWidgets('the total follows the unit setting, both units included', (tester) async {
+    await pumpHistory(
+      tester,
+      [_finished(id: 'w1', groupId: 'g1', title: 'Push Day', finishedAt: DateTime(2026, 8, 12), sets: [set('a', 0)])],
+      unit: 'both',
+    );
+    expect(find.text('1,102 lbs / 500 kg'), findsOneWidget);
+    expect(find.textContaining('skipped'), findsNothing, reason: 'nothing skipped, nothing said');
+  });
+
+  testWidgets('a session without notes shows no notes line', (tester) async {
+    await pumpHistory(tester, [
+      _finished(id: 'w1', groupId: 'g1', title: 'Push Day', finishedAt: DateTime(2026, 8, 12)),
+    ]);
+    expect(find.text('No notes provided'), findsNothing);
+  });
+
+  testWidgets('tapping a session opens its summary', (tester) async {
+    await pumpHistory(tester, [
+      _finished(id: 'w1', groupId: 'g1', title: 'Push Day', finishedAt: DateTime(2026, 8, 12)),
+    ]);
+    await tester.tap(find.text('Push Day'));
+    await tester.pumpAndSettle();
+    expect(find.text('session:w1'), findsOneWidget);
+  });
 }

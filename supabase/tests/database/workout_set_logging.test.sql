@@ -7,7 +7,7 @@
 --   supabase test db        # local stack only; never --linked
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(12);
+select plan(15);
 
 create temp table t on commit drop as
 select (select id from auth.users where email = 'a@a.com') as a,
@@ -22,6 +22,7 @@ select (select id from auth.users where email = 'a@a.com') as a,
        '00000000-0000-4000-8000-00000000f104'::uuid as s_open,     -- pending, open load × 8
        '00000000-0000-4000-8000-00000000f105'::uuid as s_logged,   -- done, logged 4 × 95
        '00000000-0000-4000-8000-00000000f106'::uuid as s_skipped,  -- skipped
+       '00000000-0000-4000-8000-00000000f107'::uuid as s_pct_logged, -- done, 70%, logged 4 × 79.4
        '00000000-0000-4000-8000-00000000f201'::uuid as s_unstarted;
 grant select on t to authenticated;
 
@@ -41,6 +42,7 @@ union all select s_pct_none, ex, a, 2, 3, null, 'percentage', 70, null, 'pending
 union all select s_open, ex, a, 3, 8, null, 'open', null, null, 'pending', null, null, null from t
 union all select s_logged, ex, a, 4, 5, null, 'absolute', null, 100, 'done', 4, 95, now() from t
 union all select s_skipped, ex, a, 5, 5, null, 'absolute', null, 100, 'skipped', null, null, now() from t
+union all select s_pct_logged, ex, a, 6, 3, null, 'percentage', 70, null, 'done', 4, 79.4, now() from t
 union all select s_unstarted, ex2, a, 0, 5, null, 'absolute', null, 100, 'pending', null, null, null from t;
 
 select set_config('request.jwt.claims', json_build_object('sub', (select a from t), 'role', 'authenticated')::text, true);
@@ -50,6 +52,7 @@ select public.finish_workout(
   (select live from t), null, current_date,
   jsonb_build_array(
     jsonb_build_object('set_id', (select s_pct from t), 'weight_kg', 72.5),
+    jsonb_build_object('set_id', (select s_pct_logged from t), 'weight_kg', 67.5),
     -- Another workout's set: never touched through this one.
     jsonb_build_object('set_id', (select s_unstarted from t), 'weight_kg', 1)
   )
@@ -75,6 +78,16 @@ select is(pg_temp.row_of((select s_skipped from t)), row('skipped', null::int, n
   'a skipped set stays skipped with nothing recorded');
 select is(pg_temp.row_of((select s_unstarted from t)), row('pending', null::int, null::numeric, false)::text,
   'a set of another workout named in p_resolved is untouched');
+
+-- What each percentage set was prescribed is kept (20261203050240).
+select is((select resolved_weight_kg from public.workout_sets where id = (select s_pct from t)), 72.5::numeric,
+  'an unlogged percentage set keeps its resolved load');
+select is(
+  (select row(actual_weight_kg, resolved_weight_kg)::text from public.workout_sets where id = (select s_pct_logged from t)),
+  row(79.4::numeric, 67.5::numeric)::text,
+  'a logged percentage set keeps what was lifted and what was prescribed');
+select is((select resolved_weight_kg from public.workout_sets where id = (select s_abs from t)), null::numeric,
+  'a fixed-load set stores no resolved load');
 
 -- Finishing again (the workout is no longer live) fills nothing.
 reset role;

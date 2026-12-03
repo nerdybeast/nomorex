@@ -7,6 +7,11 @@ import '../../../core/utils/duration_formatter.dart';
 import '../models/workout.dart';
 import '../providers/finished_workouts_provider.dart';
 import '../utils/workout_timer.dart';
+import '../utils/set_result.dart';
+import '../../profile/providers/profile_provider.dart';
+import '../../../core/utils/weight_converter.dart';
+import '../../../shared/widgets/list_group.dart';
+import '../../../shared/widgets/summary_card.dart';
 import '../../../shared/widgets/responsive_layout.dart';
 import '../../shell/widgets/breadcrumb_title.dart';
 import '../../../shared/widgets/load_failure.dart';
@@ -31,6 +36,7 @@ class _WorkoutHistoryScreenState extends ConsumerState<WorkoutHistoryScreen> {
   @override
   Widget build(BuildContext context) {
     final historyAsync = ref.watch(finishedWorkoutsProvider);
+    final unit = ref.watch(unitPreferenceProvider);
 
     return Scaffold(
       appBar: AppBar(title: const BreadcrumbTitle(title: 'Workout history')),
@@ -79,17 +85,19 @@ class _WorkoutHistoryScreenState extends ConsumerState<WorkoutHistoryScreen> {
                 child: filtered.isEmpty
                     ? const Center(child: Text('No completed sessions of this workout yet.'))
                     : ListView(
-                        padding: const EdgeInsets.all(16),
+                        padding: shellListPadding(context),
                         children: [
-                          for (final workout in filtered)
-                            Padding(
-                              padding: const EdgeInsets.only(bottom: 8),
-                              child: _HistoryEntryCard(
-                                workout: workout,
-                                onTap: () =>
-                                    context.push(AppConstants.routeWorkoutDetail(workout.id)),
-                              ),
-                            ),
+                          ListGroup(
+                            children: [
+                              for (final workout in filtered)
+                                _HistoryEntryTile(
+                                  key: ValueKey('history_${workout.id}'),
+                                  workout: workout,
+                                  unit: unit,
+                                  onTap: () => context.push(AppConstants.routeWorkoutSession(workout.id)),
+                                ),
+                            ],
+                          ),
                         ],
                       ),
               ),
@@ -101,52 +109,41 @@ class _WorkoutHistoryScreenState extends ConsumerState<WorkoutHistoryScreen> {
   }
 }
 
-class _HistoryEntryCard extends StatelessWidget {
-  const _HistoryEntryCard({required this.workout, this.onTap});
+/// One finished session: when, how long, sets done and skipped, and the
+/// total load in the profile's unit, with its notes when it has any. Opens
+/// the session's summary.
+class _HistoryEntryTile extends StatelessWidget {
+  const _HistoryEntryTile({super.key, required this.workout, required this.unit, required this.onTap});
 
   final Workout workout;
-  final VoidCallback? onTap;
+  final String unit;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final subtitleStyle =
-        theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant);
-    final notes = workout.sessionNotes;
-    final hasNotes = notes != null && notes.trim().isNotEmpty;
+    final notes = workout.sessionNotes?.trim();
     final duration = formatDuration(computeElapsed(
       startedAt: workout.startedAt!,
       totalPausedSeconds: workout.totalPausedSeconds,
       finishedAt: workout.finishedAt,
     ));
+    // Stored loads only: a finished session never re-resolves a percentage
+    // from today's 1RM.
+    final totals = workoutTotals(workout);
 
-    return Card(
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(8),
-        child: Padding(
-          padding: contentPadding(context),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(workout.title, style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
-              const SizedBox(height: 4),
-              Text('Completed ${formatDate(workout.finishedAt!.toLocal())}', style: subtitleStyle),
-              Text('Duration: $duration', style: subtitleStyle),
-              const SizedBox(height: 8),
-              hasNotes
-                  ? Text(notes)
-                  : Text(
-                      'No notes provided',
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        fontStyle: FontStyle.italic,
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-            ],
-          ),
-        ),
-      ),
+    return SummaryCard(
+      icon: Icons.history,
+      title: workout.title,
+      body: notes == null || notes.isEmpty ? null : Text(notes, maxLines: 2, overflow: TextOverflow.ellipsis),
+      chips: [
+        SummaryInfoChip(Icons.event_outlined, formatDate(workout.finishedAt!.toLocal())),
+        SummaryInfoChip(Icons.timer_outlined, duration),
+        if (totals.total > 0) SummaryInfoChip(Icons.check, '${totals.done}/${totals.total} sets'),
+        if (totals.skipped > 0) SummaryInfoChip(Icons.skip_next_outlined, '${totals.skipped} skipped'),
+        if (totals.volumeKg > 0)
+          SummaryInfoChip(Icons.fitness_center_outlined, formatTotalWeightForPreference(totals.volumeKg, unit)),
+      ],
+      onTap: onTap,
     );
   }
 }

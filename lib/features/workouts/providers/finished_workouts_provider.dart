@@ -23,7 +23,10 @@ class FinishedWorkoutsNotifier extends _$FinishedWorkoutsNotifier {
 
     final data = await _db
         .from('workouts')
-        .select('*, workout_exercises(*, exercises(name)), program_instances(programs(name))')
+        // Sets too, so the history tiles can show each session's totals.
+        .select(
+          '*, workout_exercises(*, exercises(name), workout_sets(*, exercises(name))), program_instances(programs(name))',
+        )
         .eq('user_id', userId)
         .eq('status', 'finished')
         .order('finished_at', ascending: false);

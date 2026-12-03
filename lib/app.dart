@@ -38,6 +38,7 @@ import 'features/workouts/screens/edit_workout_screen.dart';
 import 'features/workouts/screens/workout_detail_screen.dart';
 import 'features/workouts/screens/finish_workout_screen.dart';
 import 'features/workouts/screens/workout_history_screen.dart';
+import 'features/workouts/screens/workout_session_screen.dart';
 import 'features/community/models/community_tab_request.dart';
 import 'features/community/screens/community_screen.dart';
 import 'features/community/screens/community_program_detail_screen.dart';
@@ -189,6 +190,11 @@ GoRouter router(Ref ref) {
             path: '/workouts/:id/finish',
             builder: (_, state) =>
                 FinishWorkoutScreen(workoutId: state.pathParameters['id']!),
+          ),
+          GoRoute(
+            path: '/workouts/:id/session',
+            builder: (_, state) =>
+                WorkoutSessionScreen(workoutId: state.pathParameters['id']!),
           ),
           GoRoute(
             path: AppConstants.routeWorkoutHistory,

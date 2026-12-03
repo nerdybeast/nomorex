@@ -1,4 +1,6 @@
 import '../../../shared/models/one_rep_max.dart';
+import '../../../shared/models/set_type.dart';
+import '../models/workout.dart';
 import '../models/workout_exercise.dart';
 import '../models/workout_set.dart';
 import 'set_resolver.dart';
@@ -10,7 +12,12 @@ const kSameLoadToleranceKg = 0.25;
 /// The load a set prescribes, in kg: the fixed load, or the bottom of a %1RM
 /// range resolved against [oneRepMax]. Null for an open-load set and for a
 /// percentage set with nothing to resolve against.
-double? prescribedWeightKg(WorkoutSet set, OneRepMax? oneRepMax) => resolveSetWeightRangeKg(
+///
+/// A finished percentage set answers with the load stored when it finished
+/// (`resolved_weight_kg`), never one re-resolved from today's 1RM.
+double? prescribedWeightKg(WorkoutSet set, OneRepMax? oneRepMax) =>
+    set.resolvedWeightKg ??
+    resolveSetWeightRangeKg(
       weightMode: set.weightMode,
       percentage: set.percentage,
       percentageMax: set.percentageMax,
@@ -127,3 +134,38 @@ Map<String, double> resolvedPercentageLoadsKg(
           if (s.weightMode == 'percentage')
             s.id: ?prescribedWeightKgIn(s, ex, byExerciseId: byExerciseId, byExerciseName: byExerciseName),
     };
+
+/// A workout's sets counted the way its screens count them: working sets
+/// only, unless an exercise has none (`countedSets`).
+class WorkoutTotals {
+  const WorkoutTotals({required this.total, required this.skipped, required this.volumeKg});
+
+  final int total;
+  final int skipped;
+  int get done => total - skipped;
+
+  /// Weight × reps over the sets done, in kg.
+  final double volumeKg;
+}
+
+/// [WorkoutTotals] for [workout]. Percentage loads resolve against the
+/// given 1RMs only where nothing was stored; pass none for a finished
+/// workout, whose stored loads must never be re-resolved from today's 1RM.
+WorkoutTotals workoutTotals(
+  Workout workout, {
+  Map<String, OneRepMax> byExerciseId = const {},
+  Map<String, OneRepMax> byExerciseName = const {},
+}) {
+  var total = 0;
+  var skipped = 0;
+  var volumeKg = 0.0;
+  for (final ex in workout.exercises) {
+    for (final s in countedSets(ex.sets, (s) => s.setType)) {
+      final r = setResultOf(s, prescribedWeightKgIn(s, ex, byExerciseId: byExerciseId, byExerciseName: byExerciseName));
+      total++;
+      if (r.isSkipped) skipped++;
+      volumeKg += r.volumeKg;
+    }
+  }
+  return WorkoutTotals(total: total, skipped: skipped, volumeKg: volumeKg);
+}

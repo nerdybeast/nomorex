@@ -22,6 +22,7 @@ class WorkoutSet {
     this.status = SetStatus.pending,
     this.loggedAt,
     this.actualWeightKg,
+    this.resolvedWeightKg,
     this.actualReps,
     this.actualRpe,
     this.basisExerciseId,
@@ -57,6 +58,12 @@ class WorkoutSet {
   bool get isDone => status == SetStatus.done;
   bool get isSkipped => status == SetStatus.skipped;
   final double? actualWeightKg;
+
+  /// A percentage set's prescribed load as resolved when the workout
+  /// finished, so history can compare what was lifted with what was
+  /// prescribed after the 1RM has changed. Null on a live workout, and on
+  /// fixed-load and open sets.
+  final double? resolvedWeightKg;
   final int? actualReps;
   /// The effort the lifter logged for this set; null until they log one.
   final double? actualRpe;
@@ -82,6 +89,7 @@ class WorkoutSet {
       status: SetStatus.fromDb(json['status']),
       loggedAt: DateTime.tryParse(json['logged_at'] as String? ?? ''),
       actualWeightKg: (json['actual_weight_kg'] as num?)?.toDouble(),
+      resolvedWeightKg: (json['resolved_weight_kg'] as num?)?.toDouble(),
       actualReps: json['actual_reps'] as int?,
       actualRpe: (json['actual_rpe'] as num?)?.toDouble(),
       basisExerciseId: json['basis_exercise_id'] as String?,
