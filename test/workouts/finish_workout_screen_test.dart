@@ -2,21 +2,28 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:nomorex/features/profile/providers/profile_provider.dart';
 import 'package:nomorex/features/workouts/models/workout.dart';
+import 'package:nomorex/features/workouts/models/workout_exercise.dart';
+import 'package:nomorex/features/workouts/models/workout_set.dart';
+import 'package:nomorex/features/workouts/providers/one_rep_max_provider.dart';
+import 'package:nomorex/shared/models/one_rep_max.dart';
 import 'package:nomorex/features/workouts/providers/workout_detail_provider.dart';
 import 'package:nomorex/features/workouts/screens/finish_workout_screen.dart';
 
 class _StubWorkoutDetailNotifier extends WorkoutDetailNotifier {
-  _StubWorkoutDetailNotifier(this._workout, {this.onFinish, this.onDiscard});
+  _StubWorkoutDetailNotifier(this._workout, {this.onFinish, this.onDiscard, this.onResolved});
   Workout _workout;
   final void Function(String? sessionNotes)? onFinish;
+  final void Function(Map<String, double> resolvedKg)? onResolved;
   final VoidCallback? onDiscard;
 
   @override
   Future<Workout> build(String workoutId) async => _workout;
 
   @override
-  Future<void> finishWorkout({String? sessionNotes}) async {
+  Future<void> finishWorkout({String? sessionNotes, Map<String, double> resolvedKg = const {}}) async {
+    onResolved?.call(resolvedKg);
     onFinish?.call(sessionNotes);
   }
 
@@ -42,7 +49,14 @@ class _StubWorkoutDetailNotifier extends WorkoutDetailNotifier {
   }
 }
 
-Workout _pausedWorkout({String? sessionNotes}) {
+/// No network: a 100 kg Back Squat 1RM, kg display.
+final _baseOverrides = [
+  oneRepMaxProvider.overrideWith((ref) async => {'e1': const OneRepMax.measured(100)}),
+  oneRepMaxByNameProvider.overrideWith((ref) async => const <String, OneRepMax>{}),
+  unitPreferenceProvider.overrideWithValue('kg'),
+];
+
+Workout _pausedWorkout({String? sessionNotes, List<WorkoutSet> sets = const []}) {
   final startedAt = DateTime(2026, 8, 11, 10, 0, 0);
   return Workout(
     id: 'w1',
@@ -55,8 +69,41 @@ Workout _pausedWorkout({String? sessionNotes}) {
     startedAt: startedAt,
     pausedAt: startedAt.add(const Duration(hours: 1, minutes: 2, seconds: 3)),
     sessionNotes: sessionNotes,
+    exercises: [
+      if (sets.isNotEmpty)
+        WorkoutExercise(id: 'we1', workoutId: 'w1', exerciseId: 'e1', exerciseName: 'Back Squat', position: 0, sets: sets),
+    ],
   );
 }
+
+WorkoutSet _set(
+  String id,
+  int position, {
+  String weightMode = 'absolute',
+  double? absoluteWeightKg = 100,
+  double? percentage,
+  int targetReps = 5,
+  int? targetRepsMax,
+  SetStatus status = SetStatus.pending,
+  int? actualReps,
+  double? actualWeightKg,
+  double? actualRpe,
+}) =>
+    WorkoutSet(
+      id: id,
+      workoutExerciseId: 'we1',
+      position: position,
+      weightMode: weightMode,
+      absoluteWeightKg: weightMode == 'absolute' ? absoluteWeightKg : null,
+      percentage: percentage,
+      targetReps: targetReps,
+      targetRepsMax: targetRepsMax,
+      status: status,
+      loggedAt: status == SetStatus.pending ? null : DateTime(2026, 8, 11, 10, 30),
+      actualReps: actualReps,
+      actualWeightKg: actualWeightKg,
+      actualRpe: actualRpe,
+    );
 
 // Starts on a stand-in "previous screen" (mirroring how FinishWorkoutScreen
 // is always reached — pushed on top of WorkoutDetailScreen), so tests can
@@ -83,6 +130,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          ..._baseOverrides,
           workoutDetailProvider(
             'w1',
           ).overrideWith(() => _StubWorkoutDetailNotifier(_pausedWorkout())),
@@ -105,6 +153,7 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
+            ..._baseOverrides,
             workoutDetailProvider('w1').overrideWith(
               () => _StubWorkoutDetailNotifier(
                 _pausedWorkout(),
@@ -142,6 +191,7 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
+            ..._baseOverrides,
             workoutDetailProvider('w1').overrideWith(
               () => _StubWorkoutDetailNotifier(
                 _pausedWorkout(),
@@ -175,6 +225,7 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
+            ..._baseOverrides,
             workoutDetailProvider('w1').overrideWith(
               () => _StubWorkoutDetailNotifier(
                 _pausedWorkout(),
@@ -205,4 +256,74 @@ void main() {
       expect(find.text('destination:list'), findsOneWidget);
     },
   );
+
+  group('summary', () {
+    Future<void> pumpSummary(
+      WidgetTester tester,
+      List<WorkoutSet> sets, {
+      void Function(Map<String, double>)? onResolved,
+    }) async {
+      final notifier = _StubWorkoutDetailNotifier(_pausedWorkout(sets: sets), onResolved: onResolved);
+      final router = _router(const FinishWorkoutScreen(workoutId: 'w1'));
+      await tester.pumpWidget(ProviderScope(
+        overrides: [..._baseOverrides, workoutDetailProvider('w1').overrideWith(() => notifier)],
+        child: MaterialApp.router(routerConfig: router),
+      ));
+      await tester.pumpAndSettle();
+      router.push('/w1/finish');
+      await tester.pumpAndSettle();
+    }
+
+    String rowText(WidgetTester tester, String id) =>
+        tester.getSemantics(find.byKey(ValueKey('finish_set_$id'))).label;
+
+    testWidgets('shows each set as it will be saved, with done, skipped and total load', (tester) async {
+      final handle = tester.ensureSemantics();
+      await pumpSummary(tester, [
+        _set('a', 0),
+        _set('b', 1, status: SetStatus.done, actualReps: 5, actualWeightKg: 90, actualRpe: 9),
+        _set('c', 2, status: SetStatus.done, actualReps: 3, actualWeightKg: 100),
+        _set('d', 3, status: SetStatus.skipped),
+        _set('e', 4, weightMode: 'percentage', percentage: 70, targetReps: 3, targetRepsMax: 5),
+        _set('f', 5, status: SetStatus.done, actualReps: 5, actualWeightKg: 100),
+      ]);
+
+      expect(rowText(tester, 'a'), 'Set 1: 5 × 100 kg, as prescribed');
+      expect(rowText(tester, 'b'), 'Set 2: 5 × 90 kg, was 100 kg, RPE 9');
+      expect(rowText(tester, 'c'), 'Set 3: 3 × 100 kg, target 5');
+      expect(rowText(tester, 'd'), 'Set 4: Skipped');
+      // The bottom of the rep range, at the bottom of the %1RM resolved now.
+      expect(rowText(tester, 'e'), 'Set 5: 3 × 70 kg, as prescribed');
+      expect(rowText(tester, 'f'), 'Set 6: 5 × 100 kg');
+
+      // 500 + 450 + 300 + 210 + 500.
+      expect(find.text('5/6'), findsNWidgets(2), reason: 'the facts strip and the exercise header');
+      expect(find.text('1'), findsWidgets);
+      expect(find.text('1,960'), findsOneWidget);
+      expect(find.byKey(const Key('finish_needs_weight')), findsNothing);
+      handle.dispose();
+    });
+
+    testWidgets('an open-load set nobody logged asks for its weight', (tester) async {
+      await pumpSummary(tester, [_set('o', 0, weightMode: 'open', targetReps: 8)]);
+      expect(find.byKey(const Key('finish_needs_weight')), findsOneWidget);
+      expect(find.text('1 set needs a weight'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('finish_add_weight')));
+      await tester.pumpAndSettle();
+      expect(find.text('Log Set 1'), findsOneWidget, reason: 'opens the Log set sheet');
+    });
+
+    testWidgets('Save hands finish_workout the percentage loads resolved now', (tester) async {
+      Map<String, double>? resolved;
+      await pumpSummary(
+        tester,
+        [_set('a', 0), _set('e', 1, weightMode: 'percentage', percentage: 72.5)],
+        onResolved: (r) => resolved = r,
+      );
+      await tester.ensureVisible(find.text('Save'));
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      expect(resolved, {'e': 72.5});
+    });
+  });
 }

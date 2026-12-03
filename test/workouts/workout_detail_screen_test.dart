@@ -18,14 +18,12 @@ import 'package:nomorex/features/workouts/screens/workout_detail_screen.dart';
 class _StubWorkoutDetailNotifier extends WorkoutDetailNotifier {
   _StubWorkoutDetailNotifier(
     this._workout, {
-    this.onSetCompleted,
     this.onStart,
     this.onPause,
     this.onResume,
     this.onRepeat,
   });
   final Workout _workout;
-  final void Function(String setId, bool completed)? onSetCompleted;
   final VoidCallback? onStart;
   final VoidCallback? onPause;
   final VoidCallback? onResume;
@@ -33,11 +31,6 @@ class _StubWorkoutDetailNotifier extends WorkoutDetailNotifier {
 
   @override
   Future<Workout> build(String workoutId) async => _workout;
-
-  @override
-  Future<void> setCompleted(String setId, bool completed) async {
-    onSetCompleted?.call(setId, completed);
-  }
 
   @override
   Future<void> startWorkout() async => onStart?.call();
@@ -184,7 +177,6 @@ void main() {
     'tapping "set PR" navigates to the add-PR route for the basis exercise '
     'and does not also toggle the set',
     (tester) async {
-      var toggled = false;
 
       // WorkoutDetailScreen's "set PR" link uses context.push, which needs a
       // GoRouter ancestor — a minimal two-route router stands in for the app's
@@ -211,7 +203,6 @@ void main() {
             workoutDetailProvider('w1').overrideWith(
               () => _StubWorkoutDetailNotifier(
                 _workoutWithPercentageSet(),
-                onSetCompleted: (_, _) => toggled = true,
               ),
             ),
             oneRepMaxProvider.overrideWith((ref) async => {}),
@@ -231,7 +222,6 @@ void main() {
       await tester.tap(find.text('set PR'));
       await tester.pumpAndSettle();
 
-      expect(toggled, isFalse);
       expect(find.text('destination:e1'), findsOneWidget);
     },
   );
@@ -335,7 +325,6 @@ void main() {
   Future<void> pumpDetailScreen(
     WidgetTester tester, {
     required Workout workout,
-    void Function(String, bool)? onSetCompleted,
     VoidCallback? onStart,
     VoidCallback? onPause,
     VoidCallback? onResume,
@@ -347,7 +336,6 @@ void main() {
           workoutDetailProvider('w1').overrideWith(
             () => _StubWorkoutDetailNotifier(
               workout,
-              onSetCompleted: onSetCompleted,
               onStart: onStart,
               onPause: onPause,
               onResume: onResume,
@@ -378,13 +366,11 @@ void main() {
   }
 
   testWidgets(
-    'not-started: shows "Start Workout" and a non-interactive checkbox',
+    'not-started: shows "Start Workout" and nothing to log',
     (tester) async {
-      var toggled = false;
       await pumpDetailScreen(
         tester,
         workout: _workoutWithPercentageSet(),
-        onSetCompleted: (_, _) => toggled = true,
       );
 
       expect(find.text('Start workout'), findsOneWidget);
@@ -393,9 +379,8 @@ void main() {
       expect(find.text('Do this workout again'), findsNothing);
       expect(find.text('View history'), findsNothing);
 
-      await tester.tap(find.byType(Checkbox));
-      await tester.pumpAndSettle();
-      expect(toggled, isFalse);
+      expect(find.byType(Checkbox), findsNothing);
+      expect(find.text('Log'), findsNothing, reason: 'nothing to log before the session starts');
     },
   );
 
@@ -445,9 +430,8 @@ void main() {
   );
 
   testWidgets(
-    'in-progress: shows the timer, "Pause"/"Finish", and an interactive checkbox',
+    'in-progress: shows the timer, "Pause"/"Finish", and a Log control per set',
     (tester) async {
-      var toggled = false;
       var paused = false;
       await pumpDetailScreen(
         tester,
@@ -455,7 +439,6 @@ void main() {
           status: 'in_progress',
           startedAt: DateTime.now().subtract(const Duration(minutes: 5)),
         ),
-        onSetCompleted: (_, _) => toggled = true,
         onPause: () => paused = true,
       );
 
@@ -464,11 +447,8 @@ void main() {
       expect(find.text('Resume'), findsNothing);
       expect(find.text('Finish'), findsOneWidget);
 
-      // pump(), not pumpAndSettle(): the running ElapsedTimer's real ticker
-      // never stops on its own within this stub (see the note in _pump above).
-      await tester.tap(find.byType(Checkbox));
-      await tester.pump();
-      expect(toggled, isTrue);
+      expect(find.byType(Checkbox), findsNothing, reason: 'no checkbox: an unlogged set is saved as prescribed');
+      expect(find.text('Log'), findsOneWidget);
 
       await tester.tap(find.text('Pause'));
       await tester.pump();
@@ -477,9 +457,8 @@ void main() {
   );
 
   testWidgets(
-    'paused: shows "Resume" instead of "Pause", checkbox stays interactive',
+    'paused: shows "Resume" instead of "Pause", sets stay loggable',
     (tester) async {
-      var toggled = false;
       var resumed = false;
       final startedAt = DateTime.now().subtract(const Duration(minutes: 20));
       await pumpDetailScreen(
@@ -489,7 +468,6 @@ void main() {
           startedAt: startedAt,
           pausedAt: startedAt.add(const Duration(minutes: 10)),
         ),
-        onSetCompleted: (_, _) => toggled = true,
         onResume: () => resumed = true,
       );
 
@@ -497,9 +475,7 @@ void main() {
       expect(find.text('Resume'), findsOneWidget);
       expect(find.text('Finish'), findsOneWidget);
 
-      await tester.tap(find.byType(Checkbox));
-      await tester.pumpAndSettle();
-      expect(toggled, isTrue);
+      expect(find.text('Log'), findsOneWidget);
 
       await tester.tap(find.text('Resume'));
       await tester.pumpAndSettle();
@@ -508,9 +484,8 @@ void main() {
   );
 
   testWidgets(
-    'finished: shows a static duration and session notes, non-interactive checkbox',
+    'finished: shows a static duration and session notes, nothing to log',
     (tester) async {
-      var toggled = false;
       final startedAt = DateTime(2026, 8, 10, 9, 0, 0);
       await pumpDetailScreen(
         tester,
@@ -520,7 +495,6 @@ void main() {
           finishedAt: startedAt.add(const Duration(minutes: 45)),
           sessionNotes: 'Great session',
         ),
-        onSetCompleted: (_, _) => toggled = true,
       );
 
       expect(find.text('00:45:00'), findsOneWidget);
@@ -528,9 +502,8 @@ void main() {
       expect(find.text('Start workout'), findsNothing);
       expect(find.text('Pause'), findsNothing);
 
-      await tester.tap(find.byType(Checkbox));
-      await tester.pumpAndSettle();
-      expect(toggled, isFalse);
+      expect(find.byType(Checkbox), findsNothing);
+      expect(find.text('Log'), findsNothing, reason: 'nothing to log before the session starts');
     },
   );
 
@@ -813,7 +786,7 @@ void main() {
           weightMode: 'absolute',
           targetReps: 3,
           absoluteWeightKg: 100,
-          completed: done,
+          status: done ? SetStatus.done : SetStatus.pending,
           setType: type,
         );
 

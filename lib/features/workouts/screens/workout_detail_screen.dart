@@ -21,6 +21,7 @@ import '../providers/workout_group_history_provider.dart';
 import '../providers/workouts_provider.dart';
 import '../utils/can_archive_workout.dart';
 import '../utils/set_resolver.dart';
+import '../utils/set_result.dart';
 import '../../../shared/models/one_rep_max.dart';
 import '../widgets/elapsed_timer.dart';
 import '../widgets/live_set_row.dart';
@@ -131,17 +132,9 @@ class WorkoutDetailScreen extends ConsumerWidget {
                 oneRepMaxesByName: maxesByName,
                 unit: unit,
                 interactive: workout.status == 'in_progress' || workout.status == 'paused',
-                onToggle: (setId, value) => notifier.setCompleted(setId, value),
                 onLog: (setId, logged) async {
                   try {
-                    await notifier.logSet(
-                      setId,
-                      reps: logged.reps,
-                      rpe: logged.rpe,
-                      weightKg: logged.weightKg,
-                      // Clearing the log leaves the set's done state alone.
-                      complete: !logged.cleared,
-                    );
+                    await applyLoggedSet(notifier, setId, logged);
                   } catch (_) {
                     if (context.mounted) {
                       ScaffoldMessenger.of(context).showSnackBar(
@@ -439,7 +432,6 @@ class _ExerciseCard extends StatelessWidget {
     required this.oneRepMaxesByName,
     required this.unit,
     required this.interactive,
-    required this.onToggle,
     required this.onLog,
   });
 
@@ -448,7 +440,6 @@ class _ExerciseCard extends StatelessWidget {
   final Map<String, OneRepMax> oneRepMaxesByName;
   final String unit;
   final bool interactive;
-  final void Function(String setId, bool value)? onToggle;
 
   /// Saves what the lifter logged on a set (or clears it). Only offered while
   /// [interactive]; a finished session shows its logged values read-only.
@@ -462,7 +453,8 @@ class _ExerciseCard extends StatelessWidget {
     // Working sets only, so warm-ups don't inflate "2/4 sets"; an exercise
     // with no working sets counts them all.
     final counted = countedSets(exercise.sets, (s) => s.setType);
-    final done = counted.where((s) => s.completed).length;
+    final done = counted.where((s) => s.isDone).length;
+    final skipped = counted.where((s) => s.isSkipped).length;
     // One list container per exercise: a bg-0 header (name, notes, a mono
     // "2/4 sets" count) over one row per set.
     return ListGroup(
@@ -491,7 +483,7 @@ class _ExerciseCard extends StatelessWidget {
               ),
               if (exercise.sets.isNotEmpty)
                 Text(
-                  '$done/${counted.length} sets',
+                  skipped == 0 ? '$done/${counted.length} sets' : '$done/${counted.length} · $skipped skipped',
                   style: tokens.eyebrow.copyWith(letterSpacing: 0),
                 ),
             ],
@@ -507,10 +499,11 @@ class _ExerciseCard extends StatelessWidget {
   /// "set 2", or "warm-up set 1": numbered within its type, as the run
   /// headers group them. Names the set's controls for screen readers.
   String _setLabel(WorkoutSet s) {
-    final sameType = exercise.sets.where((o) => o.setType == s.setType).toList();
-    final n = sameType.indexOf(s) + 1;
+    final n = _setNumber(s);
     return s.setType.isWorking ? 'set $n' : '${s.setType.label.toLowerCase()} set $n';
   }
+
+  int _setNumber(WorkoutSet s) => exercise.sets.where((o) => o.setType == s.setType).toList().indexOf(s) + 1;
 
   Widget _setTile(WorkoutSet s, String label) {
     final basisId = resolveBasisExerciseId(s, exercise);
@@ -528,7 +521,7 @@ class _ExerciseCard extends StatelessWidget {
       unit: unit,
       interactive: interactive,
       setLabel: label,
-      onToggle: onToggle,
+      setNumber: _setNumber(s),
       onLog: onLog,
     );
   }
@@ -543,7 +536,7 @@ class _SetTile extends StatelessWidget {
     required this.unit,
     required this.interactive,
     required this.setLabel,
-    required this.onToggle,
+    required this.setNumber,
     required this.onLog,
   });
 
@@ -560,39 +553,40 @@ class _SetTile extends StatelessWidget {
 
   /// "set 2" or "warm-up set 1", for the controls' accessible names.
   final String setLabel;
-  final void Function(String setId, bool value)? onToggle;
+
+  /// The set's number within its type, shown where the checkbox was.
+  final int setNumber;
   final void Function(String setId, LoggedSet logged)? onLog;
 
   @override
   Widget build(BuildContext context) {
     final canLog = interactive && onLog != null;
-    // The checkbox and the log chip are separate controls beside the set's
-    // text, not inside a ListTile: a tile merges its children into one
-    // semantics node, so a button inside it couldn't be reached on its own.
+    final prescribedKg = prescribedWeightKg(set, oneRepMax);
+    final showChip = canLog || loggedSummary(set, unit, prescribedKg) != null;
+    // No checkbox: a set nobody logs is saved as prescribed when the
+    // workout finishes, so the log chip is the only control. It sits beside
+    // the set's text, not inside a ListTile, which would merge it into one
+    // semantics node.
     return Padding(
-      padding: const EdgeInsets.fromLTRB(4, 8, 12, 10),
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
       child: SetPrescriptionLines(
         set: set,
         oneRepMax: oneRepMax,
         basisExerciseId: basisExerciseId,
         basisExerciseName: basisExerciseName,
         unit: unit,
-        done: set.completed,
-        leading: SizedBox(
-          width: 48,
-          height: 40,
-          child: Checkbox(
-            key: ValueKey('set_done_${set.id}'),
-            value: set.completed,
-            semanticLabel: 'Done: $setLabel',
-            onChanged: interactive ? (v) => onToggle?.call(set.id, v ?? false) : null,
-          ),
+        done: set.isDone,
+        skipped: set.isSkipped,
+        leading: Align(
+          alignment: Alignment.centerLeft,
+          child: SetNumberBadge(key: ValueKey('set_number_${set.id}'), number: setNumber, status: set.status),
         ),
-        trailing: canLog || loggedSummary(set, unit) != null
+        trailing: showChip
             ? LogSetChip(
                 set: set,
                 unit: unit,
                 setLabel: setLabel,
+                prescribedKg: prescribedKg,
                 onLog: canLog ? (logged) => onLog!(set.id, logged) : null,
               )
             : null,

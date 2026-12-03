@@ -7,10 +7,13 @@ import '../../../shared/models/one_rep_max.dart';
 import '../../../shared/widgets/number_stepper_field.dart';
 import '../../../shared/widgets/responsive_layout.dart';
 import '../../../shared/widgets/set_pr_link.dart';
+import '../../../shared/widgets/unit_toggle.dart';
 import '../../../shared/widgets/summary_card.dart' show pluralize;
 import '../../programs/utils/program_day_brief.dart' show repsNumber;
 import '../models/workout_set.dart';
 import '../utils/set_resolver.dart';
+import '../utils/set_result.dart';
+import '../providers/workout_detail_provider.dart';
 
 /// A set read the way a lifter loads the bar. The main line is reps by load,
 /// "3 × 165 lbs / 75 kg", the thing to read first; the second line is the
@@ -21,7 +24,8 @@ import '../utils/set_resolver.dart';
 /// `fg-1`. An open-load set reads "3 × choose load". A percentage set with no
 /// 1RM to resolve against reads "3 × 75%", and its second line offers the
 /// [SetPrLink] shortcut. A done set dims its reps to `fg-2`, never struck
-/// through; the load stays readable.
+/// through; the load stays readable. A skipped set dims the whole line to
+/// `fg-3`.
 class SetPrescriptionLines extends StatelessWidget {
   const SetPrescriptionLines({
     super.key,
@@ -31,6 +35,7 @@ class SetPrescriptionLines extends StatelessWidget {
     required this.basisExerciseName,
     required this.unit,
     this.done = false,
+    this.skipped = false,
     this.leading,
     this.trailing,
   });
@@ -43,11 +48,12 @@ class SetPrescriptionLines extends StatelessWidget {
   final String basisExerciseName;
   final String unit;
   final bool done;
+  final bool skipped;
 
-  /// Sits before the main line, centered on it (the set's checkbox); the
-  /// second line indents by [leadingWidth] to stay under the main line.
+  /// Sits before the main line, centered on it (the set's number badge);
+  /// the second line indents by [leadingWidth] to stay under the main line.
   final Widget? leading;
-  static const leadingWidth = 52.0;
+  static const leadingWidth = 44.0;
 
   /// The log chip on a live session: at the end of the second line on a
   /// phone, at the end of the main line when there's room.
@@ -57,7 +63,7 @@ class SetPrescriptionLines extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = NomorexTokens.of(context);
     final palette = tokens.palette;
-    final repsStyle = tokens.stat.copyWith(color: done ? palette.fg2 : palette.fg1);
+    final repsStyle = tokens.stat.copyWith(color: skipped ? palette.fg3 : (done ? palette.fg2 : palette.fg1));
     final reps = repsNumber(set.targetReps, set.targetRepsMax);
     final rpe = formatRpeTarget(set.rpeMin, set.rpeMax);
     final isPct = set.weightMode == 'percentage';
@@ -98,13 +104,13 @@ class SetPrescriptionLines extends StatelessWidget {
     } else if (isPct) {
       load = TextSpan(
         text: formatResolvedWeightRange(resolved!.low, resolved.high, unit, estimated: oneRepMax?.isEstimated ?? false),
-        style: tokens.weightLg.copyWith(color: palette.info),
+        style: tokens.weightLg.copyWith(color: skipped ? palette.fg3 : palette.info),
       );
       detail = [TextSpan(text: [('$pct $basisLabel'), ?rpe].join(' · '))];
     } else {
       load = TextSpan(
         text: formatWeightForPreference(resolved?.low ?? 0, unit),
-        style: tokens.weightLg.copyWith(color: palette.fg1),
+        style: tokens.weightLg.copyWith(color: skipped ? palette.fg3 : palette.fg1),
       );
       detail = [if (rpe != null) TextSpan(text: rpe)];
     }
@@ -153,30 +159,104 @@ class SetPrescriptionLines extends StatelessWidget {
   }
 }
 
-/// What was logged on [set], as the log chip reads it: "3/3" (reps against a
-/// single-number target) or "4 reps", the weight on an open-load set, and
-/// "RPE 7". Null when nothing is logged.
-String? loggedSummary(WorkoutSet set, String unit) {
+/// The unit the log sheet and chips work in: the profile's, with "both"
+/// read as kg (the stored unit).
+String logUnit(String unit) => unit == 'lbs' ? 'lbs' : 'kg';
+
+/// What was recorded on [set], as its log chip reads it: "Skipped", or for a
+/// done set whatever differs from the prescription ("3 × 132 lbs" when the
+/// load changed or on an open-load set, "2/3" when the reps fell short, and
+/// "RPE 9"). Null for a set not logged yet, and for one done exactly as
+/// prescribed. [prescribedKg] is the load the set prescribes
+/// ([prescribedWeightKg]).
+String? loggedSummary(WorkoutSet set, String unit, double? prescribedKg) {
+  if (set.isSkipped) return 'Skipped';
+  if (!set.isDone) return null;
+  final r = setResultOf(set, prescribedKg);
+  final reps = r.reps;
+  final showLoad = r.weightKg != null && (isOpenLoad(set.weightMode) || r.weightChanged);
   final parts = <String>[
-    if (set.actualReps case final reps?)
-      set.targetReps != null && set.targetRepsMax == null ? '$reps/${set.targetReps}' : pluralize(reps, 'rep'),
-    if (isOpenLoad(set.weightMode) && set.actualWeightKg != null)
-      formatWeightForPreference(set.actualWeightKg!, unit),
-    if (set.actualRpe case final rpe?) 'RPE ${formatRpe(rpe)}',
+    if (showLoad)
+      '${reps ?? '?'} × ${formatWeightForPreference(r.weightKg!, unit)}'
+    else if (r.repsDiffer(set) && reps != null)
+      set.targetRepsMax == null ? '$reps/${set.targetReps}' : pluralize(reps, 'rep'),
+    if (r.rpe case final rpe?) 'RPE ${formatRpe(rpe)}',
   ];
   return parts.isEmpty ? null : parts.join(' · ');
 }
 
-/// The compact log control on a live set: "Log" until something is logged,
-/// then what was logged ("3/3 · RPE 7"). It opens [showLogSetSheet]. On a
-/// session that isn't live it's plain `fg-2` text, and nothing at all when
-/// nothing was logged.
+/// The set's number in its type, where the checkbox used to be: an outlined
+/// circle while pending, an orange-tinted one with the number once done, a
+/// dashed one when skipped. Decorative; the log chip carries the state for
+/// screen readers.
+class SetNumberBadge extends StatelessWidget {
+  const SetNumberBadge({super.key, required this.number, required this.status});
+
+  final int number;
+  final SetStatus status;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = NomorexTokens.of(context);
+    final p = tokens.palette;
+    final done = status == SetStatus.done;
+    final skipped = status == SetStatus.skipped;
+    final text = Text(
+      '$number',
+      style: tokens.weightXs.copyWith(color: done ? p.primaryText : (skipped ? p.fg3 : p.fg2)),
+    );
+    return ExcludeSemantics(
+      child: SizedBox.square(
+        dimension: 28,
+        child: skipped
+            ? CustomPaint(painter: _DashedCircle(p.borderControl), child: Center(child: text))
+            : DecoratedBox(
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: done ? p.primarySubtle : null,
+                  border: done ? null : Border.all(color: p.borderDefault),
+                ),
+                child: Center(child: text),
+              ),
+      ),
+    );
+  }
+}
+
+class _DashedCircle extends CustomPainter {
+  const _DashedCircle(this.color);
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1;
+    final rect = Offset.zero & size;
+    const dashes = 12;
+    const sweep = 2 * 3.141592653589793 / dashes;
+    for (var i = 0; i < dashes; i++) {
+      canvas.drawArc(rect.deflate(0.5), i * sweep, sweep * 0.55, false, paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_DashedCircle old) => old.color != color;
+}
+
+/// The one control on a live set: "Log" until something is recorded,
+/// then the result: "Done" (with a check) when it went as prescribed, what
+/// differed when it didn't, or "Skipped". It opens [showLogSetSheet]. On a
+/// session that isn't live it's plain `fg-2` text, shown only when the set
+/// was skipped or differed from the prescription.
 class LogSetChip extends StatelessWidget {
   const LogSetChip({
     super.key,
     required this.set,
     required this.unit,
     required this.setLabel,
+    required this.prescribedKg,
     required this.onLog,
   });
 
@@ -186,81 +266,156 @@ class LogSetChip extends StatelessWidget {
   /// How the set is announced in the chip's name, e.g. "Warm-up set 2".
   final String setLabel;
 
+  /// The load the set prescribes, from [prescribedWeightKg].
+  final double? prescribedKg;
+
   /// Null when the session isn't live.
   final void Function(LoggedSet result)? onLog;
 
   @override
   Widget build(BuildContext context) {
     final tokens = NomorexTokens.of(context);
-    final summary = loggedSummary(set, unit);
+    final summary = loggedSummary(set, unit, prescribedKg);
     if (onLog == null) {
       if (summary == null) return const SizedBox.shrink();
       return Text(summary, key: ValueKey('set_log_${set.id}'), style: tokens.weightSm.copyWith(color: tokens.fg2));
     }
+    final done = set.isDone;
+    final label = done ? (summary ?? 'Done') : (set.isSkipped ? 'Skipped' : 'Log');
+    final semantics = switch (set.status) {
+      SetStatus.pending => 'Log $setLabel',
+      SetStatus.skipped => '$setLabel skipped. Edit',
+      SetStatus.done => '$setLabel done${summary == null ? ' as prescribed' : ': $summary'}. Edit',
+    };
+    final mono = done && summary != null;
     return Tooltip(
-      message: summary == null ? 'Log $setLabel' : 'Edit the log for $setLabel',
+      message: set.status == SetStatus.pending ? 'Log $setLabel' : 'Edit $setLabel',
       excludeFromSemantics: true,
       child: Semantics(
         key: ValueKey('set_log_${set.id}'),
         // Its own node, so it's announced and activated apart from the set.
         container: true,
         button: true,
-        label: summary == null ? 'Log $setLabel' : '$setLabel logged: $summary. Edit',
+        label: semantics,
         excludeSemantics: true,
         child: FilledButton(
           style: tokens.secondaryButtonStyle.copyWith(
             minimumSize: const WidgetStatePropertyAll(Size(0, 32)),
             padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 10)),
-            textStyle: WidgetStatePropertyAll(summary == null ? tokens.buttonSmall : tokens.weightSm),
-            foregroundColor: WidgetStatePropertyAll(summary == null ? tokens.fg2 : tokens.palette.fg1),
+            textStyle: WidgetStatePropertyAll(mono ? tokens.weightSm : tokens.buttonSmall),
+            foregroundColor: WidgetStatePropertyAll(set.status == SetStatus.pending || set.isSkipped ? tokens.fg2 : tokens.palette.fg1),
+            backgroundColor: set.status == SetStatus.pending ? null : const WidgetStatePropertyAll(Colors.transparent),
             // 32px to look at, 48px to hit.
             tapTargetSize: MaterialTapTargetSize.padded,
           ),
           onPressed: () async {
-            final result = await showLogSetSheet(context, set: set, unit: unit, setLabel: setLabel);
+            final result = await showLogSetSheet(
+              context,
+              set: set,
+              unit: unit,
+              setLabel: setLabel,
+              prescribedKg: prescribedKg,
+            );
             if (result != null) onLog!(result);
           },
-          child: Text(summary ?? 'Log'),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (done) ...[Icon(Icons.check, size: 16, color: tokens.primaryText), const SizedBox(width: 6)],
+              Text(label),
+            ],
+          ),
         ),
       ),
     );
   }
 }
 
-/// What the log sheet hands back. [cleared] means "Clear log": every logged
-/// value goes back to empty and the set's done state is left alone.
+/// What the log sheet asks for.
+enum LogAction {
+  /// Save the values and mark the set done.
+  save,
+
+  /// Mark the set skipped.
+  skip,
+
+  /// Back to not logged (also un-skips): saved as prescribed at the finish.
+  clear,
+}
+
+/// What the log sheet hands back. Weights in kg.
 class LoggedSet {
-  const LoggedSet({required this.reps, required this.rpe, this.weightKg, this.cleared = false});
+  const LoggedSet({required this.reps, required this.rpe, this.weightKg}) : action = LogAction.save;
+
+  const LoggedSet.skip()
+      : action = LogAction.skip,
+        reps = null,
+        rpe = null,
+        weightKg = null;
 
   const LoggedSet.cleared()
-      : reps = null,
+      : action = LogAction.clear,
+        reps = null,
         rpe = null,
-        weightKg = null,
-        cleared = true;
+        weightKg = null;
 
+  final LogAction action;
   final int? reps;
   final double? rpe;
   final double? weightKg;
-  final bool cleared;
 }
 
-/// One sheet for everything logged on a set: reps (starting at what was
-/// logged, else the target), the weight on an open-load set, and an optional
-/// RPE behind "Add RPE". Save hands back the values; the caller also marks the
-/// set done. A bottom sheet on a phone, a centered panel wider.
+/// One sheet for everything recorded on a set, starting at the prescription
+/// so a set that went to plan is Log then Save: reps (what was logged, else
+/// the bottom of the target), the weight used (what was logged, else the
+/// prescribed load; an open-load set starts at 0, and a percentage set with
+/// no 1RM offers "Add weight"), and an optional RPE behind "Add RPE". When
+/// the weight differs from the prescription it says by how much and offers
+/// "Use prescribed". The footer skips the set (or un-skips a skipped one)
+/// or saves it. A bottom sheet on a phone, a centered panel wider.
 Future<LoggedSet?> showLogSetSheet(
   BuildContext context, {
   required WorkoutSet set,
   required String unit,
   required String setLabel,
+  double? prescribedKg,
 }) {
   final open = isOpenLoad(set.weightMode);
-  final sheetUnit = unit == 'lbs' ? 'lbs' : 'kg';
+  final both = unit == 'both';
+  // The unit the weight is entered in: the profile's, and switchable with
+  // a kg/lbs toggle when it's "both" (never saved back to the profile).
+  var u = logUnit(unit);
+  double toDisplay(double kg) => u == 'lbs' ? kgToLbs(kg) : kg;
+  double toKg(double v) => u == 'lbs' ? lbsToKg(v) : v;
+  // Shown with one decimal at most, as the stepper does.
+  double round1(double v) => (v * 10).roundToDouble() / 10;
+
   var reps = (set.actualReps ?? set.targetReps ?? 1).toDouble();
-  final loggedKg = set.actualWeightKg;
-  var weight = loggedKg == null ? 0.0 : (sheetUnit == 'lbs' ? kgToLbs(loggedKg) : loggedKg);
+  final startKg = set.actualWeightKg ?? (open ? null : prescribedKg);
+  double? weight = startKg == null ? (open ? 0 : null) : round1(toDisplay(startKg));
   double? rpe = set.actualRpe;
-  final hasLog = set.actualReps != null || set.actualRpe != null || (open && loggedKg != null);
+  final hasLog = set.status != SetStatus.pending;
+
+  // The exact kg behind the weight shown while it's the starting value or
+  // the prescription or was carried across a unit switch, so 63 kg shown as
+  // 139 lbs is saved as 63, not 63.05. Null once the lifter changes it.
+  double? exactKg = startKg;
+
+  double? weightKg() {
+    final w = weight;
+    if (w == null) return null;
+    return exactKg ?? toKg(w);
+  }
+
+  void switchUnit(String to) {
+    if (to == u) return;
+    final kg = weightKg();
+    u = to;
+    // A switch changes how the weight reads, never the weight: keep its
+    // exact kg until the lifter changes it in the new unit.
+    exactKg = kg;
+    if (kg != null) weight = round1(toDisplay(kg));
+  }
 
   Widget content(BuildContext ctx, StateSetter setState) {
     final tokens = NomorexTokens.of(ctx);
@@ -293,6 +448,18 @@ Future<LoggedSet?> showLogSetSheet(
           incrementButtonStyle: tokens.stepperIncrementStyle,
         );
 
+    final prescribedLine = [
+      '${repsNumber(set.targetReps, set.targetRepsMax)} × '
+          '${open ? kOpenLoadLabel : (prescribedKg != null ? formatWeightForPreference(prescribedKg, unit) : formatPercentTarget(set.percentage, set.percentageMax))}',
+      ?formatRpeTarget(set.rpeMin, set.rpeMax),
+    ].join(' · ');
+
+    final kgNow = weightKg();
+    final changed = kgNow != null && prescribedKg != null && (kgNow - prescribedKg).abs() > kSameLoadToleranceKg;
+    // Counted in the unit on screen, so 149 → 139 lbs reads "−10 lbs".
+    final delta = changed ? weight! - round1(toDisplay(prescribedKg)) : 0.0;
+    final deltaText = delta.abs().toStringAsFixed(1).replaceFirst(RegExp(r'\.0$'), '');
+
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -302,7 +469,7 @@ Future<LoggedSet?> showLogSetSheet(
           child: Row(
             children: [
               Expanded(child: Text('Log $setLabel', style: Theme.of(ctx).textTheme.titleMedium)),
-              if (hasLog)
+              if (hasLog && !set.isSkipped)
                 TextButton(
                   key: const Key('log_set_clear'),
                   onPressed: () => Navigator.pop(ctx, const LoggedSet.cleared()),
@@ -316,12 +483,96 @@ Future<LoggedSet?> showLogSetSheet(
             ],
           ),
         ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 0),
+          child: Text.rich(
+            TextSpan(children: [
+              const TextSpan(text: 'Prescribed  '),
+              TextSpan(text: prescribedLine, style: tokens.weightSm.copyWith(color: palette.fg1)),
+            ]),
+            key: const Key('log_set_prescribed'),
+            style: tokens.bodySmall,
+          ),
+        ),
         Flexible(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                if (weight == null)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      key: const Key('log_set_add_weight'),
+                      onPressed: () => setState(() => weight = 0),
+                      icon: const Icon(Icons.add, size: 18),
+                      label: const Text('Add weight'),
+                    ),
+                  )
+                else ...[
+                  stepper(
+                    // Rebuilt on a unit switch so the field shows the
+                    // converted value.
+                    key: Key('log_set_weight${both ? '_$u' : ''}'),
+                    label: both ? 'Weight' : 'Weight ($u)',
+                    value: weight!,
+                    min: 0,
+                    step: u == 'lbs' ? 5.0 : 2.5,
+                    decimals: 1,
+                    onChanged: (v) => setState(() {
+                      if (v == weight) return;
+                      weight = v;
+                      exactKg = null;
+                    }),
+                    labelAction: both
+                        ? Padding(
+                            padding: const EdgeInsets.only(left: 8),
+                            child: UnitToggle(
+                              key: const Key('log_set_unit'),
+                              preference: unit,
+                              value: u,
+                              onChanged: (to) => setState(() => switchUnit(to)),
+                            ),
+                          )
+                        : null,
+                  ),
+                  if (both && kgNow != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: Text(
+                        '= ${formatWeight(kgNow, u == 'lbs' ? 'kg' : 'lbs')}',
+                        key: const Key('log_set_weight_other_unit'),
+                        textAlign: TextAlign.end,
+                        style: tokens.weightSm.copyWith(color: palette.fg2),
+                      ),
+                    ),
+                  if (changed)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              '${delta > 0 ? '+' : '−'}$deltaText $u from prescribed',
+                              key: const Key('log_set_weight_delta'),
+                              style: tokens.bodySmall,
+                            ),
+                          ),
+                          TextButton.icon(
+                            key: const Key('log_set_use_prescribed'),
+                            onPressed: () => setState(() {
+                              weight = round1(toDisplay(prescribedKg));
+                              exactKg = prescribedKg;
+                            }),
+                            icon: const Icon(Icons.undo, size: 16),
+                            label: const Text('Use prescribed'),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+                const SizedBox(height: 16),
                 stepper(
                   key: const Key('log_set_reps'),
                   label: 'Reps',
@@ -331,18 +582,6 @@ Future<LoggedSet?> showLogSetSheet(
                   decimals: 0,
                   onChanged: (v) => setState(() => reps = v),
                 ),
-                if (open) ...[
-                  const SizedBox(height: 16),
-                  stepper(
-                    key: const Key('log_set_weight'),
-                    label: 'Weight ($sheetUnit)',
-                    value: weight,
-                    min: 0,
-                    step: sheetUnit == 'lbs' ? 5.0 : 2.5,
-                    decimals: 1,
-                    onChanged: (v) => setState(() => weight = v),
-                  ),
-                ],
                 const SizedBox(height: 16),
                 if (rpe == null)
                   Align(
@@ -388,10 +627,12 @@ Future<LoggedSet?> showLogSetSheet(
             child: Row(
               children: [
                 Expanded(
-                  child: FilledButton(
+                  child: FilledButton.icon(
+                    key: Key(set.isSkipped ? 'log_set_unskip' : 'log_set_skip'),
                     style: tokens.secondaryButtonStyle,
-                    onPressed: () => Navigator.pop(ctx),
-                    child: const Text('Cancel'),
+                    onPressed: () => Navigator.pop(ctx, set.isSkipped ? const LoggedSet.cleared() : const LoggedSet.skip()),
+                    icon: Icon(set.isSkipped ? Icons.undo : Icons.skip_next_outlined, size: 18),
+                    label: Text(set.isSkipped ? 'Un-skip' : 'Skip set'),
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -401,13 +642,9 @@ Future<LoggedSet?> showLogSetSheet(
                     key: const Key('log_set_save'),
                     onPressed: () => Navigator.pop(
                       ctx,
-                      LoggedSet(
-                        reps: reps.round(),
-                        rpe: rpe,
-                        weightKg: open ? (sheetUnit == 'lbs' ? lbsToKg(weight) : weight) : null,
-                      ),
+                      LoggedSet(reps: reps.round(), rpe: rpe, weightKg: weightKg()),
                     ),
-                    child: Text(set.completed ? 'Save' : 'Save and mark done'),
+                    child: const Text('Save'),
                   ),
                 ),
               ],
@@ -438,3 +675,11 @@ Future<LoggedSet?> showLogSetSheet(
     ),
   );
 }
+
+/// Saves what the log sheet handed back through [notifier]: logs, skips or
+/// clears the set.
+Future<void> applyLoggedSet(WorkoutDetailNotifier notifier, String setId, LoggedSet logged) => switch (logged.action) {
+      LogAction.save => notifier.logSet(setId, reps: logged.reps, rpe: logged.rpe, weightKg: logged.weightKg),
+      LogAction.skip => notifier.skipSet(setId),
+      LogAction.clear => notifier.clearSetLog(setId),
+    };

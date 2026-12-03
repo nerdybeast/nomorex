@@ -3,6 +3,7 @@ import 'package:collection/collection.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../shared/models/set_type.dart';
 import '../models/workout.dart';
+import '../models/set_status.dart';
 import '../utils/parsed_set.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../programs/providers/finished_program_instances_provider.dart';
@@ -183,36 +184,47 @@ class WorkoutDetailNotifier extends _$WorkoutDetailNotifier {
   }
 
 
-  Future<void> setCompleted(String setId, bool completed) async {
-    await _db.from('workout_sets').update({'completed': completed}).eq('id', setId);
-    await _refresh();
-  }
-
-  Future<void> logActual(String setId, {double? weightKg, int? reps}) async {
-    await _db.from('workout_sets').update({
-      'actual_weight_kg': weightKg,
-      'actual_reps': reps,
-    }).eq('id', setId);
-    await _refresh();
-  }
-
-  /// Records what the lifter actually did on a set in one update: the reps,
-  /// the RPE and, on an open-load set (the only kind without a prescribed
-  /// load), the weight used. Null clears a value. Logging-only: never copied
-  /// when the workout is duplicated or shared. [complete] also ticks the set,
-  /// since logging it means it was done.
+  /// Records what the lifter actually did on a set, in one update: the
+  /// reps, the weight used and the RPE, and marks it done with the time it
+  /// was logged. Logging-only: never copied when the workout is duplicated
+  /// or shared.
   Future<void> logSet(
     String setId, {
     required int? reps,
     required double? rpe,
-    double? weightKg,
-    bool complete = true,
+    required double? weightKg,
   }) async {
     await _db.from('workout_sets').update({
+      'status': SetStatus.done.db,
       'actual_reps': reps,
       'actual_rpe': rpe,
       'actual_weight_kg': weightKg,
-      if (complete) 'completed': true,
+      'logged_at': DateTime.now().toUtc().toIso8601String(),
+    }).eq('id', setId);
+    await _refresh();
+  }
+
+  /// Marks a set skipped, dropping anything logged on it.
+  Future<void> skipSet(String setId) async {
+    await _db.from('workout_sets').update({
+      'status': SetStatus.skipped.db,
+      'actual_reps': null,
+      'actual_rpe': null,
+      'actual_weight_kg': null,
+      'logged_at': DateTime.now().toUtc().toIso8601String(),
+    }).eq('id', setId);
+    await _refresh();
+  }
+
+  /// Puts a set back to not logged (also un-skips it): it'll be saved as
+  /// prescribed when the workout finishes.
+  Future<void> clearSetLog(String setId) async {
+    await _db.from('workout_sets').update({
+      'status': SetStatus.pending.db,
+      'actual_reps': null,
+      'actual_rpe': null,
+      'actual_weight_kg': null,
+      'logged_at': null,
     }).eq('id', setId);
     await _refresh();
   }
@@ -283,12 +295,20 @@ class WorkoutDetailNotifier extends _$WorkoutDetailNotifier {
   /// live row to show instead of this now-frozen completion. Both happen in
   /// one transaction in the `finish_workout` RPC, which skips the next
   /// instance for program-materialized days and when a live sibling exists.
-  Future<void> finishWorkout({String? sessionNotes}) async {
+  ///
+  /// Every set the lifter didn't log or skip is saved done as prescribed.
+  /// [resolvedKg] is the load the app resolved for each percentage set (by
+  /// set id), which the server can't work out itself, so the saved workout
+  /// keeps the weight even after the lifter's 1RM changes.
+  Future<void> finishWorkout({String? sessionNotes, Map<String, double> resolvedKg = const {}}) async {
     final current = await future;
     await _db.rpc('finish_workout', params: {
       'p_workout_id': workoutId,
       'p_session_notes': sessionNotes,
       'p_today': DateTime.now().toIso8601String().split('T').first,
+      'p_resolved': [
+        for (final e in resolvedKg.entries) {'set_id': e.key, 'weight_kg': e.value},
+      ],
     });
     ref.read(analyticsProvider).logEvent(AnalyticsEvents.workoutFinished, {
       'from_program': current.programInstanceId != null ? 1 : 0,
