@@ -122,18 +122,47 @@ double? prescribedWeightKgIn(
       ),
     );
 
+/// What a percentage set resolved to, for `finish_workout`: the load and
+/// the 1RM it came from, so the finished workout keeps both.
+class ResolvedLoad {
+  const ResolvedLoad({required this.weightKg, required this.oneRepMax});
+
+  final double weightKg;
+  final OneRepMax oneRepMax;
+
+  Map<String, Object> toJson(String setId) => {
+        'set_id': setId,
+        'weight_kg': weightKg,
+        'one_rep_max_kg': oneRepMax.kg,
+        'one_rep_max_estimated': oneRepMax.isEstimated,
+      };
+}
+
 /// The loads to hand `finish_workout` for the percentage sets of [exercises]
-/// (by set id): what each resolves to now, so the finished workout keeps it.
-Map<String, double> resolvedPercentageLoadsKg(
+/// (by set id): what each resolves to now and from which 1RM, so the
+/// finished workout keeps them. Sets with no 1RM to resolve against are left
+/// out.
+Map<String, ResolvedLoad> resolvedPercentageLoads(
   List<WorkoutExercise> exercises, {
   required Map<String, OneRepMax> byExerciseId,
   required Map<String, OneRepMax> byExerciseName,
-}) => {
-      for (final ex in exercises)
-        for (final s in ex.sets)
-          if (s.weightMode == 'percentage')
-            s.id: ?prescribedWeightKgIn(s, ex, byExerciseId: byExerciseId, byExerciseName: byExerciseName),
-    };
+}) {
+  final out = <String, ResolvedLoad>{};
+  for (final ex in exercises) {
+    for (final s in ex.sets) {
+      if (s.weightMode != 'percentage') continue;
+      final max = lookupOneRepMax(
+        basisExerciseId: resolveBasisExerciseId(s, ex),
+        basisExerciseName: s.basisExerciseName ?? ex.exerciseName,
+        byExerciseId: byExerciseId,
+        byExerciseName: byExerciseName,
+      );
+      final kg = max == null ? null : prescribedWeightKg(s, max);
+      if (max != null && kg != null) out[s.id] = ResolvedLoad(weightKg: kg, oneRepMax: max);
+    }
+  }
+  return out;
+}
 
 /// A workout's sets counted the way its screens count them: working sets
 /// only, unless an exercise has none (`countedSets`).

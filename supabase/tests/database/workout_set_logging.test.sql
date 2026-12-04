@@ -7,7 +7,7 @@
 --   supabase test db        # local stack only; never --linked
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(15);
+select plan(18);
 
 create temp table t on commit drop as
 select (select id from auth.users where email = 'a@a.com') as a,
@@ -51,8 +51,11 @@ set local role authenticated;
 select public.finish_workout(
   (select live from t), null, current_date,
   jsonb_build_array(
-    jsonb_build_object('set_id', (select s_pct from t), 'weight_kg', 72.5),
-    jsonb_build_object('set_id', (select s_pct_logged from t), 'weight_kg', 67.5),
+    jsonb_build_object('set_id', (select s_pct from t), 'weight_kg', 72.5,
+                       'one_rep_max_kg', 103.6, 'one_rep_max_estimated', true),
+    jsonb_build_object('set_id', (select s_pct_logged from t), 'weight_kg', 67.5, 'one_rep_max_kg', 96.4),
+    -- No load and a 1RM of zero: nothing to save.
+    jsonb_build_object('set_id', (select s_pct_none from t), 'one_rep_max_kg', 0),
     -- Another workout's set: never touched through this one.
     jsonb_build_object('set_id', (select s_unstarted from t), 'weight_kg', 1)
   )
@@ -88,6 +91,20 @@ select is(
   'a logged percentage set keeps what was lifted and what was prescribed');
 select is((select resolved_weight_kg from public.workout_sets where id = (select s_abs from t)), null::numeric,
   'a fixed-load set stores no resolved load');
+
+-- And the 1RM it came from (20261203052248).
+select is(
+  (select row(basis_one_rep_max_kg, basis_one_rep_max_estimated)::text from public.workout_sets where id = (select s_pct from t)),
+  row(103.6::numeric, true)::text,
+  'a percentage set keeps the 1RM it was resolved from, and whether it was estimated');
+select is(
+  (select row(basis_one_rep_max_kg, basis_one_rep_max_estimated)::text from public.workout_sets where id = (select s_pct_logged from t)),
+  row(96.4::numeric, false)::text,
+  'a logged percentage set keeps it too; estimated defaults to false');
+select is(
+  (select row(basis_one_rep_max_kg, basis_one_rep_max_estimated)::text from public.workout_sets where id = (select s_pct_none from t)),
+  row(null::numeric, null::boolean)::text,
+  'a 1RM that is not positive is not saved');
 
 -- Finishing again (the workout is no longer live) fills nothing.
 reset role;

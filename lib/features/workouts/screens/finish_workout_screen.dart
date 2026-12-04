@@ -51,7 +51,7 @@ class _FinishWorkoutScreenState extends ConsumerState<FinishWorkoutScreen> {
       final byName = await ref.read(oneRepMaxByNameProvider.future);
       await notifier.finishWorkout(
         sessionNotes: notes.isEmpty ? null : notes,
-        resolvedKg: resolvedPercentageLoadsKg(workout.exercises, byExerciseId: byId, byExerciseName: byName),
+        resolved: resolvedPercentageLoads(workout.exercises, byExerciseId: byId, byExerciseName: byName),
       );
       // pop, not go(routeWorkoutDetail(...)): this screen is always reached
       // by pushing on top of WorkoutDetailScreen, which go() would discard

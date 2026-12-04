@@ -1,5 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/utils/weight_converter.dart';
+import '../utils/one_rep_max_change.dart';
+import 'package:intl/intl.dart';
 import 'package:go_router/go_router.dart';
 import '../../../shared/widgets/set_type_header.dart';
 import '../../../shared/models/set_type.dart';
@@ -51,6 +54,11 @@ class WorkoutDetailScreen extends ConsumerWidget {
     final isBusy = detail.isLoading;
     final hasHistory =
         workout != null && ref.watch(groupHasFinishedHistoryProvider(workout.workoutGroupId));
+    // What a session still to do compares its 1RMs with: the last time this
+    // workout was finished. A finished session is the record, so none.
+    final lastSession = workout == null || workout.status == 'finished'
+        ? null
+        : ref.watch(lastFinishedSessionProvider(workout.workoutGroupId, workout.id));
 
     return Scaffold(
       appBar: AppBar(
@@ -130,6 +138,12 @@ class WorkoutDetailScreen extends ConsumerWidget {
                 exercise: ex,
                 oneRepMaxes: maxes,
                 oneRepMaxesByName: maxesByName,
+                oneRepMaxChange: oneRepMaxChange(
+                  exercise: ex,
+                  previous: lastSession,
+                  byExerciseId: maxes,
+                  byExerciseName: maxesByName,
+                ),
                 unit: unit,
                 interactive: workout.status == 'in_progress' || workout.status == 'paused',
                 onLog: (setId, logged) async {
@@ -430,12 +444,17 @@ class _ExerciseCard extends StatelessWidget {
     required this.exercise,
     required this.oneRepMaxes,
     required this.oneRepMaxesByName,
+    this.oneRepMaxChange,
     required this.unit,
     required this.interactive,
     required this.onLog,
   });
 
   final WorkoutExercise exercise;
+
+  /// How this exercise's 1RM moved since the workout was last finished;
+  /// null hides the line.
+  final OneRepMaxChange? oneRepMaxChange;
   final Map<String, OneRepMax> oneRepMaxes;
   final Map<String, OneRepMax> oneRepMaxesByName;
   final String unit;
@@ -478,6 +497,7 @@ class _ExerciseCard extends StatelessWidget {
                         notes,
                         style: theme.textTheme.bodySmall?.copyWith(color: tokens.fg3),
                       ),
+                    if (oneRepMaxChange case final change?) _OneRepMaxChangeLine(change: change, unit: unit),
                   ],
                 ),
               ),
@@ -612,6 +632,50 @@ class _WorkoutFacts extends StatelessWidget {
         SummaryInfoChip(Icons.list_alt_outlined, pluralize(workout.exercises.length, 'exercise')),
         SummaryInfoChip(Icons.update, 'Edited ${formatDate(workout.updatedAt)}'),
       ],
+    );
+  }
+}
+
+/// "1RM 110 kg · +10 kg since Dec 2" under an exercise's name: the 1RM its
+/// percentage sets resolve from today, against what it was the last time
+/// this workout was finished. A gain in the accent, a drop muted (a lower
+/// 1RM isn't a failure), no change said plainly.
+class _OneRepMaxChangeLine extends StatelessWidget {
+  const _OneRepMaxChangeLine({required this.change, required this.unit});
+
+  final OneRepMaxChange change;
+  final String unit;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = NomorexTokens.of(context);
+    final p = tokens.palette;
+    final base = Theme.of(context).textTheme.bodySmall!.copyWith(color: p.fg2);
+    final since = change.since.toLocal();
+    final day = since.year == DateTime.now().year ? DateFormat.MMMd().format(since) : formatDate(since);
+    final oneRm = formatResolvedWeight(change.now.kg, unit, estimated: change.now.isEstimated);
+    return Padding(
+      padding: const EdgeInsets.only(top: 2),
+      child: Text.rich(
+        key: const Key('exercise_one_rep_max_change'),
+        TextSpan(
+          style: base,
+          children: [
+            TextSpan(text: '1RM $oneRm · '),
+            if (change.isSame)
+              TextSpan(text: 'same as $day')
+            else ...[
+              TextSpan(
+                text: formatWeightChangeForPreference(change.deltaKg, unit),
+                style: change.deltaKg > 0
+                    ? base.copyWith(color: p.primaryText, fontWeight: FontWeight.w600)
+                    : base.copyWith(color: p.fg3),
+              ),
+              TextSpan(text: ' since $day'),
+            ],
+          ],
+        ),
+      ),
     );
   }
 }

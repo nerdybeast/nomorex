@@ -876,4 +876,62 @@ void main() {
       expect(find.text('WORKING'), findsNothing);
     });
   });
+
+  group('1RM since the last session', () {
+    Workout lastTime({double? oneRmKg}) => Workout(
+          id: 'w0',
+          userId: 'u1',
+          title: 'Workout 1',
+          date: DateTime(2026, 8, 3),
+          updatedAt: DateTime(2026, 8, 3),
+          workoutGroupId: 'g1',
+          status: 'finished',
+          startedAt: DateTime(2026, 8, 3, 10),
+          finishedAt: DateTime(2026, 8, 3, 11),
+          exercises: [
+            WorkoutExercise(id: 'we0', workoutId: 'w0', exerciseId: 'e1', exerciseName: 'Sumo Deadlift', position: 0, sets: [
+              WorkoutSet(
+                id: 's0',
+                workoutExerciseId: 'we0',
+                position: 0,
+                weightMode: 'percentage',
+                targetReps: 5,
+                percentage: 73,
+                status: SetStatus.done,
+                basisOneRepMaxKg: oneRmKg,
+                basisOneRepMaxEstimated: oneRmKg == null ? null : false,
+              ),
+            ]),
+          ],
+        );
+
+    testWidgets('a repeat shows how the 1RM moved since the workout was last finished', (tester) async {
+      await pumpDetailScreen(tester, workout: _workoutWithPercentageSet(), finishedSiblings: [lastTime(oneRmKg: 90)]);
+      final line = find.byKey(const Key('exercise_one_rep_max_change'));
+      expect(line, findsOneWidget);
+      final text = tester.widget<Text>(line).textSpan!.toPlainText();
+      expect(text, startsWith('1RM 220 lbs / 100 kg · +22 lbs / +10 kg since Aug 3'));
+    });
+
+    testWidgets('the same 1RM says so', (tester) async {
+      await pumpDetailScreen(tester, workout: _workoutWithPercentageSet(), finishedSiblings: [lastTime(oneRmKg: 100)]);
+      final text = tester.widget<Text>(find.byKey(const Key('exercise_one_rep_max_change'))).textSpan!.toPlainText();
+      expect(text, startsWith('1RM 220 lbs / 100 kg · same as Aug 3'));
+    });
+
+    testWidgets('no line the first time, or when last time stored no 1RM, or on a finished session', (tester) async {
+      await pumpDetailScreen(tester, workout: _workoutWithPercentageSet());
+      expect(find.byKey(const Key('exercise_one_rep_max_change')), findsNothing);
+
+      await pumpDetailScreen(tester, workout: _workoutWithPercentageSet(), finishedSiblings: [lastTime()]);
+      expect(find.byKey(const Key('exercise_one_rep_max_change')), findsNothing);
+
+      await pumpDetailScreen(
+        tester,
+        workout: _workoutWithPercentageSet(status: 'finished', startedAt: DateTime(2026, 8, 10, 10), finishedAt: DateTime(2026, 8, 10, 11)),
+        finishedSiblings: [lastTime(oneRmKg: 90)],
+      );
+      expect(find.byKey(const Key('exercise_one_rep_max_change')), findsNothing);
+    });
+  });
 }

@@ -10,20 +10,21 @@ import 'package:nomorex/features/workouts/providers/one_rep_max_provider.dart';
 import 'package:nomorex/shared/models/one_rep_max.dart';
 import 'package:nomorex/features/workouts/providers/workout_detail_provider.dart';
 import 'package:nomorex/features/workouts/screens/finish_workout_screen.dart';
+import 'package:nomorex/features/workouts/utils/set_result.dart';
 
 class _StubWorkoutDetailNotifier extends WorkoutDetailNotifier {
   _StubWorkoutDetailNotifier(this._workout, {this.onFinish, this.onDiscard, this.onResolved});
   Workout _workout;
   final void Function(String? sessionNotes)? onFinish;
-  final void Function(Map<String, double> resolvedKg)? onResolved;
+  final void Function(Map<String, ResolvedLoad> resolved)? onResolved;
   final VoidCallback? onDiscard;
 
   @override
   Future<Workout> build(String workoutId) async => _workout;
 
   @override
-  Future<void> finishWorkout({String? sessionNotes, Map<String, double> resolvedKg = const {}}) async {
-    onResolved?.call(resolvedKg);
+  Future<void> finishWorkout({String? sessionNotes, Map<String, ResolvedLoad> resolved = const {}}) async {
+    onResolved?.call(resolved);
     onFinish?.call(sessionNotes);
   }
 
@@ -261,7 +262,7 @@ void main() {
     Future<void> pumpSummary(
       WidgetTester tester,
       List<WorkoutSet> sets, {
-      void Function(Map<String, double>)? onResolved,
+      void Function(Map<String, ResolvedLoad>)? onResolved,
     }) async {
       final notifier = _StubWorkoutDetailNotifier(_pausedWorkout(sets: sets), onResolved: onResolved);
       final router = _router(const FinishWorkoutScreen(workoutId: 'w1'));
@@ -313,8 +314,8 @@ void main() {
       expect(find.text('Log Set 1'), findsOneWidget, reason: 'opens the Log set sheet');
     });
 
-    testWidgets('Save hands finish_workout the percentage loads resolved now', (tester) async {
-      Map<String, double>? resolved;
+    testWidgets('Save hands finish_workout the percentage loads resolved now, and their 1RM', (tester) async {
+      Map<String, ResolvedLoad>? resolved;
       await pumpSummary(
         tester,
         [_set('a', 0), _set('e', 1, weightMode: 'percentage', percentage: 72.5)],
@@ -323,7 +324,9 @@ void main() {
       await tester.ensureVisible(find.text('Save'));
       await tester.tap(find.text('Save'));
       await tester.pumpAndSettle();
-      expect(resolved, {'e': 72.5});
+      expect(resolved!.keys, ['e']);
+      expect(resolved!['e']!.toJson('e'),
+          {'set_id': 'e', 'weight_kg': 72.5, 'one_rep_max_kg': 100.0, 'one_rep_max_estimated': false});
     });
   });
 }

@@ -15,6 +15,8 @@ import 'workouts_provider.dart';
 import '../../analytics/analytics.dart';
 import '../../analytics/providers/analytics_provider.dart';
 
+import '../utils/set_result.dart';
+
 part 'workout_detail_provider.g.dart';
 
 @Riverpod(keepAlive: true)
@@ -297,17 +299,17 @@ class WorkoutDetailNotifier extends _$WorkoutDetailNotifier {
   /// instance for program-materialized days and when a live sibling exists.
   ///
   /// Every set the lifter didn't log or skip is saved done as prescribed.
-  /// [resolvedKg] is the load the app resolved for each percentage set (by
-  /// set id), which the server can't work out itself, so the saved workout
-  /// keeps the weight even after the lifter's 1RM changes.
-  Future<void> finishWorkout({String? sessionNotes, Map<String, double> resolvedKg = const {}}) async {
+  /// [resolved] is what the app resolved for each percentage set (by set
+  /// id): the load and the 1RM it came from, which the server can't work out
+  /// itself, so the saved workout keeps both after the lifter's 1RM changes.
+  Future<void> finishWorkout({String? sessionNotes, Map<String, ResolvedLoad> resolved = const {}}) async {
     final current = await future;
     await _db.rpc('finish_workout', params: {
       'p_workout_id': workoutId,
       'p_session_notes': sessionNotes,
       'p_today': DateTime.now().toIso8601String().split('T').first,
       'p_resolved': [
-        for (final e in resolvedKg.entries) {'set_id': e.key, 'weight_kg': e.value},
+        for (final e in resolved.entries) e.value.toJson(e.key),
       ],
     });
     ref.read(analyticsProvider).logEvent(AnalyticsEvents.workoutFinished, {

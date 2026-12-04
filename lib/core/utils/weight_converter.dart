@@ -94,3 +94,14 @@ String formatTotalWeight(double weightKg, String unit) {
 String formatTotalWeightForPreference(double weightKg, String preference) => preference == 'both'
     ? '${formatTotalWeight(weightKg, 'lbs')} / ${formatTotalWeight(weightKg, 'kg')}'
     : formatTotalWeight(weightKg, preference);
+
+/// A signed change in weight by the user's unit preference: "+10 kg",
+/// "−5 lbs", "+22 lbs / +10 kg" for 'both'.
+String formatWeightChangeForPreference(double deltaKg, String preference) {
+  final sign = deltaKg < 0 ? '−' : '+';
+  if (preference == 'both') {
+    final kg = deltaKg.abs();
+    return '$sign${kgToLbs(kg).round()} lbs / $sign${_trimTrailingZeros(kg.toStringAsFixed(1))} kg';
+  }
+  return '$sign${formatWeight(deltaKg.abs(), preference)}';
+}
