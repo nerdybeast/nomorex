@@ -163,6 +163,18 @@ class _AddPrScreenState extends ConsumerState<AddPrScreen> {
                         });
                       },
                     ),
+                    // Opened from PR history: say where the numbers came
+                    // from, so they read as the last PR, not defaults.
+                    if (widget.initialWeightKg != null) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        'Filled in from your latest PR: '
+                        '${formatWeightForPreference(widget.initialWeightKg!, preference)}'
+                        '${widget.initialReps == null ? '' : ' × ${widget.initialReps == 1 ? '1 rep' : '${widget.initialReps} reps'}'}',
+                        key: const Key('add_pr_prefilled'),
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(color: tokens?.palette.fg2),
+                      ),
+                    ],
                     const SizedBox(height: 20),
                     // Weight header (label + unit toggle) sits above the
                     // stepper, not inline with it — inline would give

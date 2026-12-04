@@ -191,6 +191,13 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    // The screen's main action, in the page and named, with the numbers it
+    // starts from; not an unlabelled icon in the app bar.
+    expect(find.descendant(of: find.byType(AppBar), matching: find.byKey(const Key('pr_history_add'))), findsNothing);
+    expect(find.text('Log new PR'), findsOneWidget);
+    expect(find.textContaining('Starts from your latest: '), findsOneWidget);
+    expect(find.textContaining('152 kg × 5 reps'), findsOneWidget);
+
     await tester.tap(find.byKey(const Key('pr_history_add')));
     await tester.pumpAndSettle();
 

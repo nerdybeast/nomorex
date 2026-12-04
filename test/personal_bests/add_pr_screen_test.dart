@@ -241,6 +241,7 @@ void main() {
 
     expect(find.text('Back Squat'), findsNothing);
     expect(find.text('Deadlift'), findsNothing);
+    expect(find.byKey(const Key('add_pr_prefilled')), findsNothing, reason: 'nothing was filled in');
   });
 
   testWidgets('shows an estimated 1RM once the entry is a multi-rep set',
@@ -317,6 +318,7 @@ void main() {
     );
     expect(tester.widget<TextField>(weightField).controller?.text, '152');
     expect(tester.widget<TextField>(repsField).controller?.text, '5');
+    expect(find.text('Filled in from your latest PR: 152 kg × 5 reps'), findsOneWidget);
   });
 
   testWidgets('initialWeightKg converts to lbs when the entry unit defaults to lbs',
