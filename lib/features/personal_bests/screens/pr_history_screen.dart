@@ -5,6 +5,7 @@ import '../models/personal_best.dart';
 import '../providers/personal_bests_provider.dart';
 import '../providers/pr_history_provider.dart';
 import '../../../shared/widgets/confirm_dialog.dart';
+import '../../../shared/widgets/page_action.dart';
 import '../../../shared/widgets/pr_card.dart';
 import '../utils/all_time_best.dart';
 import '../utils/estimated_pr_label.dart';
@@ -42,25 +43,17 @@ class PrHistoryScreen extends ConsumerWidget {
     final best = allTimeBest(history, formula);
 
     return Scaffold(
-      appBar: AppBar(
-        title: const BreadcrumbTitle(title: 'PR history'),
-        actions: [
-          IconButton(
-            key: const Key('pr_history_add'),
-            icon: const Icon(Icons.add),
-            tooltip: 'Add personal best',
-            onPressed: () => context.push(
-              AppConstants.routeAddPrForExercise(
-                exerciseId,
-                weightKg: history.isNotEmpty ? history.first.weightKg : null,
-                reps: history.isNotEmpty ? history.first.reps : null,
-              ),
-            ),
-          ),
-        ],
-      ),
+      appBar: AppBar(title: const BreadcrumbTitle(title: 'PR history')),
       body: history.isEmpty
-          ? const Center(child: Text('No PR history found.'))
+          ? ListView(
+              padding: contentPadding(context),
+              children: [
+                const SizedBox(height: 24),
+                const Text('No PR history found.', textAlign: TextAlign.center),
+                const SizedBox(height: 16),
+                _LogNewPrAction(exerciseId: exerciseId, latest: null, unit: unit),
+              ],
+            )
           : ListView(
               padding: contentPadding(context),
               children: [
@@ -94,6 +87,8 @@ class PrHistoryScreen extends ConsumerWidget {
                   ],
                 ),
                 const SizedBox(height: 20),
+                _LogNewPrAction(exerciseId: exerciseId, latest: history.first, unit: unit),
+                const SizedBox(height: 24),
                 for (final pr in history)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 8),
@@ -111,6 +106,36 @@ class PrHistoryScreen extends ConsumerWidget {
                   ),
               ],
             ),
+    );
+  }
+}
+
+/// The screen's one main action: log a new PR for this exercise without
+/// leaving it. The form opens with the exercise chosen and the latest
+/// entry's weight and reps filled in, since a new PR is usually a small step
+/// from the last one; the hint says which numbers it starts from.
+class _LogNewPrAction extends StatelessWidget {
+  const _LogNewPrAction({required this.exerciseId, required this.latest, required this.unit});
+
+  final String exerciseId;
+  final PersonalBest? latest;
+  final String unit;
+
+  @override
+  Widget build(BuildContext context) {
+    final from = latest;
+    return PageAction(
+      buttonKey: const Key('pr_history_add'),
+      hintKey: const Key('pr_history_add_hint'),
+      icon: Icons.add,
+      label: 'Log new PR',
+      hint: from == null
+          ? null
+          : 'Starts from your latest: ${formatWeightForPreference(from.weightKg, unit)} × '
+              '${from.reps == 1 ? '1 rep' : '${from.reps} reps'}',
+      onPressed: () => context.push(
+        AppConstants.routeAddPrForExercise(exerciseId, weightKg: from?.weightKg, reps: from?.reps),
+      ),
     );
   }
 }

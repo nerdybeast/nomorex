@@ -4,7 +4,7 @@ import 'set_type.dart';
 /// pick a percentage basis). Both `WorkoutSet` and `ProgramSet` map to this
 /// so `SetEditor` can be shared between editing a logged workout and
 /// authoring a program — deliberately excludes logging-only fields
-/// (`completed`, `actualWeightKg`, `actualReps`), which stay workout-only.
+/// (`status`, `actualWeightKg`, `actualReps`), which stay workout-only.
 class EditableSetRow {
   const EditableSetRow({
     required this.id,

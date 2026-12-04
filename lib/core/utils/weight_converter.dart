@@ -75,3 +75,33 @@ String formatResolvedWeightRange(
   final formatted = formatWeightRangeForPreference(lowKg, highKg, preference);
   return estimated ? '$formatted (est.)' : formatted;
 }
+
+/// A large total in whole units with thousands separators, "7,081 lbs":
+/// the total load lifted in a workout.
+String formatTotalWeight(double weightKg, String unit) {
+  final n = (unit == 'lbs' ? kgToLbs(weightKg) : weightKg).round();
+  final digits = n.toString();
+  final out = StringBuffer();
+  for (var i = 0; i < digits.length; i++) {
+    if (i > 0 && (digits.length - i) % 3 == 0) out.write(',');
+    out.write(digits[i]);
+  }
+  return '$out $unit';
+}
+
+/// [formatTotalWeight] by the user's unit preference: "7,081 lbs / 3,212 kg"
+/// for 'both', in the same order as [formatWeightBoth].
+String formatTotalWeightForPreference(double weightKg, String preference) => preference == 'both'
+    ? '${formatTotalWeight(weightKg, 'lbs')} / ${formatTotalWeight(weightKg, 'kg')}'
+    : formatTotalWeight(weightKg, preference);
+
+/// A signed change in weight by the user's unit preference: "+10 kg",
+/// "−5 lbs", "+22 lbs / +10 kg" for 'both'.
+String formatWeightChangeForPreference(double deltaKg, String preference) {
+  final sign = deltaKg < 0 ? '−' : '+';
+  if (preference == 'both') {
+    final kg = deltaKg.abs();
+    return '$sign${kgToLbs(kg).round()} lbs / $sign${_trimTrailingZeros(kg.toStringAsFixed(1))} kg';
+  }
+  return '$sign${formatWeight(deltaKg.abs(), preference)}';
+}

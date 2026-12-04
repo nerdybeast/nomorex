@@ -1,5 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/utils/weight_converter.dart';
+import '../utils/one_rep_max_change.dart';
+import 'package:intl/intl.dart';
 import 'package:go_router/go_router.dart';
 import '../../../shared/widgets/set_type_header.dart';
 import '../../../shared/models/set_type.dart';
@@ -21,6 +24,7 @@ import '../providers/workout_group_history_provider.dart';
 import '../providers/workouts_provider.dart';
 import '../utils/can_archive_workout.dart';
 import '../utils/set_resolver.dart';
+import '../utils/set_result.dart';
 import '../../../shared/models/one_rep_max.dart';
 import '../widgets/elapsed_timer.dart';
 import '../widgets/live_set_row.dart';
@@ -50,6 +54,11 @@ class WorkoutDetailScreen extends ConsumerWidget {
     final isBusy = detail.isLoading;
     final hasHistory =
         workout != null && ref.watch(groupHasFinishedHistoryProvider(workout.workoutGroupId));
+    // What a session still to do compares its 1RMs with: the last time this
+    // workout was finished. A finished session is the record, so none.
+    final lastSession = workout == null || workout.status == 'finished'
+        ? null
+        : ref.watch(lastFinishedSessionProvider(workout.workoutGroupId, workout.id));
 
     return Scaffold(
       appBar: AppBar(
@@ -129,19 +138,17 @@ class WorkoutDetailScreen extends ConsumerWidget {
                 exercise: ex,
                 oneRepMaxes: maxes,
                 oneRepMaxesByName: maxesByName,
+                oneRepMaxChange: oneRepMaxChange(
+                  exercise: ex,
+                  previous: lastSession,
+                  byExerciseId: maxes,
+                  byExerciseName: maxesByName,
+                ),
                 unit: unit,
                 interactive: workout.status == 'in_progress' || workout.status == 'paused',
-                onToggle: (setId, value) => notifier.setCompleted(setId, value),
                 onLog: (setId, logged) async {
                   try {
-                    await notifier.logSet(
-                      setId,
-                      reps: logged.reps,
-                      rpe: logged.rpe,
-                      weightKg: logged.weightKg,
-                      // Clearing the log leaves the set's done state alone.
-                      complete: !logged.cleared,
-                    );
+                    await applyLoggedSet(notifier, setId, logged);
                   } catch (_) {
                     if (context.mounted) {
                       ScaffoldMessenger.of(context).showSnackBar(
@@ -437,18 +444,21 @@ class _ExerciseCard extends StatelessWidget {
     required this.exercise,
     required this.oneRepMaxes,
     required this.oneRepMaxesByName,
+    this.oneRepMaxChange,
     required this.unit,
     required this.interactive,
-    required this.onToggle,
     required this.onLog,
   });
 
   final WorkoutExercise exercise;
+
+  /// How this exercise's 1RM moved since the workout was last finished;
+  /// null hides the line.
+  final OneRepMaxChange? oneRepMaxChange;
   final Map<String, OneRepMax> oneRepMaxes;
   final Map<String, OneRepMax> oneRepMaxesByName;
   final String unit;
   final bool interactive;
-  final void Function(String setId, bool value)? onToggle;
 
   /// Saves what the lifter logged on a set (or clears it). Only offered while
   /// [interactive]; a finished session shows its logged values read-only.
@@ -462,7 +472,8 @@ class _ExerciseCard extends StatelessWidget {
     // Working sets only, so warm-ups don't inflate "2/4 sets"; an exercise
     // with no working sets counts them all.
     final counted = countedSets(exercise.sets, (s) => s.setType);
-    final done = counted.where((s) => s.completed).length;
+    final done = counted.where((s) => s.isDone).length;
+    final skipped = counted.where((s) => s.isSkipped).length;
     // One list container per exercise: a bg-0 header (name, notes, a mono
     // "2/4 sets" count) over one row per set.
     return ListGroup(
@@ -486,12 +497,13 @@ class _ExerciseCard extends StatelessWidget {
                         notes,
                         style: theme.textTheme.bodySmall?.copyWith(color: tokens.fg3),
                       ),
+                    if (oneRepMaxChange case final change?) _OneRepMaxChangeLine(change: change, unit: unit),
                   ],
                 ),
               ),
               if (exercise.sets.isNotEmpty)
                 Text(
-                  '$done/${counted.length} sets',
+                  skipped == 0 ? '$done/${counted.length} sets' : '$done/${counted.length} · $skipped skipped',
                   style: tokens.eyebrow.copyWith(letterSpacing: 0),
                 ),
             ],
@@ -507,10 +519,11 @@ class _ExerciseCard extends StatelessWidget {
   /// "set 2", or "warm-up set 1": numbered within its type, as the run
   /// headers group them. Names the set's controls for screen readers.
   String _setLabel(WorkoutSet s) {
-    final sameType = exercise.sets.where((o) => o.setType == s.setType).toList();
-    final n = sameType.indexOf(s) + 1;
+    final n = _setNumber(s);
     return s.setType.isWorking ? 'set $n' : '${s.setType.label.toLowerCase()} set $n';
   }
+
+  int _setNumber(WorkoutSet s) => exercise.sets.where((o) => o.setType == s.setType).toList().indexOf(s) + 1;
 
   Widget _setTile(WorkoutSet s, String label) {
     final basisId = resolveBasisExerciseId(s, exercise);
@@ -528,7 +541,7 @@ class _ExerciseCard extends StatelessWidget {
       unit: unit,
       interactive: interactive,
       setLabel: label,
-      onToggle: onToggle,
+      setNumber: _setNumber(s),
       onLog: onLog,
     );
   }
@@ -543,7 +556,7 @@ class _SetTile extends StatelessWidget {
     required this.unit,
     required this.interactive,
     required this.setLabel,
-    required this.onToggle,
+    required this.setNumber,
     required this.onLog,
   });
 
@@ -560,39 +573,40 @@ class _SetTile extends StatelessWidget {
 
   /// "set 2" or "warm-up set 1", for the controls' accessible names.
   final String setLabel;
-  final void Function(String setId, bool value)? onToggle;
+
+  /// The set's number within its type, shown where the checkbox was.
+  final int setNumber;
   final void Function(String setId, LoggedSet logged)? onLog;
 
   @override
   Widget build(BuildContext context) {
     final canLog = interactive && onLog != null;
-    // The checkbox and the log chip are separate controls beside the set's
-    // text, not inside a ListTile: a tile merges its children into one
-    // semantics node, so a button inside it couldn't be reached on its own.
+    final prescribedKg = prescribedWeightKg(set, oneRepMax);
+    final showChip = canLog || loggedSummary(set, unit, prescribedKg) != null;
+    // No checkbox: a set nobody logs is saved as prescribed when the
+    // workout finishes, so the log chip is the only control. It sits beside
+    // the set's text, not inside a ListTile, which would merge it into one
+    // semantics node.
     return Padding(
-      padding: const EdgeInsets.fromLTRB(4, 8, 12, 10),
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
       child: SetPrescriptionLines(
         set: set,
         oneRepMax: oneRepMax,
         basisExerciseId: basisExerciseId,
         basisExerciseName: basisExerciseName,
         unit: unit,
-        done: set.completed,
-        leading: SizedBox(
-          width: 48,
-          height: 40,
-          child: Checkbox(
-            key: ValueKey('set_done_${set.id}'),
-            value: set.completed,
-            semanticLabel: 'Done: $setLabel',
-            onChanged: interactive ? (v) => onToggle?.call(set.id, v ?? false) : null,
-          ),
+        done: set.isDone,
+        skipped: set.isSkipped,
+        leading: Align(
+          alignment: Alignment.centerLeft,
+          child: SetNumberBadge(key: ValueKey('set_number_${set.id}'), number: setNumber, status: set.status),
         ),
-        trailing: canLog || loggedSummary(set, unit) != null
+        trailing: showChip
             ? LogSetChip(
                 set: set,
                 unit: unit,
                 setLabel: setLabel,
+                prescribedKg: prescribedKg,
                 onLog: canLog ? (logged) => onLog!(set.id, logged) : null,
               )
             : null,
@@ -618,6 +632,50 @@ class _WorkoutFacts extends StatelessWidget {
         SummaryInfoChip(Icons.list_alt_outlined, pluralize(workout.exercises.length, 'exercise')),
         SummaryInfoChip(Icons.update, 'Edited ${formatDate(workout.updatedAt)}'),
       ],
+    );
+  }
+}
+
+/// "1RM 110 kg · +10 kg since Dec 2" under an exercise's name: the 1RM its
+/// percentage sets resolve from today, against what it was the last time
+/// this workout was finished. A gain in the accent, a drop muted (a lower
+/// 1RM isn't a failure), no change said plainly.
+class _OneRepMaxChangeLine extends StatelessWidget {
+  const _OneRepMaxChangeLine({required this.change, required this.unit});
+
+  final OneRepMaxChange change;
+  final String unit;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = NomorexTokens.of(context);
+    final p = tokens.palette;
+    final base = Theme.of(context).textTheme.bodySmall!.copyWith(color: p.fg2);
+    final since = change.since.toLocal();
+    final day = since.year == DateTime.now().year ? DateFormat.MMMd().format(since) : formatDate(since);
+    final oneRm = formatResolvedWeight(change.now.kg, unit, estimated: change.now.isEstimated);
+    return Padding(
+      padding: const EdgeInsets.only(top: 2),
+      child: Text.rich(
+        key: const Key('exercise_one_rep_max_change'),
+        TextSpan(
+          style: base,
+          children: [
+            TextSpan(text: '1RM $oneRm · '),
+            if (change.isSame)
+              TextSpan(text: 'same as $day')
+            else ...[
+              TextSpan(
+                text: formatWeightChangeForPreference(change.deltaKg, unit),
+                style: change.deltaKg > 0
+                    ? base.copyWith(color: p.primaryText, fontWeight: FontWeight.w600)
+                    : base.copyWith(color: p.fg3),
+              ),
+              TextSpan(text: ' since $day'),
+            ],
+          ],
+        ),
+      ),
     );
   }
 }

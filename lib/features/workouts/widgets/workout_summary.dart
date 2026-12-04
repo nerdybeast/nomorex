@@ -1,0 +1,338 @@
+import 'package:material_ui/material_ui.dart';
+import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/rpe.dart';
+import '../../../core/utils/weight_converter.dart';
+import '../../../shared/models/one_rep_max.dart';
+import '../../../shared/models/set_type.dart';
+import '../../../shared/widgets/list_group.dart';
+import '../../../shared/widgets/summary_card.dart' show pluralize;
+import '../models/workout.dart';
+import '../models/workout_exercise.dart';
+import '../models/workout_set.dart';
+import '../utils/set_resolver.dart';
+import '../utils/set_result.dart';
+import 'live_set_row.dart';
+
+/// A workout session's results: sets done, skipped and the total load, then
+/// every set of every exercise as logged, changed ("was 100 kg"), "as
+/// prescribed" or skipped.
+///
+/// On the Finish screen it's what finishing will save: each line opens the
+/// Log set sheet through [onLog], and an open-load set nobody logged gets a
+/// card asking for its weight (saving without it records the reps only).
+/// With [readOnly] (a finished session) it's the record: no note, no card,
+/// no taps, and percentage loads come from what was stored, so pass no 1RMs.
+class WorkoutSummary extends StatelessWidget {
+  const WorkoutSummary({
+    super.key,
+    required this.workout,
+    required this.unit,
+    this.oneRepMaxes = const {},
+    this.oneRepMaxesByName = const {},
+    this.onLog,
+    this.readOnly = false,
+  });
+
+  final Workout workout;
+
+  /// The profile's unit preference: 'kg', 'lbs' or 'both'.
+  final String unit;
+  final Map<String, OneRepMax> oneRepMaxes;
+  final Map<String, OneRepMax> oneRepMaxesByName;
+
+  /// Opens the log sheet for a set (its label, its prescribed load); null
+  /// while saving, and always null when [readOnly].
+  final void Function(WorkoutSet set, String label, double? prescribedKg)? onLog;
+  final bool readOnly;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = NomorexTokens.of(context);
+    final p = tokens.palette;
+    final onLog = readOnly ? null : this.onLog;
+
+    final lines = <WorkoutExercise, List<_SummaryLine>>{
+      for (final ex in workout.exercises)
+        ex: [
+          for (final s in ex.sets)
+            _SummaryLine.of(
+              s,
+              ex,
+              prescribedWeightKgIn(s, ex, byExerciseId: oneRepMaxes, byExerciseName: oneRepMaxesByName),
+            ),
+        ],
+    };
+    final totals = workoutTotals(workout, byExerciseId: oneRepMaxes, byExerciseName: oneRepMaxesByName);
+    final needWeight = readOnly
+        ? const <_SummaryLine>[]
+        : [
+            for (final ls in lines.values)
+              for (final l in ls)
+                if (l.needsWeight) l,
+          ];
+    // The total in the profile's unit; with "both", lbs first and kg under
+    // it, as weights read everywhere else.
+    final volumeUnit = unit == 'both' ? 'lbs' : logUnit(unit);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _Facts(
+          key: const Key('finish_summary_facts'),
+          cells: [
+            ('${totals.done}/${totals.total}', 'Sets done', null),
+            ('${totals.skipped}', 'Skipped', null),
+            (
+              formatTotalWeight(totals.volumeKg, volumeUnit).split(' ').first,
+              '$volumeUnit lifted',
+              unit == 'both' ? formatTotalWeight(totals.volumeKg, 'kg') : null,
+            ),
+          ],
+        ),
+        if (needWeight.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          DecoratedBox(
+            key: const Key('finish_needs_weight'),
+            decoration: BoxDecoration(
+              color: p.primarySubtle,
+              border: Border.all(color: p.primaryBorder),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          needWeight.length == 1 ? '1 set needs a weight' : '${needWeight.length} sets need a weight',
+                          style: Theme.of(context).textTheme.titleSmall,
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          '${needWeight.first.exercise.exerciseName} ${needWeight.first.label.toLowerCase()} had no '
+                          'prescribed load. Add the weight you used, or skip it.',
+                          style: tokens.bodySmall.copyWith(color: p.fg1),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  FilledButton(
+                    key: const Key('finish_add_weight'),
+                    style: tokens.secondaryButtonStyle.copyWith(minimumSize: const WidgetStatePropertyAll(Size(64, 40))),
+                    onPressed: onLog == null
+                        ? null
+                        : () => onLog(needWeight.first.set, needWeight.first.label, needWeight.first.prescribedKg),
+                    child: const Text('Add'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+        if (!readOnly) ...[
+        const SizedBox(height: 16),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(top: 1),
+              child: Icon(Icons.info_outline, size: 16, color: p.fg3),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                "Sets you didn't log are saved as prescribed. Tap any set to change it.",
+                style: tokens.bodySmall,
+              ),
+            ),
+          ],
+        ),
+        ],
+        const SizedBox(height: 12),
+        for (final e in lines.entries)
+          if (e.value.isNotEmpty)
+            ListGroup(
+              margin: const EdgeInsets.only(bottom: 12),
+              header: ColoredBox(
+                color: p.bg0,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Semantics(
+                          header: true,
+                          child: Text(
+                            e.key.exerciseName,
+                            style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                      ),
+                      Text(
+                        () {
+                          final c = countedSets(e.value, (l) => l.set.setType);
+                          return '${c.where((l) => !l.result.isSkipped).length}/${c.length}';
+                        }(),
+                        style: tokens.eyebrow.copyWith(letterSpacing: 0),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              children: [
+                for (final l in e.value)
+                  _SummaryRow(
+                    line: l,
+                    preference: unit,
+                    onTap: onLog == null ? null : () => onLog(l.set, l.label, l.prescribedKg),
+                  ),
+              ],
+            ),
+      ],
+    );
+  }
+}
+
+/// One set as the summary shows it.
+class _SummaryLine {
+  _SummaryLine(this.set, this.exercise, this.prescribedKg, this.number, this.label)
+      : result = setResultOf(set, prescribedKg);
+
+  factory _SummaryLine.of(WorkoutSet set, WorkoutExercise exercise, double? prescribedKg) {
+    final n = exercise.sets.where((o) => o.setType == set.setType).toList().indexOf(set) + 1;
+    final label = set.setType.isWorking ? 'Set $n' : '${set.setType.label} set $n';
+    return _SummaryLine(set, exercise, prescribedKg, n, label);
+  }
+
+  final WorkoutSet set;
+  final WorkoutExercise exercise;
+  final double? prescribedKg;
+  final int number;
+  final String label;
+  final SetResult result;
+
+  bool get needsWeight => !result.isSkipped && isOpenLoad(set.weightMode) && result.weightKg == null;
+}
+
+class _SummaryRow extends StatelessWidget {
+  const _SummaryRow({required this.line, required this.preference, required this.onTap});
+
+  final _SummaryLine line;
+
+  /// The profile's unit preference: 'kg', 'lbs' or 'both'.
+  final String preference;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = NomorexTokens.of(context);
+    final p = tokens.palette;
+    final r = line.result;
+    final set = line.set;
+
+    final String main;
+    final TextStyle mainStyle;
+    if (r.isSkipped) {
+      main = 'Skipped';
+      mainStyle = tokens.bodySmall.copyWith(color: p.fg3);
+    } else if (line.needsWeight) {
+      main = 'Weight needed';
+      mainStyle = tokens.bodySmall.copyWith(color: p.primaryText, fontWeight: FontWeight.w500);
+    } else if (r.weightKg == null) {
+      main = pluralize(r.reps ?? 0, 'rep');
+      mainStyle = tokens.weight.copyWith(color: p.fg1);
+    } else {
+      main = '${r.reps ?? '?'} × ${formatWeightForPreference(r.weightKg!, preference)}';
+      mainStyle = tokens.weight.copyWith(color: p.fg1);
+    }
+
+    final tags = <String>[
+      if (r.kind == SetResultKind.assumed && !line.needsWeight) 'as prescribed',
+      if (r.weightChanged) 'was ${formatWeightForPreference(r.prescribedKg!, preference)}',
+      if (r.repsDiffer(set)) 'target ${set.targetReps}${set.targetRepsMax != null ? '–${set.targetRepsMax}' : ''}',
+      if (line.needsWeight) pluralize(r.reps ?? 0, 'rep'),
+      if (r.rpe case final rpe? when !r.isSkipped) 'RPE ${formatRpe(rpe)}',
+    ];
+    final asLogged = r.kind == SetResultKind.logged && tags.isEmpty;
+
+    return Semantics(
+      container: true,
+      button: onTap != null,
+      label: '${line.label}: $main${tags.isEmpty ? '' : ', ${tags.join(', ')}'}',
+      excludeSemantics: true,
+      child: InkWell(
+        key: ValueKey('finish_set_${set.id}'),
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 44),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 28,
+                  child: Text(
+                    set.setType.isWorking ? '${line.number}' : '${set.setType.label[0]}${line.number}',
+                    style: tokens.weightXs.copyWith(color: p.fg3),
+                  ),
+                ),
+                Expanded(child: Text(main, style: mainStyle)),
+                if (asLogged)
+                  Icon(Icons.check, size: 16, color: p.primaryText)
+                else if (tags.isNotEmpty)
+                  Text(tags.join(' · '), style: Theme.of(context).textTheme.bodySmall!.copyWith(color: p.fg2)),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The summary's three numbers in one bordered strip.
+class _Facts extends StatelessWidget {
+  const _Facts({super.key, required this.cells});
+
+  /// Value, label, and an optional second line under the label.
+  final List<(String, String, String?)> cells;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = NomorexTokens.of(context);
+    final p = tokens.palette;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: p.bg1,
+        border: Border.all(color: p.borderDefault),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: IntrinsicHeight(
+        child: Row(
+          children: [
+            for (final (i, (value, label, extra)) in cells.indexed) ...[
+              if (i > 0) VerticalDivider(width: 1, thickness: 1, color: p.borderSubtle),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(value, style: tokens.stat),
+                      Text(label, style: Theme.of(context).textTheme.bodySmall!.copyWith(color: p.fg2)),
+                      if (extra != null) Text(extra, style: tokens.weightXs.copyWith(color: p.fg3)),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}

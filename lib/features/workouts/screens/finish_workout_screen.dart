@@ -5,6 +5,14 @@ import '../../../core/constants/app_constants.dart';
 import '../../../core/theme/app_theme.dart';
 import '../providers/workout_detail_provider.dart';
 import '../widgets/elapsed_timer.dart';
+import '../widgets/live_set_row.dart';
+import '../widgets/workout_summary.dart';
+import '../models/workout_set.dart';
+import '../providers/one_rep_max_provider.dart';
+import '../utils/set_result.dart';
+import '../../profile/providers/profile_provider.dart';
+import '../../../core/utils/date_formatter.dart';
+import '../../../shared/models/one_rep_max.dart';
 import '../../../shared/widgets/load_failure.dart';
 
 // By the time this screen is reached, WorkoutDetailScreen has already paused
@@ -35,7 +43,16 @@ class _FinishWorkoutScreenState extends ConsumerState<FinishWorkoutScreen> {
     try {
       final notifier = ref.read(workoutDetailProvider(widget.workoutId).notifier);
       final notes = _notesController.text.trim();
-      await notifier.finishWorkout(sessionNotes: notes.isEmpty ? null : notes);
+      // Awaited rather than read off the screen's watch: the loads saved for
+      // unlogged percentage sets must come from loaded 1RMs, never an empty
+      // map that happened not to have loaded yet.
+      final workout = await ref.read(workoutDetailProvider(widget.workoutId).future);
+      final byId = await ref.read(oneRepMaxProvider.future);
+      final byName = await ref.read(oneRepMaxByNameProvider.future);
+      await notifier.finishWorkout(
+        sessionNotes: notes.isEmpty ? null : notes,
+        resolved: resolvedPercentageLoads(workout.exercises, byExerciseId: byId, byExerciseName: byName),
+      );
       // pop, not go(routeWorkoutDetail(...)): this screen is always reached
       // by pushing on top of WorkoutDetailScreen, which go() would discard
       // from the stack — leaving the AppBar with no back button and no
@@ -45,6 +62,20 @@ class _FinishWorkoutScreenState extends ConsumerState<FinishWorkoutScreen> {
       if (mounted) context.pop();
     } finally {
       if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// Opens the Log set sheet from a summary line, so a set can still be
+  /// corrected, logged or skipped before the workout is saved.
+  Future<void> _logFromSummary(WorkoutSet set, String label, double? prescribedKg, String unit) async {
+    final result = await showLogSetSheet(context, set: set, unit: unit, setLabel: label, prescribedKg: prescribedKg);
+    if (result == null || !mounted) return;
+    try {
+      await applyLoggedSet(ref.read(workoutDetailProvider(widget.workoutId).notifier), set.id, result);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Couldn't save the log. Try again.")));
+      }
     }
   }
 
@@ -65,7 +96,7 @@ class _FinishWorkoutScreenState extends ConsumerState<FinishWorkoutScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text(
-              'This resets it back to not started — any sets you already checked off stay as they are.',
+              'This resets it back to not started. Sets you already logged or skipped stay as they are.',
             ),
             const SizedBox(height: 20),
             Row(
@@ -106,6 +137,9 @@ class _FinishWorkoutScreenState extends ConsumerState<FinishWorkoutScreen> {
   @override
   Widget build(BuildContext context) {
     final detail = ref.watch(workoutDetailProvider(widget.workoutId));
+    final maxes = ref.watch(oneRepMaxProvider).asData?.value ?? const <String, OneRepMax>{};
+    final maxesByName = ref.watch(oneRepMaxByNameProvider).asData?.value ?? const <String, OneRepMax>{};
+    final unit = ref.watch(unitPreferenceProvider);
     final colorScheme = Theme.of(context).colorScheme;
     final tokens = Theme.of(context).extension<NomorexTokens>();
 
@@ -139,7 +173,7 @@ class _FinishWorkoutScreenState extends ConsumerState<FinishWorkoutScreen> {
                       // data before context.go() finishes navigating away.
                       if (workout.startedAt != null) ...[
                         Text(
-                          'Workout duration',
+                          '${workout.title} · ${formatDate(workout.date)}',
                           style: Theme.of(context)
                               .textTheme
                               .bodySmall
@@ -153,6 +187,14 @@ class _FinishWorkoutScreenState extends ConsumerState<FinishWorkoutScreen> {
                         ),
                         const SizedBox(height: 20),
                       ],
+                      WorkoutSummary(
+                        workout: workout,
+                        unit: unit,
+                        oneRepMaxes: maxes,
+                        oneRepMaxesByName: maxesByName,
+                        onLog: _busy ? null : (set, label, prescribedKg) => _logFromSummary(set, label, prescribedKg, unit),
+                      ),
+                      const SizedBox(height: 20),
                       TextField(
                         controller: _notesController,
                         textCapitalization: TextCapitalization.sentences,
@@ -193,3 +235,4 @@ class _FinishWorkoutScreenState extends ConsumerState<FinishWorkoutScreen> {
     );
   }
 }
+

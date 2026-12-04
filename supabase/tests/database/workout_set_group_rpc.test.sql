@@ -32,16 +32,16 @@ select e1, w, a, squat, 0 from t
 union all select e2, w, a, pullup, 1 from t;
 insert into public.workout_sets (
   workout_exercise_id, user_id, position, target_reps, weight_mode, percentage, absolute_weight_kg,
-  basis_exercise_id, set_type, completed, actual_reps, actual_rpe
+  basis_exercise_id, set_type, status, actual_reps, actual_rpe
 )
-select e1, a, 0, 3, 'absolute', null::numeric, 50::numeric, null::uuid, 'warmup', true, 3, 7::numeric from t
-union all select e1, a, 1, 3, 'absolute', null, 50, null, 'warmup', true, 3, 7 from t
-union all select e1, a, 2, 3, 'absolute', null, 50, null, 'warmup', false, null, null from t
-union all select e1, a, 3, 1, 'percentage', 80, null, pullup, 'working', false, null, null from t
-union all select e1, a, 4, 1, 'percentage', 80, null, pullup, 'working', false, null, null from t
-union all select e2, a, 0, 8, 'open', null, null, null, 'working', false, null, null from t
-union all select e2, a, 1, 8, 'open', null, null, null, 'working', false, null, null from t
-union all select e2, a, 2, 8, 'open', null, null, null, 'working', false, null, null from t;
+select e1, a, 0, 3, 'absolute', null::numeric, 50::numeric, null::uuid, 'warmup', 'done', 3, 7::numeric from t
+union all select e1, a, 1, 3, 'absolute', null, 50, null, 'warmup', 'done', 3, 7 from t
+union all select e1, a, 2, 3, 'absolute', null, 50, null, 'warmup', 'pending', null, null from t
+union all select e1, a, 3, 1, 'percentage', 80, null, pullup, 'working', 'pending', null, null from t
+union all select e1, a, 4, 1, 'percentage', 80, null, pullup, 'working', 'pending', null, null from t
+union all select e2, a, 0, 8, 'open', null, null, null, 'working', 'pending', null, null from t
+union all select e2, a, 1, 8, 'open', null, null, null, 'working', 'pending', null, null from t
+union all select e2, a, 2, 8, 'open', null, null, null, 'working', 'pending', null, null from t;
 
 create temp table g on commit drop as
 select (select array_agg(id order by position) from public.workout_sets
@@ -81,7 +81,7 @@ select is(
 select is(
   (select count(*)::int from public.workout_sets
    where workout_exercise_id = (select e1 from t) and target_reps = 5
-     and (completed or actual_reps is not null or actual_rpe is not null or actual_weight_kg is not null)),
+     and (status <> 'pending' or actual_reps is not null or actual_rpe is not null or actual_weight_kg is not null)),
   0, 'the new sets carry no logged results');
 select is(
   (select count(*)::int from public.workout_sets

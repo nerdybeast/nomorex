@@ -53,9 +53,9 @@ insert into public.workout_exercises (id, workout_id, user_id, exercise_id, posi
 select '00000000-0000-4000-8000-000000000007'::uuid, '00000000-0000-4000-8000-000000000006'::uuid, author, pullup, 0 from t;
 insert into public.workout_sets (
   workout_exercise_id, user_id, position, target_reps, target_reps_max,
-  weight_mode, rpe_min, rpe_max, actual_rpe, actual_reps, completed, set_type
+  weight_mode, rpe_min, rpe_max, actual_rpe, actual_reps, status, set_type
 )
-select '00000000-0000-4000-8000-000000000007'::uuid, author, 0, 5, 8, 'open', 8, 9, 8.5, 7, true, 'cooldown' from t;
+select '00000000-0000-4000-8000-000000000007'::uuid, author, 0, 5, 8, 'open', 8, 9, 8.5, 7, 'done', 'cooldown' from t;
 
 -- ---------------------------------------------------------------------------
 -- start_program (as the author)
@@ -171,12 +171,12 @@ select is(
   'cooldown', 'copy_workout carries the set''s type');
 
 select results_eq(
-  $$ select ws.actual_rpe, ws.actual_reps, ws.completed
+  $$ select ws.actual_rpe, ws.actual_reps, ws.status
      from public.workout_sets ws
      join public.workout_exercises we on we.id = ws.workout_exercise_id
      where we.workout_id = (select id from viewer_workout) $$,
-  $$ values (null::numeric, null::int, false) $$,
-  'copy_workout does not copy logged results (actual_rpe, actual_reps, completed)'
+  $$ values (null::numeric, null::int, 'pending'::text) $$,
+  'copy_workout does not copy logged results (actual_rpe, actual_reps, status)'
 );
 
 -- ---------------------------------------------------------------------------

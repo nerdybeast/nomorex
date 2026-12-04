@@ -205,3 +205,6 @@ custom_lint.log
 
 # Playwright MCP browser logs and page snapshots
 .playwright-mcp/
+
+# Playwright MCP screenshots and console logs from local web checks
+.playwright-mcp/

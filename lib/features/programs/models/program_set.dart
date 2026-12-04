@@ -2,7 +2,7 @@ import '../../../shared/models/editable_set_row.dart';
 import '../../../shared/models/set_type.dart';
 
 /// Template equivalent of [WorkoutSet] — same shape minus the logging-only
-/// fields (`completed`, `actualWeightKg`, `actualReps`), which stay
+/// fields (`status`, `actualWeightKg`, `actualReps`), which stay
 /// workout-only.
 class ProgramSet {
   const ProgramSet({

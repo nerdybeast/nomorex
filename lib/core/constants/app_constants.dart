@@ -64,6 +64,8 @@ class AppConstants {
   // history (all workouts, or filtered by ?groupId=): /workouts/history
   static const String routeWorkoutNew = '/workouts/new';
   static String routeWorkoutDetail(String id) => '/workouts/$id';
+  /// One finished session's results, opened from Workout history.
+  static String routeWorkoutSession(String id) => '/workouts/$id/session';
   static String routeWorkoutEdit(String id) => '/workouts/$id/edit';
   static String routeWorkoutFinish(String id) => '/workouts/$id/finish';
   static const String routeWorkoutHistory = '/workouts/history';
