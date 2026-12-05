@@ -2,6 +2,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../auth/providers/auth_provider.dart';
+import '../../exercises/models/exercise_defaults.dart';
 import '../../exercises/providers/exercises_provider.dart';
 import '../../workouts/providers/one_rep_max_provider.dart';
 import '../models/admin_exercise.dart';
@@ -54,18 +55,35 @@ class AdminExerciseActionsNotifier extends _$AdminExerciseActionsNotifier {
 
   /// Returns how many lifters already have a custom exercise answering to one
   /// of the new exercise's names.
-  Future<int> create({required String slug, required String name, required List<String> aliases}) async {
+  Future<int> create({
+    required String slug,
+    required String name,
+    required List<String> aliases,
+    ExerciseDefaults defaults = ExerciseDefaults.none,
+  }) async {
     final rows = await _run(() => callRpc('admin_create_exercise', {
           'p_slug': slug,
           'p_name': name,
           'p_aliases': aliases,
+          ...defaults.toAdminParams(),
         }));
     final list = rows as List? ?? const [];
     return list.isEmpty ? 0 : ((list.first as Map)['custom_name_count'] as num).toInt();
   }
 
-  Future<void> edit(String id, {required String name, required List<String> aliases}) =>
-      _run(() => callRpc('admin_update_exercise', {'p_exercise_id': id, 'p_name': name, 'p_aliases': aliases}));
+  /// Saves every field, so a default left out is cleared.
+  Future<void> edit(
+    String id, {
+    required String name,
+    required List<String> aliases,
+    ExerciseDefaults defaults = ExerciseDefaults.none,
+  }) =>
+      _run(() => callRpc('admin_update_exercise', {
+            'p_exercise_id': id,
+            'p_name': name,
+            'p_aliases': aliases,
+            ...defaults.toAdminParams(),
+          }));
 
   Future<void> setRetired(String id, bool retired) =>
       _run(() => callRpc('admin_set_exercise_retired', {'p_exercise_id': id, 'p_retired': retired}));

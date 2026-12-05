@@ -1,6 +1,7 @@
 import '../../../core/utils/distance_converter.dart';
 import '../../../core/utils/exercise_name.dart';
 import '../../../shared/models/set_measure.dart';
+import 'exercise_defaults.dart';
 
 class Exercise {
   const Exercise({
@@ -53,6 +54,14 @@ class Exercise {
   /// The distance unit this exercise always shows in (ergs read in meters),
   /// or null to follow the lifter's.
   final DistanceUnit? distanceUnit;
+
+  /// The four defaults as one value.
+  ExerciseDefaults get defaults => ExerciseDefaults(
+        measure: defaultMeasure,
+        score: defaultScoreMeasure,
+        load: defaultLoad,
+        distanceUnit: distanceUnit,
+      );
 
   /// Whether a new batch starts with no load.
   bool get startsWithoutLoad => defaultLoad == 'none' || defaultLoad == 'bodyweight';

@@ -90,7 +90,11 @@ class _FakeActions extends AdminExerciseActionsNotifier {
       case 'admin_update_exercise':
         row()
           ..['name'] = params['p_name']
-          ..['aliases'] = params['p_aliases'];
+          ..['aliases'] = params['p_aliases']
+          ..['default_measure'] = params['p_default_measure']
+          ..['default_score_measure'] = params['p_default_score_measure']
+          ..['default_load'] = params['p_default_load']
+          ..['distance_unit'] = params['p_distance_unit'];
       case 'admin_set_exercise_retired':
         row()['retired_at'] = params['p_retired'] == true ? '2026-11-14T00:00:00Z' : null;
       case 'admin_delete_exercise':
@@ -181,6 +185,10 @@ void main() {
         'p_slug': 'push_press',
         'p_name': 'Push Press',
         'p_aliases': ['PP', 'Push-Press'],
+        'p_default_measure': null,
+        'p_default_score_measure': null,
+        'p_default_load': null,
+        'p_distance_unit': null,
       });
       expect(find.text('Added Push Press.'), findsOneWidget);
       expect(find.text('Push Press'), findsOneWidget, reason: 'the list re-reads');
@@ -255,8 +263,70 @@ void main() {
         'p_exercise_id': 'id_back_squat',
         'p_name': 'High Bar Back Squat',
         'p_aliases': ['Squat', 'Back Squat'],
+        'p_default_measure': null,
+        'p_default_score_measure': null,
+        'p_default_load': null,
+        'p_distance_unit': null,
       });
       expect(find.text('High Bar Back Squat'), findsOneWidget);
+    });
+
+    Future<void> pick(WidgetTester tester, String key, String item) async {
+      final field = find.byKey(Key(key));
+      await tester.ensureVisible(field);
+      await tester.pumpAndSettle();
+      await tester.tap(field);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(item).last);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('sets what the Add sets sheet starts on, and the list shows it', (tester) async {
+      await pump(tester);
+      await openMenu(tester, 'box_squat');
+      await tester.tap(find.text('Edit'));
+      await tester.pumpAndSettle();
+
+      await pick(tester, 'admin_exercise_measure', 'Distance');
+      await pick(tester, 'admin_exercise_score_distance', 'for time');
+      await pick(tester, 'admin_exercise_load', 'No load');
+      await pick(tester, 'admin_exercise_distance_unit', 'Always metric');
+      await tester.ensureVisible(find.byKey(const Key('admin_exercise_save')));
+      await tester.tap(find.byKey(const Key('admin_exercise_save')));
+      await tester.pumpAndSettle();
+
+      expect(server.calls.single.$2, {
+        'p_exercise_id': 'id_box_squat',
+        'p_name': 'Box Squat',
+        'p_aliases': <String>[],
+        'p_default_measure': 'distance',
+        'p_default_score_measure': 'time',
+        'p_default_load': 'none',
+        'p_distance_unit': 'metric',
+      });
+      expect(
+        tester.widget<Text>(find.byKey(const ValueKey('admin_exercise_defaults_box_squat'))).data,
+        'Sets: Distance for time · no load · always metric',
+      );
+    });
+
+    testWidgets('switching the measure to the score\'s clears the score; back to reps clears weighted', (tester) async {
+      await pump(tester);
+      await openMenu(tester, 'box_squat');
+      await tester.tap(find.text('Edit'));
+      await tester.pumpAndSettle();
+
+      await pick(tester, 'admin_exercise_measure', 'Distance');
+      await pick(tester, 'admin_exercise_score_distance', 'for time');
+      await pick(tester, 'admin_exercise_measure', 'Time');
+      await pick(tester, 'admin_exercise_measure', 'Reps');
+      await tester.ensureVisible(find.byKey(const Key('admin_exercise_save')));
+      await tester.tap(find.byKey(const Key('admin_exercise_save')));
+      await tester.pumpAndSettle();
+
+      final p = server.calls.single.$2;
+      expect((p['p_default_measure'], p['p_default_score_measure'], p['p_default_load']), (null, null, null));
+      expect(find.byKey(const ValueKey('admin_exercise_defaults_box_squat')), findsNothing);
     });
   });
 

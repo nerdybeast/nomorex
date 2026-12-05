@@ -24,6 +24,7 @@ import '../../../shared/widgets/responsive_layout.dart';
 import '../../../shared/widgets/unit_toggle.dart';
 import '../../../shared/models/one_rep_max.dart';
 import '../../exercises/models/exercise.dart';
+import '../../exercises/models/exercise_defaults.dart';
 import '../../exercises/providers/exercises_provider.dart';
 import '../providers/one_rep_max_provider.dart';
 import '../utils/parsed_set.dart';
@@ -502,6 +503,8 @@ class _SetEditorState extends ConsumerState<SetEditor> {
                 distanceUnit: _distanceUnit,
                 prefill: addSheetPrefill(widget.sets, percentage: false, exercise: thisExercise),
                 onSubmit: widget.onAddAbsoluteSets,
+                defaults: thisExercise?.defaults,
+                onRememberDefaults: rememberDefaultsFor(ref, thisExercise),
               ),
             ),
           ],
@@ -1681,6 +1684,14 @@ final SetType setType;
 final bool lockCount;
 }
 
+/// Saves the weight sheet's choice as [exercise]'s defaults, for one of the
+/// lifter's own exercises; null (nothing offered) for an official one, whose
+/// defaults only admins set.
+FutureOr<void> Function(ExerciseDefaults)? rememberDefaultsFor(WidgetRef ref, Exercise? exercise) {
+  if (exercise == null || exercise.isPredefined) return null;
+  return (d) => ref.read(exercisesProvider.notifier).setCustomDefaults(exercise.id, d);
+}
+
 /// What a blank sheet for [exercise] starts from: its catalog defaults (an
 /// Assault Bike on calories with no load), or null for plain reps × weight.
 SetsSheetInitial? exerciseSheetDefaults(Exercise? exercise) {
@@ -2219,6 +2230,24 @@ Future<void> _submitSheet(
   }
 }
 
+/// The defaults the weight sheet's measure, score and load amount to, or
+/// null when they're what [current] already says (bodyweight and no load
+/// count as the same: the sheet doesn't tell them apart). The distance unit
+/// is kept as it is.
+ExerciseDefaults? _chosenDefaults(_TargetDraft draft, _Load load, ExerciseDefaults? current) {
+  final now = current ?? ExerciseDefaults.none;
+  final measure = draft.measure.isReps ? null : draft.measure;
+  final chosen = ExerciseDefaults(
+    measure: measure,
+    score: draft.score,
+    load: load == _Load.none ? 'none' : (measure == null ? null : 'weighted'),
+    distanceUnit: now.distanceUnit,
+  ).valid;
+  String? loadOf(ExerciseDefaults d) => d.load == 'bodyweight' ? 'none' : (d.load == 'weighted' ? null : d.load);
+  final same = chosen.measure == now.measure && chosen.score == now.score && loadOf(chosen) == loadOf(now);
+  return same ? null : chosen;
+}
+
 /// The "weight" sets sheet: a fixed load, one chosen on the day, or none at
 /// all. Adds a batch, or with [initial] edits an existing group. [prefill] opens an add
 /// sheet filled in, as for [showPercentageSetsSheet].
@@ -2230,10 +2259,15 @@ DistanceUnit distanceUnit = DistanceUnit.metric,
 required FutureOr<void> Function(AbsoluteSetBatch batch) onSubmit,
 SetsSheetInitial? initial,
 SetsSheetInitial? prefill,
+ExerciseDefaults? defaults,
+FutureOr<void> Function(ExerciseDefaults defaults)? onRememberDefaults,
 }) async {
   final from = initial ?? prefill;
   var sets = from?.sets ?? 1;
   final draft = _TargetDraft(from, distanceUnit);
+  // Off until the lifter turns it on; offered only while what's chosen
+  // differs from the exercise's defaults.
+  var remember = false;
   var load = from == null
       ? _Load.weight
       : from.noLoad
@@ -2318,15 +2352,25 @@ SetsSheetInitial? prefill,
               rpeMax = max;
             }),
           ),
+          if (onRememberDefaults != null && !editing && _chosenDefaults(draft, load, defaults) != null)
+            SwitchListTile(
+              key: const Key('set_editor_remember_defaults'),
+              contentPadding: EdgeInsets.zero,
+              value: remember,
+              onChanged: (v) => setState(() => remember = v),
+              title: Text('Start $currentExerciseName sets like this'),
+              subtitle: Text(_chosenDefaults(draft, load, defaults)!.summary ?? 'Reps × weight'),
+            ),
         ],
         onAdd: () => _submitSheet(ctx, setState, (b, e) {
           busy = b;
           error = e;
-        }, () {
+        }, () async {
+          final chosen = remember ? _chosenDefaults(draft, load, defaults) : null;
           final weightKg = load != _Load.weight
               ? null
               : (dialogUnit == 'lbs' ? lbsToKg(weightDisplay) : weightDisplay);
-          return onSubmit(AbsoluteSetBatch(
+          await onSubmit(AbsoluteSetBatch(
             sets: sets,
             reps: draft.reps,
             repsMax: _rangeTop(draft.reps, draft.repsMax),
@@ -2337,6 +2381,7 @@ SetsSheetInitial? prefill,
             rpeMax: rpeMin == null ? null : _rangeTop(rpeMin!, rpeMax),
             setType: setType,
           ));
+          if (chosen != null) await onRememberDefaults!(chosen);
         }),
       );
     },
