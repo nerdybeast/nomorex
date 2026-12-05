@@ -34,14 +34,19 @@ const kOpenLoadLabel = 'choose load';
 /// weight to the lifter.
 bool isOpenLoad(String weightMode) => weightMode == 'open';
 
+/// Whether a set has no load at all (`weight_mode = 'none'`): an Assault
+/// Bike or a Plank. Unlike [isOpenLoad] there's nothing to pick, so it shows
+/// no load line, never "choose load" and never the Set PR shortcut.
+bool isNoLoad(String weightMode) => weightMode == 'none';
+
 /// Resolves a set's working weight in kg.
 ///
 /// - `absolute` mode returns [absoluteWeightKg] (the user typed a fixed load).
 /// - `percentage` mode returns `percentage/100 * oneRepMaxKg`, or `null` when
 ///   the user has no recorded 1-rep max for the lift.
-/// - `open` mode always returns `null`: no load is prescribed, the lifter
-///   picks it. Check [isOpenLoad] first so that null isn't mistaken for a
-///   missing 1RM (no "Add PR" shortcut, nothing to resolve).
+/// - `open` and `none` modes always return `null`: no load is prescribed.
+///   Check [isOpenLoad] and [isNoLoad] first so that null isn't mistaken for
+///   a missing 1RM (no "Add PR" shortcut, nothing to resolve).
 double? resolveSetWeightKg({
   required String weightMode,
   double? percentage,

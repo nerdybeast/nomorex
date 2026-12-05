@@ -1,3 +1,4 @@
+import '../../../core/utils/distance_converter.dart';
 import 'workout_set.dart';
 
 class WorkoutExercise {
@@ -8,6 +9,7 @@ class WorkoutExercise {
     required this.exerciseName,
     required this.position,
     this.notes,
+    this.distanceUnit,
     this.sets = const [],
   });
 
@@ -15,6 +17,11 @@ class WorkoutExercise {
   final String workoutId;
   final String exerciseId;
   final String exerciseName;
+
+  /// The distance unit the catalog pins for this exercise (ergs read in
+  /// meters everywhere), or null to follow the lifter's
+  /// ([distanceUnitFor]).
+  final DistanceUnit? distanceUnit;
   final int position;
   final String? notes;
   final List<WorkoutSet> sets;
@@ -31,6 +38,7 @@ class WorkoutExercise {
       workoutId: json['workout_id'] as String,
       exerciseId: json['exercise_id'] as String,
       exerciseName: exerciseMap?['name'] as String? ?? '',
+      distanceUnit: DistanceUnit.tryFromDb(exerciseMap?['distance_unit']),
       position: json['position'] as int,
       notes: json['notes'] as String?,
       sets: sets,

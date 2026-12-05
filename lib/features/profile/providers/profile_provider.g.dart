@@ -33,7 +33,7 @@ final class ProfileNotifierProvider
   ProfileNotifier create() => ProfileNotifier();
 }
 
-String _$profileNotifierHash() => r'a65103207fa5699a46eaf4fe2de786ba36211505';
+String _$profileNotifierHash() => r'7b50c811ec942b215685b4ea1b9fc10629457128';
 
 abstract class _$ProfileNotifier extends $AsyncNotifier<Profile?> {
   FutureOr<Profile?> build();
@@ -101,6 +101,55 @@ final class UnitPreferenceProvider
 }
 
 String _$unitPreferenceHash() => r'd98fdd7e693d88e2bcd4f979f31466c340c5b69c';
+
+/// Derived provider — the user's distance unit, defaulting to metric. An
+/// exercise's own unit wins over it ([distanceUnitFor]).
+
+@ProviderFor(distanceUnit)
+final distanceUnitProvider = DistanceUnitProvider._();
+
+/// Derived provider — the user's distance unit, defaulting to metric. An
+/// exercise's own unit wins over it ([distanceUnitFor]).
+
+final class DistanceUnitProvider
+    extends $FunctionalProvider<DistanceUnit, DistanceUnit, DistanceUnit>
+    with $Provider<DistanceUnit> {
+  /// Derived provider — the user's distance unit, defaulting to metric. An
+  /// exercise's own unit wins over it ([distanceUnitFor]).
+  DistanceUnitProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'distanceUnitProvider',
+        isAutoDispose: false,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$distanceUnitHash();
+
+  @$internal
+  @override
+  $ProviderElement<DistanceUnit> $createElement($ProviderPointer pointer) =>
+      $ProviderElement(pointer);
+
+  @override
+  DistanceUnit create(Ref ref) {
+    return distanceUnit(ref);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(DistanceUnit value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<DistanceUnit>(value),
+    );
+  }
+}
+
+String _$distanceUnitHash() => r'b45e3760fb910f13a07c050f2363da13f4560d4c';
 
 /// Derived provider — the formula used to estimate a 1RM from a multi-rep PR,
 /// defaulting to Brzycki.

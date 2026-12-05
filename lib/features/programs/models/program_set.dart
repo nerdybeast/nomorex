@@ -1,4 +1,5 @@
 import '../../../shared/models/editable_set_row.dart';
+import '../../../shared/models/set_measure.dart';
 import '../../../shared/models/set_type.dart';
 
 /// Template equivalent of [WorkoutSet] — same shape minus the logging-only
@@ -11,6 +12,10 @@ class ProgramSet {
     required this.position,
     required this.weightMode,
     this.setType = SetType.working,
+    this.measure = SetMeasure.reps,
+    this.targetAmount,
+    this.targetAmountMax,
+    this.scoreMeasure,
     this.targetReps,
     this.targetRepsMax,
     this.percentage,
@@ -26,9 +31,22 @@ class ProgramSet {
   final String id;
   final String programExerciseId;
   final int position;
-  final String weightMode; // 'percentage' | 'absolute' | 'open' (no set load)
+  final String weightMode; // 'percentage' | 'absolute' | 'open' (lifter picks) | 'none' (no load)
   /// Warm-up, working or cool-down; a working set unless marked otherwise.
   final SetType setType;
+  /// What the set is measured in; reps unless it says otherwise.
+  final SetMeasure measure;
+
+  /// A time, distance or calories set's target, in seconds, meters or
+  /// calories; null on a reps set, whose target is [targetReps].
+  final double? targetAmount;
+
+  /// Top of an amount range; null means a single amount ([targetAmount]).
+  final double? targetAmountMax;
+
+  /// The second metric the lifter records as the outcome ("500 m for
+  /// time"); null when the set asks for none.
+  final SetMeasure? scoreMeasure;
   final int? targetReps;
   /// Top of a rep range; null means a single rep count ([targetReps]).
   final int? targetRepsMax;
@@ -52,6 +70,10 @@ class ProgramSet {
       position: json['position'] as int,
       weightMode: json['weight_mode'] as String,
       setType: SetType.fromDb(json['set_type']),
+      measure: SetMeasure.fromDb(json['measure']),
+      targetAmount: (json['target_amount'] as num?)?.toDouble(),
+      targetAmountMax: (json['target_amount_max'] as num?)?.toDouble(),
+      scoreMeasure: SetMeasure.tryFromDb(json['score_measure']),
       targetReps: json['target_reps'] as int?,
       targetRepsMax: json['target_reps_max'] as int?,
       percentage: (json['percentage'] as num?)?.toDouble(),
@@ -71,6 +93,10 @@ class ProgramSet {
         targetRepsMax: targetRepsMax,
         weightMode: weightMode,
         setType: setType,
+        measure: measure,
+        targetAmount: targetAmount,
+        targetAmountMax: targetAmountMax,
+        scoreMeasure: scoreMeasure,
         percentage: percentage,
         percentageMax: percentageMax,
         rpeMin: rpeMin,

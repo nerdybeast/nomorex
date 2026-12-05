@@ -29,7 +29,7 @@ class WorkoutDetailNotifier extends _$WorkoutDetailNotifier {
     ref.watch(authStateProvider);
     final data = await _db
         .from('workouts')
-        .select('*, workout_exercises(*, exercises(name), workout_sets(*, exercises(name)))')
+        .select('*, workout_exercises(*, exercises(name, distance_unit), workout_sets(*, exercises(name)))')
         .eq('id', workoutId)
         .single();
     return Workout.fromJson(data);

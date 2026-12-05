@@ -21,6 +21,9 @@ class NumberStepperField extends StatefulWidget {
     this.valueDecoration,
     this.compact = false,
     this.labelAction,
+    this.formatValue,
+    this.parseValue,
+    this.keyboardType,
   });
 
   final String label;
@@ -46,6 +49,16 @@ class NumberStepperField extends StatefulWidget {
   /// fields around it. Ignored when [compact], which shows no label.
   final Widget? labelAction;
 
+  /// How the value is written in the field, and read back from what's typed,
+  /// for a value that isn't a plain number (a time, "1:30"). Defaults to the
+  /// number at [decimals]. [parseValue] returns null for text that isn't a
+  /// value yet, which is left alone while typing.
+  final String Function(double value)? formatValue;
+  final double? Function(String text)? parseValue;
+
+  /// The keyboard for typing; a decimal number pad by default.
+  final TextInputType? keyboardType;
+
   @override
   State<NumberStepperField> createState() => _NumberStepperFieldState();
 }
@@ -58,6 +71,7 @@ class _NumberStepperFieldState extends State<NumberStepperField> {
   // so a whole number reads as "205", not "205.0" — the decimal only shows
   // up once the value actually has a nonzero fractional part.
   String _format(double v) {
+    if (widget.formatValue case final f?) return f(v);
     var text = v.toStringAsFixed(widget.decimals);
     if (!text.contains('.')) return text;
     text = text.replaceFirst(RegExp(r'0+$'), '');
@@ -107,8 +121,10 @@ class _NumberStepperFieldState extends State<NumberStepperField> {
   // submit/blur alone: iOS's number pad has no Done key, and tapping a
   // dialog's Save button neither submits nor unfocuses the field, so the
   // typed value would be lost (typing 100 saved 0).
+  double? _parse(String text) => widget.parseValue != null ? widget.parseValue!(text) : double.tryParse(text);
+
   void _onTyped(String text) {
-    final parsed = double.tryParse(text);
+    final parsed = _parse(text);
     if (parsed == null) return;
     final next = _clamp(parsed);
     _typedValue = next;
@@ -117,7 +133,7 @@ class _NumberStepperFieldState extends State<NumberStepperField> {
 
   // On submit or blur, also tidy the text to the clamped, formatted value.
   void _commitTyped() {
-    final next = _clamp(double.tryParse(_controller.text) ?? widget.value);
+    final next = _clamp(_parse(_controller.text) ?? widget.value);
     _typedValue = null;
     _controller.text = _format(next);
     widget.onChanged(next);
@@ -177,7 +193,7 @@ class _NumberStepperFieldState extends State<NumberStepperField> {
                 textAlign: TextAlign.center,
                 style: widget.valueTextStyle,
                 decoration: widget.valueDecoration ?? const InputDecoration(),
-                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                keyboardType: widget.keyboardType ?? const TextInputType.numberWithOptions(decimal: true),
                 onChanged: _onTyped,
                 onSubmitted: (_) => _commitTyped(),
               ),

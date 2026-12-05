@@ -15,7 +15,7 @@ class CommunityWorkoutDetailNotifier extends _$CommunityWorkoutDetailNotifier {
     final data = await _db
         .from('workouts')
         .select('*, profiles(display_name), '
-            'workout_exercises(*, exercises(name), workout_sets(*, exercises(name)))')
+            'workout_exercises(*, exercises(name, distance_unit), workout_sets(*, exercises(name)))')
         .eq('id', workoutId)
         .single();
     return Workout.fromJson(data);

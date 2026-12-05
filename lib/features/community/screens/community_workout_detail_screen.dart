@@ -344,6 +344,7 @@ class _SetRow extends StatelessWidget {
         basisExerciseId: basisId,
         basisExerciseName: basisName,
         unit: unit,
+        exerciseDistanceUnit: exercise.distanceUnit,
       ),
     );
   }

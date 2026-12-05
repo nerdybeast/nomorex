@@ -52,7 +52,7 @@ final class FinishedWorkoutsNotifierProvider
 }
 
 String _$finishedWorkoutsNotifierHash() =>
-    r'77f18f67a95f578eff87cae0e4b76375353d6c33';
+    r'e72c1ffbac22069258f4e1f15edb02c09a3a914d';
 
 /// Every finished workout for the current user, newest completion first —
 /// backs both the dashboard's "Recent Workouts" section and the Workout

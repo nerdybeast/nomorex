@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nomorex/core/utils/distance_converter.dart';
 import 'package:nomorex/core/constants/app_constants.dart';
 import 'package:nomorex/core/utils/external_link.dart';
 import 'package:nomorex/features/admin/models/app_roles.dart';
@@ -52,8 +53,10 @@ class _TestProfileNotifier extends ProfileNotifier {
     this.onSetUnitPreference,
     this.onSetDisplayName,
     this.onSetOneRepMaxFormula,
+    this.onSetDistanceUnit,
   });
   Profile? _profile;
+  final void Function(DistanceUnit)? onSetDistanceUnit;
   final void Function(String)? onSetUnitPreference;
   final void Function(String)? onSetDisplayName;
   final void Function(OneRepMaxFormula)? onSetOneRepMaxFormula;
@@ -73,6 +76,14 @@ class _TestProfileNotifier extends ProfileNotifier {
   Future<void> setOneRepMaxFormula(OneRepMaxFormula formula) async {
     onSetOneRepMaxFormula?.call(formula);
     _profile = _profile!.copyWith(oneRepMaxFormula: formula);
+    ref.invalidateSelf();
+    await future;
+  }
+
+  @override
+  Future<void> setDistanceUnit(DistanceUnit unit) async {
+    onSetDistanceUnit?.call(unit);
+    _profile = _profile!.copyWith(distanceUnit: unit);
     ref.invalidateSelf();
     await future;
   }
@@ -104,6 +115,7 @@ Future<void> _pump(
   void Function(String)? onSetUnitPreference,
   void Function(String)? onSetDisplayName,
   void Function(OneRepMaxFormula)? onSetOneRepMaxFormula,
+  void Function(DistanceUnit)? onSetDistanceUnit,
   User user = _testUser,
   VoidCallback? onSignOut,
   _FakeAiSmokeTestNotifier? aiSmokeTest,
@@ -122,6 +134,7 @@ Future<void> _pump(
             onSetUnitPreference: onSetUnitPreference,
             onSetDisplayName: onSetDisplayName,
             onSetOneRepMaxFormula: onSetOneRepMaxFormula,
+            onSetDistanceUnit: onSetDistanceUnit,
           ),
         ),
         if (onSignOut != null) authProvider.overrideWith(() => _RecordingAuthNotifier(onSignOut)),
@@ -374,6 +387,28 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(captured, OneRepMaxFormula.epley);
+  });
+
+  testWidgets('distance unit: shows the saved one and saves a change', (tester) async {
+    DistanceUnit? captured;
+    await _pump(
+      tester,
+      const Profile(id: 'u1', unitPreference: 'lbs', oneRepMaxFormula: OneRepMaxFormula.brzycki),
+      onSetDistanceUnit: (u) => captured = u,
+    );
+    await tester.pumpAndSettle();
+
+    final finder = find.byKey(const Key('profile_distance_unit'));
+    expect(tester.widget<SegmentedButton<DistanceUnit>>(finder).selected, {DistanceUnit.metric});
+
+    // Separate from the weight unit: lbs doesn't make distances imperial.
+    await tester.ensureVisible(find.text('yd, mi'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('yd, mi'));
+    await tester.pumpAndSettle();
+
+    expect(captured, DistanceUnit.imperial);
+    expect(tester.widget<SegmentedButton<DistanceUnit>>(finder).selected, {DistanceUnit.imperial});
   });
 
   group('Test AI connection (debug builds)', () {

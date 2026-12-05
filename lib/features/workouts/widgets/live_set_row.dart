@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/distance_converter.dart';
 import '../../../core/utils/percent_range.dart';
 import '../../../core/utils/rpe.dart';
 import '../../../core/utils/weight_converter.dart';
@@ -13,7 +15,9 @@ import '../../programs/utils/program_day_brief.dart' show repsNumber;
 import '../models/workout_set.dart';
 import '../utils/set_resolver.dart';
 import '../utils/set_result.dart';
+import '../utils/set_target.dart';
 import '../providers/workout_detail_provider.dart';
+import '../../profile/providers/profile_provider.dart';
 
 /// A set read the way a lifter loads the bar. The main line is reps by load,
 /// "3 × 165 lbs / 75 kg", the thing to read first; the second line is the
@@ -21,12 +25,15 @@ import '../providers/workout_detail_provider.dart';
 ///
 /// A load resolved from a %1RM is `info` blue (the viewer's own or estimated
 /// 1RM; on another user's workout it's still the viewer's), a fixed load is
-/// `fg-1`. An open-load set reads "3 × choose load". A percentage set with no
+/// `fg-1`. An open-load set reads "3 × choose load". A set measured in time,
+/// distance or calories leads with that instead of reps, "40 m @ 32 kg", and
+/// a set with no load at all is just its target, "15 cal". A set that asks
+/// for a score says so first on the second line, "for time". A percentage set with no
 /// 1RM to resolve against reads "3 × 75%", and its second line offers the
 /// [SetPrLink] shortcut. A done set dims its reps to `fg-2`, never struck
 /// through; the load stays readable. A skipped set dims the whole line to
 /// `fg-3`.
-class SetPrescriptionLines extends StatelessWidget {
+class SetPrescriptionLines extends ConsumerWidget {
   const SetPrescriptionLines({
     super.key,
     required this.set,
@@ -34,6 +41,7 @@ class SetPrescriptionLines extends StatelessWidget {
     required this.basisExerciseId,
     required this.basisExerciseName,
     required this.unit,
+    this.exerciseDistanceUnit,
     this.done = false,
     this.skipped = false,
     this.leading,
@@ -47,6 +55,10 @@ class SetPrescriptionLines extends StatelessWidget {
   final String basisExerciseId;
   final String basisExerciseName;
   final String unit;
+
+  /// The distance unit the exercise pins (an erg), or null to show distances
+  /// in the lifter's own ([distanceUnitFor]).
+  final DistanceUnit? exerciseDistanceUnit;
   final bool done;
   final bool skipped;
 
@@ -60,11 +72,24 @@ class SetPrescriptionLines extends StatelessWidget {
   final Widget? trailing;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final distanceUnit = distanceUnitFor(exerciseDistanceUnit, ref.watch(distanceUnitProvider));
     final tokens = NomorexTokens.of(context);
     final palette = tokens.palette;
     final repsStyle = tokens.stat.copyWith(color: skipped ? palette.fg3 : (done ? palette.fg2 : palette.fg1));
     final reps = repsNumber(set.targetReps, set.targetRepsMax);
+    final isReps = set.measure.isReps;
+    // What the set asks for before its load: "3" (read "3 × load"), or "40 m"
+    // (read "40 m @ load").
+    final target = setTarget(
+      measure: set.measure,
+      targetReps: set.targetReps,
+      targetRepsMax: set.targetRepsMax,
+      targetAmount: set.targetAmount,
+      targetAmountMax: set.targetAmountMax,
+      distanceUnit: distanceUnit,
+    );
+    final score = set.scoreMeasure?.scoreLabel;
     final rpe = formatRpeTarget(set.rpeMin, set.rpeMax);
     final isPct = set.weightMode == 'percentage';
     final pct = formatPercentTarget(set.percentage, set.percentageMax);
@@ -81,9 +106,13 @@ class SetPrescriptionLines extends StatelessWidget {
       oneRepMaxKg: oneRepMax?.kg,
     );
 
-    final InlineSpan load;
+    InlineSpan? load;
     final List<InlineSpan> detail;
-    if (isOpenLoad(set.weightMode)) {
+    if (isNoLoad(set.weightMode)) {
+      // Nothing to load: the target is the whole line ("15 cal", "50 reps").
+      load = null;
+      detail = [if (rpe != null) TextSpan(text: rpe)];
+    } else if (isOpenLoad(set.weightMode)) {
       load = TextSpan(text: kOpenLoadLabel, style: tokens.stat.copyWith(color: palette.fg3, fontWeight: FontWeight.w500));
       detail = [if (rpe != null) TextSpan(text: rpe)];
     } else if (isPct && resolved == null) {
@@ -115,12 +144,21 @@ class SetPrescriptionLines extends StatelessWidget {
       detail = [if (rpe != null) TextSpan(text: rpe)];
     }
 
+    if (score != null) detail.insert(0, TextSpan(text: detail.isEmpty ? score : '$score · '));
+
     final second = detail.isEmpty
         ? null
         : Text.rich(TextSpan(children: detail), style: tokens.bodySmall, key: ValueKey('set_detail_${set.id}'));
 
     final main = Text.rich(
-      TextSpan(children: [TextSpan(text: '$reps × ', style: repsStyle), load]),
+      TextSpan(
+        children: switch ((isReps, load)) {
+          (true, final InlineSpan l) => [TextSpan(text: '$reps × ', style: repsStyle), l],
+          (true, null) => [TextSpan(text: '$reps ${set.targetReps == 1 && set.targetRepsMax == null ? 'rep' : 'reps'}', style: repsStyle)],
+          (false, final InlineSpan l) => [TextSpan(text: '$target @ ', style: repsStyle), l],
+          (false, null) => [TextSpan(text: target, style: repsStyle)],
+        },
+      ),
       key: ValueKey('set_main_${set.id}'),
     );
 

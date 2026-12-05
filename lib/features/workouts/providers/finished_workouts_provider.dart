@@ -25,7 +25,7 @@ class FinishedWorkoutsNotifier extends _$FinishedWorkoutsNotifier {
         .from('workouts')
         // Sets too, so the history tiles can show each session's totals.
         .select(
-          '*, workout_exercises(*, exercises(name), workout_sets(*, exercises(name))), program_instances(programs(name))',
+          '*, workout_exercises(*, exercises(name, distance_unit), workout_sets(*, exercises(name))), program_instances(programs(name))',
         )
         .eq('user_id', userId)
         .eq('status', 'finished')

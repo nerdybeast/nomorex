@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/date_formatter.dart';
+import '../../../core/utils/distance_converter.dart';
 import '../../../core/utils/external_link.dart';
 import '../../../core/utils/one_rep_max_formula.dart';
 import '../../../core/utils/owner_name.dart';
@@ -59,6 +60,7 @@ class ProfileScreen extends ConsumerWidget {
     final profileAsync = ref.watch(profileProvider);
     final unit = ref.watch(unitPreferenceProvider);
     final formula = ref.watch(oneRepMaxFormulaProvider);
+    final distanceUnit = ref.watch(distanceUnitProvider);
     final isAdmin = ref.watch(isAdminProvider);
     final colorScheme = Theme.of(context).colorScheme;
     final memberSince = user != null && user.createdAt.isNotEmpty
@@ -117,6 +119,23 @@ class ProfileScreen extends ConsumerWidget {
                         ? null
                         : (selection) =>
                             ref.read(profileProvider.notifier).setUnitPreference(selection.first),
+                  ),
+                  const SizedBox(height: 20),
+                  Text(
+                    'Distance unit',
+                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: colorScheme.onSurfaceVariant),
+                  ),
+                  const SizedBox(height: 8),
+                  SegmentedButton<DistanceUnit>(
+                    key: const Key('profile_distance_unit'),
+                    segments: const [
+                      ButtonSegment(value: DistanceUnit.metric, label: Text('m, km')),
+                      ButtonSegment(value: DistanceUnit.imperial, label: Text('yd, mi')),
+                    ],
+                    selected: {distanceUnit},
+                    onSelectionChanged: profileAsync.isLoading
+                        ? null
+                        : (selection) => ref.read(profileProvider.notifier).setDistanceUnit(selection.first),
                   ),
                   const SizedBox(height: 20),
                   Text(
