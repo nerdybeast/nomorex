@@ -1,4 +1,9 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../utils/set_target.dart';
+import '../../profile/providers/profile_provider.dart';
+import '../../../shared/models/set_measure.dart';
+import '../../../core/utils/distance_converter.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/rpe.dart';
 import '../../../core/utils/weight_converter.dart';
@@ -218,7 +223,7 @@ class _SummaryLine {
   bool get needsWeight => !result.isSkipped && isOpenLoad(set.weightMode) && result.weightKg == null;
 }
 
-class _SummaryRow extends StatelessWidget {
+class _SummaryRow extends ConsumerWidget {
   const _SummaryRow({required this.line, required this.preference, required this.onTap});
 
   final _SummaryLine line;
@@ -228,11 +233,32 @@ class _SummaryRow extends StatelessWidget {
   final VoidCallback? onTap;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final tokens = NomorexTokens.of(context);
     final p = tokens.palette;
     final r = line.result;
     final set = line.set;
+
+    // A time, distance or calories set reads as its amount (what was logged,
+    // else the prescription's bottom) and any score recorded with it:
+    // "500 m · 1:42". A reps set reads as before.
+    String? amount;
+    if (!set.measure.isReps) {
+      final distanceUnit = distanceUnitFor(line.exercise.distanceUnit, ref.watch(distanceUnitProvider));
+      double? actual(SetMeasure m) => actualAmountFor(
+            m,
+            actualReps: set.actualReps,
+            actualDurationS: set.actualDurationS,
+            actualDistanceM: set.actualDistanceM,
+            actualCalories: set.actualCalories,
+          );
+      final value = actual(set.measure) ?? set.targetAmount;
+      final scoreValue = set.scoreMeasure == null ? null : actual(set.scoreMeasure!);
+      amount = [
+        value == null ? '?' : formatMeasureValue(set.measure, value, distanceUnit),
+        if (scoreValue != null) formatMeasureValue(set.scoreMeasure!, scoreValue, distanceUnit),
+      ].join(' · ');
+    }
 
     final String main;
     final TextStyle mainStyle;
@@ -243,7 +269,10 @@ class _SummaryRow extends StatelessWidget {
       main = 'Weight needed';
       mainStyle = tokens.bodySmall.copyWith(color: p.primaryText, fontWeight: FontWeight.w500);
     } else if (r.weightKg == null) {
-      main = pluralize(r.reps ?? 0, 'rep');
+      main = amount ?? pluralize(r.reps ?? 0, 'rep');
+      mainStyle = tokens.weight.copyWith(color: p.fg1);
+    } else if (amount != null) {
+      main = '$amount @ ${formatWeightForPreference(r.weightKg!, preference)}';
       mainStyle = tokens.weight.copyWith(color: p.fg1);
     } else {
       main = '${r.reps ?? '?'} × ${formatWeightForPreference(r.weightKg!, preference)}';
@@ -254,7 +283,7 @@ class _SummaryRow extends StatelessWidget {
       if (r.kind == SetResultKind.assumed && !line.needsWeight) 'as prescribed',
       if (r.weightChanged) 'was ${formatWeightForPreference(r.prescribedKg!, preference)}',
       if (r.repsDiffer(set)) 'target ${set.targetReps}${set.targetRepsMax != null ? '–${set.targetRepsMax}' : ''}',
-      if (line.needsWeight) pluralize(r.reps ?? 0, 'rep'),
+      if (line.needsWeight) amount ?? pluralize(r.reps ?? 0, 'rep'),
       if (r.rpe case final rpe? when !r.isSkipped) 'RPE ${formatRpe(rpe)}',
     ];
     final asLogged = r.kind == SetResultKind.logged && tags.isEmpty;

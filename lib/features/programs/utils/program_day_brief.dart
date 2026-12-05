@@ -1,9 +1,11 @@
+import '../../../core/utils/distance_converter.dart';
+import '../../workouts/utils/set_target.dart';
 import '../models/program_day.dart';
 import '../models/program_set.dart';
 
 /// Consecutive sets that prescribe exactly the same thing, written the way a
-/// coach would: "3 × 3 @ 70%". A change of reps, load, percentage, basis lift,
-/// RPE or set type starts a new group, so a wave (50, 60, 70, 70%) keeps its
+/// coach would: "3 × 3 @ 70%". A change of reps, measure, amount, score, load,
+/// percentage, basis lift, RPE or set type starts a new group, so a wave (50, 60, 70, 70%) keeps its
 /// steps and a warm-up never joins the working sets after it.
 class SetGroup {
   const SetGroup(this.sets);
@@ -18,6 +20,10 @@ bool _samePrescription(ProgramSet a, ProgramSet b) =>
     a.weightMode == b.weightMode &&
     a.targetReps == b.targetReps &&
     a.targetRepsMax == b.targetRepsMax &&
+    a.measure == b.measure &&
+    a.targetAmount == b.targetAmount &&
+    a.targetAmountMax == b.targetAmountMax &&
+    a.scoreMeasure == b.scoreMeasure &&
     a.percentage == b.percentage &&
     a.percentageMax == b.percentageMax &&
     a.absoluteWeightKg == b.absoluteWeightKg &&
@@ -42,15 +48,23 @@ List<SetGroup> groupConsecutiveSets(List<ProgramSet> sets) {
 }
 
 /// The reps on their own, for "3 × 8–12": "8–12", "5", or "?" when unset.
-String repsNumber(int? reps, int? repsMax) {
-  if (reps == null) return '?';
-  if (repsMax == null || repsMax == reps) return '$reps';
-  return '$reps–$repsMax';
-}
+String repsNumber(int? reps, int? repsMax) => repsTarget(reps, repsMax);
 
-/// "3 × 3": the group's set count by its reps.
-String setGroupLabel(SetGroup group) =>
-    '${group.count} × ${repsNumber(group.first.targetReps, group.first.targetRepsMax)}';
+/// "3 × 3": the group's set count by its reps, or by its time, distance or
+/// calories ("3 × 500 m", "5 × 15 cal"). [distanceUnit] is the one the
+/// exercise shows distances in ([distanceUnitFor]).
+String setGroupLabel(SetGroup group, {DistanceUnit distanceUnit = DistanceUnit.metric}) {
+  final s = group.first;
+  final target = setTarget(
+    measure: s.measure,
+    targetReps: s.targetReps,
+    targetRepsMax: s.targetRepsMax,
+    targetAmount: s.targetAmount,
+    targetAmountMax: s.targetAmountMax,
+    distanceUnit: distanceUnit,
+  );
+  return '${group.count} × $target';
+}
 
 /// The heaviest %1RM the day prescribes (a range counts at its top), or null
 /// when no set is a percentage.

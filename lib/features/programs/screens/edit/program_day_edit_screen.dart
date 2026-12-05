@@ -462,7 +462,7 @@ class _ExerciseRow extends ConsumerWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(exercise.exerciseName, style: theme.textTheme.titleSmall),
-                          Text(exerciseSetsSummary(exercise), style: tokens.bodySmall),
+                          Text(exerciseSetsSummary(exercise, distanceUnit: ref.watch(distanceUnitProvider)), style: tokens.bodySmall),
                           if (notes != null && notes.isNotEmpty)
                             Text(
                               notes,

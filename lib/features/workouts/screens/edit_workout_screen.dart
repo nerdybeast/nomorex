@@ -174,6 +174,7 @@ class _EditWorkoutScreenState extends ConsumerState<EditWorkoutScreen>
                             SetEditor(
                               sets: ex.sets.map((s) => s.toEditableRow()).toList(),
                               unit: unit,
+                              exerciseDistanceUnit: ex.distanceUnit,
                               currentExerciseId: ex.exerciseId,
                               currentExerciseName: ex.exerciseName,
                               onAddPercentageSets: (parsed) =>

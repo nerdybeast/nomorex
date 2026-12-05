@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/utils/distance_converter.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/percent_range.dart';
 import '../../../core/utils/rpe.dart';
@@ -10,6 +11,7 @@ import '../../../shared/widgets/list_group.dart';
 import '../../../shared/widgets/responsive_layout.dart';
 import '../../../shared/widgets/set_pr_link.dart';
 import '../../profile/providers/profile_provider.dart';
+import '../../workouts/utils/set_target.dart';
 import '../../workouts/providers/one_rep_max_provider.dart';
 import '../../workouts/utils/set_resolver.dart';
 import '../models/program_day.dart';
@@ -41,6 +43,7 @@ class ProgramDayDetailScreen extends ConsumerWidget {
       byId: ref.watch(oneRepMaxProvider).asData?.value ?? const {},
       byName: ref.watch(oneRepMaxByNameProvider).asData?.value ?? const {},
       unit: ref.watch(unitPreferenceProvider),
+      distanceUnit: ref.watch(distanceUnitProvider),
     );
 
     return Scaffold(
@@ -121,11 +124,17 @@ class ProgramDayDetailScreen extends ConsumerWidget {
 /// someone else's public program carry *their* exercise ids, so lookups fall
 /// back to the lift's name (see [lookupOneRepMax]).
 class _Loads {
-  const _Loads({required this.byId, required this.byName, required this.unit});
+  const _Loads({required this.byId, required this.byName, required this.unit, required this.distanceUnit});
 
   final Map<String, OneRepMax> byId;
   final Map<String, OneRepMax> byName;
   final String unit;
+
+  /// The lifter's distance unit; [distanceUnitOf] applies an exercise's own.
+  final DistanceUnit distanceUnit;
+
+  /// The unit [ex]'s distances show in: its own when the catalog pins one.
+  DistanceUnit distanceUnitOf(ProgramExercise ex) => distanceUnitFor(ex.distanceUnit, distanceUnit);
 
   String basisId(ProgramSet set, ProgramExercise ex) => set.basisExerciseId ?? ex.exerciseId;
 
@@ -152,7 +161,7 @@ class _Loads {
 /// resolve, whether any of that rests on an estimated 1RM, and whether some
 /// percentage set has no 1RM to resolve against.
 class _LiftLoad {
-  _LiftLoad(ProgramExercise ex, _Loads loads) {
+  _LiftLoad(ProgramExercise ex, _Loads loads) : noLoadOnly = ex.sets.isNotEmpty && ex.sets.every((s) => isNoLoad(s.weightMode)) {
     for (final set in ex.sets) {
       if (isOpenLoad(set.weightMode)) {
         hasOpen = true;
@@ -174,6 +183,10 @@ class _LiftLoad {
   double? high;
   bool estimated = false;
   bool hasOpen = false;
+
+  /// Every set has no load at all (an Assault Bike): there's no load to
+  /// show, not even "choose load".
+  final bool noLoadOnly;
 
   /// The first percentage set with no 1RM behind it: what Set PR points at.
   ProgramSet? missingBasis;
@@ -402,7 +415,7 @@ class _LiftCard extends StatelessWidget {
                         const SizedBox(width: 12),
                         Text(
                           [
-                            _setsSummary(groups),
+                            _setsSummary(groups, loads.distanceUnitOf(exercise)),
                             // With no 1RM the percentage is the headline, so it
                             // isn't repeated here.
                             if (pctRange != null && load.resolved)
@@ -495,6 +508,7 @@ class _HeadlineLoad extends StatelessWidget {
         ],
       );
     }
+    if (load.noLoadOnly) return const SizedBox.shrink();
     return Text(kOpenLoadLabel, style: theme.textTheme.titleLarge?.copyWith(color: tokens.fg3));
   }
 }
@@ -516,6 +530,7 @@ class _GroupRow extends StatelessWidget {
     final set = group.first;
     final isPct = set.weightMode == 'percentage';
     final middle = [
+      ?set.scoreMeasure?.scoreLabel,
       if (isPct)
         '${formatPercentTarget(set.percentage, set.percentageMax)}'
             '${set.basisExerciseId != null ? ' ${loads.basisName(set, exercise)}' : ''}',
@@ -523,7 +538,9 @@ class _GroupRow extends StatelessWidget {
     ].join(' · ');
 
     Widget value;
-    if (isOpenLoad(set.weightMode)) {
+    if (isNoLoad(set.weightMode)) {
+      value = const SizedBox.shrink();
+    } else if (isOpenLoad(set.weightMode)) {
       value = Text(kOpenLoadLabel, style: theme.textTheme.bodySmall?.copyWith(color: tokens.fg3));
     } else {
       final r = loads.resolve(set, exercise);
@@ -548,7 +565,11 @@ class _GroupRow extends StatelessWidget {
       ),
       child: Row(
         children: [
-          SizedBox(width: 64, child: Text(setGroupLabel(group), style: theme.textTheme.bodyMedium)),
+          // "3 × 3" fits 64; "3 × 500–600 m" needs more.
+          SizedBox(
+            width: set.measure.isReps ? 64 : 120,
+            child: Text(setGroupLabel(group, distanceUnit: loads.distanceUnitOf(exercise)), style: theme.textTheme.bodyMedium),
+          ),
           Expanded(
             child: Text(middle, style: theme.textTheme.bodySmall?.copyWith(color: tokens.fg3)),
           ),
@@ -594,7 +615,7 @@ class _LiftRow extends StatelessWidget {
     final first = exercise.sets.isEmpty ? null : exercise.sets.first;
     final rpe = first == null ? null : formatRpeTarget(first.rpeMin, first.rpeMax);
     final summary = [
-      _setsSummary(groups),
+      _setsSummary(groups, loads.distanceUnitOf(exercise)),
       if (allPct && basisIds.length == 1)
         '${formatPercentTarget(_minPct(pct), _maxPctOrNull(pct))}'
             '${first!.basisExerciseId != null ? ' of ${loads.basisName(first, exercise)}' : ''}',
@@ -619,6 +640,8 @@ class _LiftRow extends StatelessWidget {
         'needs ${loads.basisName(missing, exercise)} PR',
         style: theme.textTheme.bodySmall?.copyWith(color: tokens.fg3),
       );
+    } else if (load.noLoadOnly) {
+      value = const SizedBox.shrink();
     } else {
       value = Text(kOpenLoadLabel, style: theme.textTheme.bodySmall?.copyWith(color: tokens.fg3));
     }
@@ -690,15 +713,22 @@ Widget _setPrLink(ProgramSet set, ProgramExercise exercise, _Loads loads, TextSt
   );
 }
 
-/// "6 × 3" when every set shares its reps, "4 sets" when they don't.
-String _setsSummary(List<SetGroup> groups) {
+/// "6 × 3" (or "5 × 15 cal") when every set asks for the same, "4 sets"
+/// when they don't. [distanceUnit] is the one the exercise shows in.
+String _setsSummary(List<SetGroup> groups, DistanceUnit distanceUnit) {
   final all = [for (final g in groups) ...g.sets];
   if (all.isEmpty) return 'No sets';
-  final reps = all.first;
-  final uniform = all.every((s) => s.targetReps == reps.targetReps && s.targetRepsMax == reps.targetRepsMax);
-  return uniform
-      ? '${all.length} × ${repsNumber(reps.targetReps, reps.targetRepsMax)}'
-      : '${all.length} sets';
+  String target(ProgramSet s) => setTarget(
+        measure: s.measure,
+        targetReps: s.targetReps,
+        targetRepsMax: s.targetRepsMax,
+        targetAmount: s.targetAmount,
+        targetAmountMax: s.targetAmountMax,
+        distanceUnit: distanceUnit,
+      );
+  final first = target(all.first);
+  final uniform = all.every((s) => s.measure == all.first.measure && target(s) == first);
+  return uniform ? '${all.length} × $first' : '${all.length} sets';
 }
 
 double? _minPct(List<ProgramSet> sets) {

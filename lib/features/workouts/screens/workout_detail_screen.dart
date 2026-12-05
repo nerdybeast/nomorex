@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/utils/distance_converter.dart';
 import '../../../core/utils/weight_converter.dart';
 import '../utils/one_rep_max_change.dart';
 import 'package:intl/intl.dart';
@@ -539,6 +540,7 @@ class _ExerciseCard extends StatelessWidget {
         byExerciseName: oneRepMaxesByName,
       ),
       unit: unit,
+      exerciseDistanceUnit: exercise.distanceUnit,
       interactive: interactive,
       setLabel: label,
       setNumber: _setNumber(s),
@@ -554,6 +556,7 @@ class _SetTile extends StatelessWidget {
     required this.basisExerciseName,
     required this.oneRepMax,
     required this.unit,
+    this.exerciseDistanceUnit,
     required this.interactive,
     required this.setLabel,
     required this.setNumber,
@@ -569,6 +572,9 @@ class _SetTile extends StatelessWidget {
   final String basisExerciseName;
   final OneRepMax? oneRepMax;
   final String unit;
+
+  /// The distance unit the exercise pins (an erg), or null for the lifter's.
+  final DistanceUnit? exerciseDistanceUnit;
   final bool interactive;
 
   /// "set 2" or "warm-up set 1", for the controls' accessible names.
@@ -595,6 +601,7 @@ class _SetTile extends StatelessWidget {
         basisExerciseId: basisExerciseId,
         basisExerciseName: basisExerciseName,
         unit: unit,
+        exerciseDistanceUnit: exerciseDistanceUnit,
         done: set.isDone,
         skipped: set.isSkipped,
         leading: Align(

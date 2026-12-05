@@ -1,4 +1,5 @@
 import '../../../shared/models/editable_set_row.dart';
+import '../../../shared/models/set_measure.dart';
 import '../../../shared/models/set_type.dart';
 import 'set_status.dart';
 
@@ -11,6 +12,10 @@ class WorkoutSet {
     required this.position,
     required this.weightMode,
     this.setType = SetType.working,
+    this.measure = SetMeasure.reps,
+    this.targetAmount,
+    this.targetAmountMax,
+    this.scoreMeasure,
     this.targetReps,
     this.targetRepsMax,
     this.percentage,
@@ -27,6 +32,9 @@ class WorkoutSet {
     this.basisOneRepMaxEstimated,
     this.actualReps,
     this.actualRpe,
+    this.actualDurationS,
+    this.actualDistanceM,
+    this.actualCalories,
     this.basisExerciseId,
     this.basisExerciseName,
   });
@@ -34,9 +42,22 @@ class WorkoutSet {
   final String id;
   final String workoutExerciseId;
   final int position;
-  final String weightMode; // 'percentage' | 'absolute' | 'open' (no set load)
+  final String weightMode; // 'percentage' | 'absolute' | 'open' (lifter picks) | 'none' (no load)
   /// Warm-up, working or cool-down; a working set unless marked otherwise.
   final SetType setType;
+  /// What the set is measured in; reps unless it says otherwise.
+  final SetMeasure measure;
+
+  /// A time, distance or calories set's target, in seconds, meters or
+  /// calories; null on a reps set, whose target is [targetReps].
+  final double? targetAmount;
+
+  /// Top of an amount range; null means a single amount ([targetAmount]).
+  final double? targetAmountMax;
+
+  /// The second metric the lifter records as the outcome ("500 m for
+  /// time"); null when the set asks for none.
+  final SetMeasure? scoreMeasure;
   final int? targetReps;
   /// Top of a rep range; null means a single rep count ([targetReps]).
   final int? targetRepsMax;
@@ -75,6 +96,13 @@ class WorkoutSet {
   final int? actualReps;
   /// The effort the lifter logged for this set; null until they log one.
   final double? actualRpe;
+
+  /// What the lifter recorded in seconds, meters and calories: the set's own
+  /// measure, its score, or both. Null until recorded (or filled from the
+  /// prescription when the workout finishes; a score never is).
+  final double? actualDurationS;
+  final double? actualDistanceM;
+  final double? actualCalories;
   final String? basisExerciseId;
   final String? basisExerciseName;
 
@@ -86,6 +114,10 @@ class WorkoutSet {
       position: json['position'] as int,
       weightMode: json['weight_mode'] as String,
       setType: SetType.fromDb(json['set_type']),
+      measure: SetMeasure.fromDb(json['measure']),
+      targetAmount: (json['target_amount'] as num?)?.toDouble(),
+      targetAmountMax: (json['target_amount_max'] as num?)?.toDouble(),
+      scoreMeasure: SetMeasure.tryFromDb(json['score_measure']),
       targetReps: json['target_reps'] as int?,
       targetRepsMax: json['target_reps_max'] as int?,
       percentage: (json['percentage'] as num?)?.toDouble(),
@@ -102,6 +134,9 @@ class WorkoutSet {
       basisOneRepMaxEstimated: json['basis_one_rep_max_estimated'] as bool?,
       actualReps: json['actual_reps'] as int?,
       actualRpe: (json['actual_rpe'] as num?)?.toDouble(),
+      actualDurationS: (json['actual_duration_s'] as num?)?.toDouble(),
+      actualDistanceM: (json['actual_distance_m'] as num?)?.toDouble(),
+      actualCalories: (json['actual_calories'] as num?)?.toDouble(),
       basisExerciseId: json['basis_exercise_id'] as String?,
       basisExerciseName: basisExerciseMap?['name'] as String?,
     );
@@ -113,6 +148,10 @@ class WorkoutSet {
         targetRepsMax: targetRepsMax,
         weightMode: weightMode,
         setType: setType,
+        measure: measure,
+        targetAmount: targetAmount,
+        targetAmountMax: targetAmountMax,
+        scoreMeasure: scoreMeasure,
         percentage: percentage,
         percentageMax: percentageMax,
         rpeMin: rpeMin,

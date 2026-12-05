@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../profile/providers/profile_provider.dart';
+import '../../../core/utils/distance_converter.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/percent_range.dart';
 import '../../../core/utils/rpe.dart';
@@ -45,6 +47,9 @@ class _SetGroupEditorState extends ConsumerState<SetGroupEditor> {
 
   ProgramDetailNotifier get _notifier => ref.read(programDetailProvider(widget.programId).notifier);
   ProgramExercise get _exercise => widget.exercise;
+
+  /// The unit this exercise's distances show in: its own, else the lifter's.
+  DistanceUnit get _distanceUnit => distanceUnitFor(_exercise.distanceUnit, ref.read(distanceUnitProvider));
   List<EditableSetRow> get _editableSets => [for (final s in _exercise.sets) s.toEditableRow()];
 
   void _failed() {
@@ -126,7 +131,7 @@ class _SetGroupEditorState extends ConsumerState<SetGroupEditor> {
       final confirmed = await showConfirmDialog(
         context,
         title: 'Delete ${group.count} sets?',
-        message: '${setGroupLabel(group)} of ${_exercise.exerciseName} will be removed.',
+        message: '${setGroupLabel(group, distanceUnit: _distanceUnit)} of ${_exercise.exerciseName} will be removed.',
         confirmLabel: 'Delete',
       );
       if (!confirmed) return;
@@ -137,7 +142,7 @@ class _SetGroupEditorState extends ConsumerState<SetGroupEditor> {
   Future<void> _showActions(SetGroup group) async {
     final action = await showActionSheet<String>(
       context,
-      title: '${setGroupLabel(group)} · ${_exercise.exerciseName}',
+      title: '${setGroupLabel(group, distanceUnit: _distanceUnit)} · ${_exercise.exerciseName}',
       actions: [
         const SheetAction('edit', 'Edit sets', Icons.edit_outlined),
         if (group.count > 1) const SheetAction('last', 'Edit the last set only', Icons.vertical_align_bottom),
@@ -174,6 +179,7 @@ class _SetGroupEditorState extends ConsumerState<SetGroupEditor> {
     final tokens = NomorexTokens.of(context);
     final palette = tokens.palette;
     final byId = ref.watch(oneRepMaxProvider).asData?.value ?? const <String, OneRepMax>{};
+    final distanceUnit = distanceUnitFor(_exercise.distanceUnit, ref.watch(distanceUnitProvider));
     final byName = ref.watch(oneRepMaxByNameProvider).asData?.value ?? const <String, OneRepMax>{};
     final exercises = ref.watch(exercisesProvider).asData?.value ?? const <Exercise>[];
 
@@ -224,6 +230,7 @@ class _SetGroupEditorState extends ConsumerState<SetGroupEditor> {
                   group: group,
                   exercise: _exercise,
                   unit: widget.unit,
+                  distanceUnit: distanceUnit,
                   oneRepMax: oneRepMax,
                   onTap: () => _edit(group),
                   onMore: () => _showActions(group),
@@ -287,6 +294,7 @@ class _GroupRow extends StatelessWidget {
     required this.group,
     required this.exercise,
     required this.unit,
+    required this.distanceUnit,
     required this.oneRepMax,
     required this.onTap,
     required this.onMore,
@@ -296,6 +304,7 @@ class _GroupRow extends StatelessWidget {
   final SetGroup group;
   final ProgramExercise exercise;
   final String unit;
+  final DistanceUnit distanceUnit;
   final OneRepMax? oneRepMax;
   final VoidCallback onTap;
   final VoidCallback onMore;
@@ -317,12 +326,16 @@ class _GroupRow extends StatelessWidget {
           ? set.basisExerciseName!
           : '1RM';
       load = '${formatPercentTarget(set.percentage, set.percentageMax)} of $basis';
+    } else if (isNoLoad(set.weightMode)) {
+      load = 'No load';
     } else if (isOpen || set.absoluteWeightKg == null) {
       load = kOpenLoadLabel;
     } else {
       load = formatWeightForPreference(set.absoluteWeightKg!, unit);
     }
-    final rpe = formatRpeTarget(set.rpeMin, set.rpeMax);
+    // A score ("for time") reads with the RPE.
+    final rpeText = [?set.scoreMeasure?.scoreLabel, ?formatRpeTarget(set.rpeMin, set.rpeMax)].join(' · ');
+    final rpe = rpeText.isEmpty ? null : rpeText;
     final range = isPct && oneRepMax != null
         ? resolveSetWeightRangeKg(
             weightMode: set.weightMode,
@@ -374,7 +387,7 @@ class _GroupRow extends StatelessWidget {
                               style: tokens.eyebrow.copyWith(letterSpacing: 0.4, color: palette.fg3),
                             ),
                           Text(
-                            setGroupLabel(group),
+                            setGroupLabel(group, distanceUnit: distanceUnit),
                             style: theme.textTheme.titleSmall?.copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
                           ),
                           Text(
@@ -397,7 +410,7 @@ class _GroupRow extends StatelessWidget {
                     ),
                   IconButton(
                     key: ValueKey('set_group_more_${set.id}'),
-                    tooltip: '${setGroupLabel(group)} options',
+                    tooltip: '${setGroupLabel(group, distanceUnit: distanceUnit)} options',
                     icon: const Icon(Icons.more_horiz),
                     onPressed: onMore,
                   ),

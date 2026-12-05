@@ -3,6 +3,9 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:collection/collection.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../utils/set_target.dart';
+import '../../profile/providers/profile_provider.dart';
+import '../../../core/utils/distance_converter.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/percent_range.dart';
 import '../../../core/utils/rep_range.dart';
@@ -41,6 +44,7 @@ class SetEditor extends ConsumerStatefulWidget {
     super.key,
     required this.sets,
     required this.unit,
+    this.exerciseDistanceUnit,
     required this.currentExerciseId,
     required this.currentExerciseName,
     required this.onAddPercentageSets,
@@ -55,6 +59,9 @@ class SetEditor extends ConsumerStatefulWidget {
 
   /// The exercise these sets belong to — the basis a percentage set resolves
   /// against when the "Based on" dropdown is left on "This exercise".
+  /// The distance unit the exercise pins (an erg), or null to show distances
+  /// in the lifter's own.
+  final DistanceUnit? exerciseDistanceUnit;
   final String currentExerciseId;
   final String currentExerciseName;
   final Future<void> Function(List<ParsedSet>) onAddPercentageSets;
@@ -80,6 +87,10 @@ List<List<EditableSetRow>> groupEditableSets(List<EditableSetRow> sets) {
       a.weightMode == b.weightMode &&
       a.targetReps == b.targetReps &&
       a.targetRepsMax == b.targetRepsMax &&
+      a.measure == b.measure &&
+      a.targetAmount == b.targetAmount &&
+      a.targetAmountMax == b.targetAmountMax &&
+      a.scoreMeasure == b.scoreMeasure &&
       a.percentage == b.percentage &&
       a.percentageMax == b.percentageMax &&
       a.absoluteWeightKg == b.absoluteWeightKg &&
@@ -113,22 +124,44 @@ Map<String, Object?> _prescriptionOf(EditableSetRow s, {SetType? type}) => {
       'basis_exercise_id': s.basisExerciseId,
       'note': s.note,
       'set_type': (type ?? s.setType).dbValue,
+      'measure': s.measure.dbValue,
+      'target_amount': s.targetAmount,
+      'target_amount_max': s.targetAmountMax,
+      'score_measure': s.scoreMeasure?.dbValue,
     };
 
-/// "3 × 3": the group's count by its reps.
-String _groupLabel(List<EditableSetRow> group) =>
-    '${group.length} × ${_repsText(group.first.targetReps ?? 1, group.first.targetRepsMax)}';
+/// What a group's sets ask for before their load: "3", "500 m", "15 cal".
+String _groupTarget(List<EditableSetRow> group, DistanceUnit distanceUnit) {
+  final s = group.first;
+  if (s.measure.isReps) return _repsText(s.targetReps ?? 1, s.targetRepsMax);
+  return setTarget(
+    measure: s.measure,
+    targetAmount: s.targetAmount,
+    targetAmountMax: s.targetAmountMax,
+    distanceUnit: distanceUnit,
+  );
+}
+
+/// "3 × 3", or "3 × 500 m": the group's count by what each set asks for.
+String _groupLabel(List<EditableSetRow> group, DistanceUnit distanceUnit) =>
+    '${group.length} × ${_groupTarget(group, distanceUnit)}';
 
 /// How a group is named to screen readers and in its menu: "3 warm-up sets
-/// of 3 reps", "1 set of 5 reps".
-String _groupName(List<EditableSetRow> group) {
+/// of 3 reps", "1 set of 5 reps", "4 sets of 500 m".
+String _groupName(List<EditableSetRow> group, DistanceUnit distanceUnit) {
   final first = group.first;
   final type = first.setType.isWorking ? '' : '${first.setType.label.toLowerCase()} ';
   final sets = group.length == 1 ? 'set' : 'sets';
-  return '${group.length} $type$sets of ${formatTargetReps(first.targetReps, first.targetRepsMax)}';
+  final of = first.measure.isReps
+      ? formatTargetReps(first.targetReps, first.targetRepsMax)
+      : _groupTarget(group, distanceUnit);
+  return '${group.length} $type$sets of $of';
 }
 
 class _SetEditorState extends ConsumerState<SetEditor> {
+  /// The unit this exercise's distances show in: its own, else the lifter's.
+  DistanceUnit get _distanceUnit => distanceUnitFor(widget.exerciseDistanceUnit, ref.read(distanceUnitProvider));
+
   /// The groups' first-set ids in a just-moved order, shown until the save
   /// comes back so the list doesn't snap back meanwhile.
   List<String>? _pendingOrder;
@@ -248,7 +281,7 @@ class _SetEditorState extends ConsumerState<SetEditor> {
       final confirmed = await showConfirmDialog(
         context,
         title: 'Remove ${group.length} sets?',
-        message: '${_groupLabel(group)} of ${widget.currentExerciseName} will be removed.',
+        message: '${_groupLabel(group, _distanceUnit)} of ${widget.currentExerciseName} will be removed.',
         confirmLabel: 'Remove',
       );
       if (!confirmed || !mounted) return;
@@ -266,7 +299,7 @@ class _SetEditorState extends ConsumerState<SetEditor> {
     messenger.hideCurrentSnackBar();
     messenger.showSnackBar(SnackBar(
       key: const Key('set_editor_removed'),
-      content: Text('Removed ${_groupLabel(group)}'),
+      content: Text('Removed ${_groupLabel(group, _distanceUnit)}'),
       // An action keeps a snackbar up until dismissed unless persist is off.
       persist: false,
       action: SnackBarAction(label: 'Undo', onPressed: () => _run(() => _restore(group, at))),
@@ -340,7 +373,7 @@ class _SetEditorState extends ConsumerState<SetEditor> {
     final otherTypes = [for (final type in SetType.values) if (type != first.setType) type];
     final action = await showActionSheet<String>(
       context,
-      title: '${_groupLabel(group)} · ${widget.currentExerciseName}',
+      title: '${_groupLabel(group, _distanceUnit)} · ${widget.currentExerciseName}',
       actions: [
         SheetAction('edit', group.length == 1 ? 'Edit set' : 'Edit ${group.length} sets', Icons.edit_outlined),
         if (group.length > 1) const SheetAction('last', 'Edit the last set only', Icons.vertical_align_bottom),
@@ -424,6 +457,7 @@ class _SetEditorState extends ConsumerState<SetEditor> {
         index: indexInSection,
         group: group,
         unit: widget.unit,
+        distanceUnit: distanceUnitFor(widget.exerciseDistanceUnit, ref.watch(distanceUnitProvider)),
         oneRepMax: oneRepMax,
         basisExerciseId: set.basisExerciseId ?? widget.currentExerciseId,
         basisExerciseName: set.basisExerciseName ?? widget.currentExerciseName,
@@ -544,6 +578,7 @@ class _GroupRow extends StatelessWidget {
     required this.index,
     required this.group,
     required this.unit,
+    required this.distanceUnit,
     required this.oneRepMax,
     required this.onTap,
     required this.onMore,
@@ -556,6 +591,9 @@ class _GroupRow extends StatelessWidget {
   final int index;
   final List<EditableSetRow> group;
   final String unit;
+
+  /// The unit this exercise's distances show in.
+  final DistanceUnit distanceUnit;
   final OneRepMax? oneRepMax;
   final VoidCallback onTap;
   final VoidCallback onMore;
@@ -578,27 +616,31 @@ class _GroupRow extends StatelessWidget {
     final set = group.first;
     final isPct = set.weightMode == 'percentage';
     final isOpen = isOpenLoad(set.weightMode);
+    final noLoad = isNoLoad(set.weightMode);
     final valueLabel = isPct
         ? formatPercentTarget(set.percentage, set.percentageMax)
         : isOpen
             ? 'Choose load'
+            : noLoad
+            ? 'No load'
             : (set.absoluteWeightKg != null
                 ? formatWeightForPreference(set.absoluteWeightKg!, unit)
                 : (unit == 'both' ? '? lbs / ? kg' : '? $unit'));
     final basisLabel = set.basisExerciseId != null ? (set.basisExerciseName ?? '1RM') : '1RM';
     final loadPart = isPct ? '$valueLabel of $basisLabel' : valueLabel;
-    final rpePart = formatRpeTarget(set.rpeMin, set.rpeMax);
-    final prescription = [loadPart, ?rpePart].join(' · ');
+    // A score ("for time") reads with the RPE after the load.
+    final rpePart = [?set.scoreMeasure?.scoreLabel, ?formatRpeTarget(set.rpeMin, set.rpeMax)].join(' · ');
+    final prescription = [loadPart, if (rpePart.isNotEmpty) rpePart].join(' · ');
     // Only a fixed load is mono; the RPE after it reads in Inter like the rest.
     final loadStyle0 = isPct
         ? body.copyWith(color: palette.fg1)
-        : isOpen
+        : isOpen || noLoad
             ? body.copyWith(color: palette.fg3)
             : tokens.weight.copyWith(color: palette.fg1);
     final prescriptionStyle = body.copyWith(color: palette.fg1);
     final prescriptionSpan = TextSpan(children: [
       TextSpan(text: loadPart, style: loadStyle0),
-      if (rpePart != null) TextSpan(text: ' · $rpePart', style: body.copyWith(color: palette.fg2)),
+      if (rpePart.isNotEmpty) TextSpan(text: ' · $rpePart', style: body.copyWith(color: palette.fg2)),
     ]);
     final noOneRepMax = isPct && oneRepMax == null;
     final range = isPct && oneRepMax != null
@@ -644,7 +686,7 @@ class _GroupRow extends StatelessWidget {
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                SizedBox(width: _countWidth, child: Text(_groupLabel(group), style: countStyle)),
+                SizedBox(width: _countWidth, child: Text(_groupLabel(group, distanceUnit), style: countStyle)),
                 Expanded(child: Text.rich(prescriptionSpan, style: prescriptionStyle)),
                 if (inline && load != null) ...[const SizedBox(width: 12), load],
               ],
@@ -656,7 +698,7 @@ class _GroupRow extends StatelessWidget {
       },
     );
 
-    final name = _groupName(group);
+    final name = _groupName(group, distanceUnit);
     final spoken = [name, prescription, ?loadText, if (noOneRepMax) 'no 1RM yet'].join(', ');
     return DecoratedBox(
       decoration: BoxDecoration(

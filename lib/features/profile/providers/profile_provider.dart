@@ -2,6 +2,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/profile.dart';
 import '../../auth/providers/auth_provider.dart';
+import '../../../core/utils/distance_converter.dart';
 import '../../../core/utils/one_rep_max_formula.dart';
 
 part 'profile_provider.g.dart';
@@ -32,6 +33,17 @@ class ProfileNotifier extends _$ProfileNotifier {
     await Supabase.instance.client
         .from('profiles')
         .upsert({'id': userId, 'unit_preference': unit});
+
+    ref.invalidateSelf();
+    await future;
+  }
+
+  /// Sets how distances show: metric (m, km) or imperial (yd, mi).
+  Future<void> setDistanceUnit(DistanceUnit unit) async {
+    final userId = Supabase.instance.client.auth.currentUser?.id;
+    if (userId == null) return;
+
+    await Supabase.instance.client.from('profiles').upsert({'id': userId, 'distance_unit': unit.dbValue});
 
     ref.invalidateSelf();
     await future;
@@ -77,6 +89,13 @@ class ProfileNotifier extends _$ProfileNotifier {
 @Riverpod(keepAlive: true)
 String unitPreference(Ref ref) {
   return ref.watch(profileProvider).asData?.value?.unitPreference ?? 'both';
+}
+
+/// Derived provider — the user's distance unit, defaulting to metric. An
+/// exercise's own unit wins over it ([distanceUnitFor]).
+@Riverpod(keepAlive: true)
+DistanceUnit distanceUnit(Ref ref) {
+  return ref.watch(profileProvider).asData?.value?.distanceUnit ?? DistanceUnit.metric;
 }
 
 /// Derived provider — the formula used to estimate a 1RM from a multi-rep PR,

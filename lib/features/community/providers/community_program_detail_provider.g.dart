@@ -64,7 +64,7 @@ final class CommunityProgramDetailNotifierProvider
 }
 
 String _$communityProgramDetailNotifierHash() =>
-    r'154f69f8529a6a0febf4e04f6dab193255c13385';
+    r'e47cdcd551ba608df343b63c0581dd0342bcaf31';
 
 /// Full read-only tree for one public program, mirroring
 /// [CommunityWorkoutDetailNotifier]. Deliberately separate from

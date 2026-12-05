@@ -243,7 +243,7 @@ class _DayCard extends ConsumerWidget {
                             child: Text(e.exerciseName, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodyMedium),
                           ),
                           const SizedBox(width: 12),
-                          Text(exerciseLine(e, unit), style: tokens.bodySmall.copyWith(color: tokens.fg3)),
+                          Text(exerciseLine(e, unit, distanceUnit: ref.watch(distanceUnitProvider)), style: tokens.bodySmall.copyWith(color: tokens.fg3)),
                         ],
                       ),
                     ),

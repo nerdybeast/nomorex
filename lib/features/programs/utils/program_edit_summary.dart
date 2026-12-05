@@ -1,9 +1,11 @@
+import '../../../core/utils/distance_converter.dart';
 import '../../../core/utils/percent_range.dart';
 import '../../../core/utils/weight_converter.dart';
 import '../../../shared/models/editable_set_row.dart';
 import '../../../shared/models/set_type.dart';
 import '../../../shared/widgets/summary_card.dart';
 import '../../workouts/utils/set_resolver.dart';
+import '../../workouts/utils/set_target.dart';
 import '../models/program_day.dart';
 import '../models/program_exercise.dart';
 import '../models/program_session.dart';
@@ -57,28 +59,47 @@ String? _extraSets(List<EditableSetRow> sets) {
   return parts.join(' · ');
 }
 
-/// "4 × 3" when every working set shares its reps, else "4 sets"; "No sets"
-/// when it has none.
-String _workingSetsSummary(List<EditableSetRow> all) {
+/// What one row asks for before its load: "3", "500 m", "15 cal".
+String _target(EditableSetRow s, DistanceUnit distanceUnit) => setTarget(
+      measure: s.measure,
+      targetReps: s.targetReps,
+      targetRepsMax: s.targetRepsMax,
+      targetAmount: s.targetAmount,
+      targetAmountMax: s.targetAmountMax,
+      distanceUnit: distanceUnit,
+    );
+
+/// "4 × 3" (or "4 × 500 m") when every working set asks for the same, else
+/// "4 sets"; "No sets" when it has none.
+String _workingSetsSummary(List<EditableSetRow> all, DistanceUnit distanceUnit) {
   final sets = _summarized(all);
   if (sets.isEmpty) return 'No sets';
-  final first = sets.first;
-  final uniform = sets.every((s) => s.targetReps == first.targetReps && s.targetRepsMax == first.targetRepsMax);
-  return uniform ? '${sets.length} × ${repsNumber(first.targetReps, first.targetRepsMax)}' : pluralize(sets.length, 'set');
+  final first = _target(sets.first, distanceUnit);
+  final uniform = sets.every((s) => s.measure == sets.first.measure && _target(s, distanceUnit) == first);
+  return uniform ? '${sets.length} × $first' : pluralize(sets.length, 'set');
 }
 
-/// The exercise's working sets as "4 × 3" when they share their reps, else
+/// "for time" when every working set asks for the same score; null when
+/// none does or they differ.
+String? _scoreSummary(List<EditableSetRow> all) {
+  final scores = _summarized(all).map((s) => s.scoreMeasure).toSet();
+  return scores.length == 1 ? scores.single?.scoreLabel : null;
+}
+
+/// The exercise's working sets as "4 × 3" when they ask for the same, else
 /// "4 sets", then any warm-ups and cool-downs: "4 × 3 · 2 warm-up". "No sets"
-/// when it has none.
-String exerciseSetsSummary(ProgramExercise exercise) {
+/// when it has none. [distanceUnit] is the lifter's; an exercise that pins
+/// its own (an erg) uses that instead.
+String exerciseSetsSummary(ProgramExercise exercise, {DistanceUnit distanceUnit = DistanceUnit.metric}) {
   final rows = _rows(exercise);
-  return [_workingSetsSummary(rows), ?_extraSets(rows)].join(' · ');
+  final unit = distanceUnitFor(exercise.distanceUnit, distanceUnit);
+  return [_workingSetsSummary(rows, unit), ?_scoreSummary(rows), ?_extraSets(rows)].join(' · ');
 }
 
 /// What the exercise is loaded with, as the prescription reads on a coach's
 /// sheet: "20 kg", "60–80 kg", "80%", "70–90%", "100% of Snatch",
 /// "choose load", or "mixed loads" when its sets use different kinds. Null
-/// when it has no sets. Percentages stay percentages: the editor shows what
+/// when it has no sets, or when they have no load at all (`none`). Percentages stay percentages: the editor shows what
 /// was programmed, not the viewer's resolved load. Describes the working sets
 /// only, so lighter warm-ups don't widen the range.
 String? exerciseLoadSummary(ProgramExercise exercise, String unit) =>
@@ -90,6 +111,8 @@ String? _loadSummary(String exerciseName, List<EditableSetRow> all, String unit)
   final modes = sets.map((s) => s.weightMode).toSet();
   if (modes.length > 1) return 'mixed loads';
   switch (modes.single) {
+    case 'none':
+      return null;
     case 'percentage':
       double? low;
       double? high;
@@ -117,9 +140,19 @@ String? _loadSummary(String exerciseName, List<EditableSetRow> all, String unit)
   }
 }
 
-/// "4 × 3 · 20 kg", or "4 × 3 · 20 kg · 2 warm-up": an exercise on one line.
-String exerciseLine(ProgramExercise exercise, String unit) => setsLine(exercise.exerciseName, _rows(exercise), unit);
+/// "4 × 3 · 20 kg", "4 × 500 m · for time" or "4 × 3 · 20 kg · 2 warm-up":
+/// an exercise on one line. [distanceUnit] is the lifter's; an exercise that
+/// pins its own (an erg) uses that instead.
+String exerciseLine(ProgramExercise exercise, String unit, {DistanceUnit distanceUnit = DistanceUnit.metric}) =>
+    setsLine(exercise.exerciseName, _rows(exercise), unit,
+        distanceUnit: distanceUnitFor(exercise.distanceUnit, distanceUnit));
 
 /// [exerciseLine] for any exercise's sets, a workout's included.
-String setsLine(String exerciseName, List<EditableSetRow> sets, String unit) =>
-    [_workingSetsSummary(sets), ?_loadSummary(exerciseName, sets, unit), ?_extraSets(sets)].join(' · ');
+String setsLine(String exerciseName, List<EditableSetRow> sets, String unit,
+        {DistanceUnit distanceUnit = DistanceUnit.metric}) =>
+    [
+      _workingSetsSummary(sets, distanceUnit),
+      ?_loadSummary(exerciseName, sets, unit),
+      ?_scoreSummary(sets),
+      ?_extraSets(sets),
+    ].join(' · ');
