@@ -5,7 +5,7 @@
 --   supabase test db        # local stack only; never --linked
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(63);
+select plan(67);
 
 create temp table t on commit drop as
 select (select id from auth.users where email = 'a@a.com') as owner,
@@ -35,6 +35,9 @@ select pg_temp.new_job('10000000-0000-4000-8000-000000000008', 'program');
 select pg_temp.new_job('10000000-0000-4000-8000-000000000009', 'program');
 select pg_temp.new_job('10000000-0000-4000-8000-000000000010', 'workout');
 select pg_temp.new_job('10000000-0000-4000-8000-000000000011', 'program');
+select pg_temp.new_job('10000000-0000-4000-8000-000000000012', 'workout');
+select pg_temp.new_job('10000000-0000-4000-8000-000000000013', 'program');
+select pg_temp.new_job('10000000-0000-4000-8000-000000000014', 'workout');
 
 -- A custom exercise belonging to another user, which must never be linked.
 insert into public.exercises (id, name, is_predefined, user_id)
@@ -631,6 +634,75 @@ select results_eq(
 select public.ai_import_discard((select discard_job from saved));
 select is((select status from public.ai_import_jobs where id = (select discard_job from saved)),
   'discarded', 'a job saved by the app can be discarded');
+
+-- ---------------------------------------------------------------------------
+-- Sets measured by time, distance or calories (#218, import schema 3)
+-- ---------------------------------------------------------------------------
+
+create temp table measured_workout on commit drop as
+select ((public.ai_import_accept(
+  '10000000-0000-4000-8000-000000000012'::uuid,
+  $json${"schemaVersion": 3, "title": "Pgtap conditioning", "weeks": [{"days": [{"isRestDay": false, "sessions": [{"exercises": [
+    {"name": "Assault Bike", "match": null, "sets": [{"sets": 5, "measure": "calories", "amount": 15, "noLoad": true}]},
+    {"name": "Row Erg", "match": null, "sets": [
+      {"sets": 4, "measure": "distance", "amount": 500, "amountMax": 600, "score": "time", "noLoad": true}
+    ]},
+    {"name": "Farmer Carry", "match": null, "sets": [{"sets": 1, "measure": "distance", "amount": 40, "weightKg": 32}]},
+    {"name": "Bench Press", "match": null, "sets": [{"sets": 1, "reps": 5, "weightKg": 100}]}
+  ]}]}]}]}$json$::jsonb,
+  current_date
+)) ->> 'workout_id')::uuid as id;
+grant select on measured_workout to authenticated;
+
+select results_eq(
+  $$ select we.position, ws.position, ws.measure, ws.target_amount, ws.target_amount_max, ws.score_measure,
+            ws.target_reps, ws.weight_mode, ws.absolute_weight_kg
+     from public.workout_sets ws
+     join public.workout_exercises we on we.id = ws.workout_exercise_id
+     where we.workout_id = (select id from measured_workout) and ws.position = 0
+     order by we.position $$,
+  $$ values (0, 0, 'calories'::text, 15::numeric, null::numeric, null::text, null::integer, 'none'::text, null::numeric),
+            (1, 0, 'distance', 500, 600, 'time', null, 'none', null),
+            (2, 0, 'distance', 40, null, null, null, 'absolute', 32),
+            (3, 0, 'reps', null, null, null, 5, 'absolute', 100) $$,
+  'a workout import saves calories, distance-for-time, a loaded carry and a reps set');
+select is(
+  (select count(*)::int from public.workout_sets ws
+   join public.workout_exercises we on we.id = ws.workout_exercise_id
+   where we.workout_id = (select id from measured_workout)),
+  11, 'every set of each prescription is saved');
+
+create temp table measured_program on commit drop as
+select ((public.ai_import_accept(
+  '10000000-0000-4000-8000-000000000013'::uuid,
+  $json${"schemaVersion": 3, "title": "Pgtap conditioning program", "weeks": [{"days": [{"isRestDay": false, "sessions": [{"exercises": [
+    {"name": "Assault Bike", "match": null, "sets": [{"sets": 5, "measure": "calories", "amount": 15, "noLoad": true}]},
+    {"name": "Plank", "match": null, "sets": [{"sets": 3, "measure": "time", "amount": 45, "noLoad": true}]}
+  ]}]}]}]}$json$::jsonb,
+  current_date
+)) ->> 'program_id')::uuid as id;
+grant select on measured_program to authenticated;
+
+select results_eq(
+  $$ select distinct pe.position, ps.measure, ps.target_amount, ps.target_reps, ps.weight_mode
+     from public.program_sets ps
+     join public.program_exercises pe on pe.id = ps.program_exercise_id
+     join public.program_days pd on pd.id = pe.program_day_id
+     join public.program_weeks pw on pw.id = pd.program_week_id
+     where pw.program_id = (select id from measured_program)
+     order by pe.position $$,
+  $$ values (0, 'calories'::text, 15::numeric, null::integer, 'none'::text),
+            (1, 'time', 45, null, 'none') $$,
+  'a program import saves the same sets');
+
+select throws_ok(
+  $$ select public.ai_import_accept(
+       '10000000-0000-4000-8000-000000000014'::uuid,
+       '{"weeks": [{"days": [{"isRestDay": false, "exercises": [
+         {"name": "Assault Bike", "match": null, "sets": [{"measure": "calories", "amount": 0, "noLoad": true}]}
+       ]}]}]}'::jsonb,
+       current_date) $$,
+  '23514', null, 'an amount the set rules refuse fails the accept rather than saving');
 
 select * from finish();
 rollback;

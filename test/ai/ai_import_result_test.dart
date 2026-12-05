@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:nomorex/core/utils/exercise_name.dart';
 import 'package:nomorex/features/ai/models/ai_import_result.dart';
 import 'package:nomorex/features/exercises/models/exercise.dart';
+import 'package:nomorex/shared/models/set_measure.dart';
 
 import 'ai_import_review_fixtures.dart';
 
@@ -224,5 +225,58 @@ void main() {
       expect(sessions[1]['exercises'][0]['sets'][0]['percent'], 80);
     });
   });
-}
 
+  group('set measures (import schema 3)', () {
+    test('reads measure, amount, score and no load, keyed by place', () {
+      final r = AiImportResult.fromJson(conditioningResult());
+      final bike = r.exercises.first.sets.single;
+      expect(bike.measure, SetMeasure.calories);
+      expect(bike.amount, 15);
+      expect(bike.noLoad, isTrue);
+      expect(bike.key, '0.0.0.0.0');
+      final row = r.exercises.elementAt(1).sets.single;
+      expect(row.score, SetMeasure.time);
+      expect(row.key, '0.0.0.1.0');
+    });
+
+    test('a result from before schema 3 reads as reps, keyed as session 0', () {
+      final r = AiImportResult.fromJson(workoutResult());
+      final set = r.exercises.first.sets.first;
+      expect(set.measure, SetMeasure.reps);
+      expect(set.noLoad, isFalse);
+      expect(set.key, '0.0.0.0.0');
+    });
+
+    test('a measure fix replaces reps with an amount and keeps a read load', () {
+      final fix = const SetMeasureFix(measure: SetMeasure.distance, amount: 40, noLoad: true);
+      expect(
+        fix.applyTo({'sets': 3, 'reps': 40, 'weight': 32, 'unit': 'kg', 'unreadable': ['reps', 'rpe']}),
+        {'sets': 3, 'weight': 32, 'unit': 'kg', 'unreadable': ['rpe'], 'measure': 'distance', 'amount': 40.0},
+      );
+    });
+
+    test('a fix back to reps drops the amount and score', () {
+      final fix = const SetMeasureFix(measure: SetMeasure.reps, amount: 10);
+      expect(
+        fix.applyTo({'sets': 2, 'measure': 'time', 'amount': 60, 'score': 'reps', 'noLoad': true}),
+        {'sets': 2, 'reps': 10, 'openLoad': true},
+      );
+    });
+
+    test('buildReviewedPayload applies a fix only to its own set, in a schema 1 day too', () {
+      final out = buildReviewedPayload(
+        workoutResult(),
+        title: 'x',
+        fixes: const {},
+        unit: 'kg',
+        setFixes: const {'0.0.0.0.0': SetMeasureFix(measure: SetMeasure.time, amount: 45, noLoad: true)},
+      );
+      final exercises = out['weeks'][0]['days'][0]['exercises'] as List;
+      final first = exercises[0]['sets'][0] as Map;
+      expect(first['measure'], 'time');
+      expect(first['amount'], 45.0);
+      expect(first.containsKey('reps'), isFalse);
+      expect((exercises[0]['sets'] as List).skip(1).every((s) => (s as Map)['measure'] == null), isTrue);
+    });
+  });
+}
