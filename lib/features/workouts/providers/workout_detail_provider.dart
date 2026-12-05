@@ -134,15 +134,7 @@ class WorkoutDetailNotifier extends _$WorkoutDetailNotifier {
           'workout_exercise_id': workoutExerciseId,
           'user_id': _userId,
           'position': pos++,
-          'target_reps': p.targetReps,
-          if (p.targetRepsMax != null) 'target_reps_max': p.targetRepsMax,
-          'weight_mode': 'percentage',
-          'percentage': p.percentage,
-          'percentage_max': ?p.percentageMax,
-          'basis_exercise_id': p.basisExerciseId,
-          'rpe_min': ?p.rpeMin,
-          'rpe_max': ?p.rpeMax,
-          'set_type': p.setType.dbValue,
+          ...p.prescription(),
         },
     ]).select('id');
     await _refresh();
@@ -162,13 +154,7 @@ class WorkoutDetailNotifier extends _$WorkoutDetailNotifier {
           'workout_exercise_id': workoutExerciseId,
           'user_id': _userId,
           'position': pos++,
-          'target_reps': batch.reps,
-          'target_reps_max': ?batch.repsMax,
-          'weight_mode': batch.weightKg == null ? 'open' : 'absolute',
-          'absolute_weight_kg': batch.weightKg,
-          'rpe_min': ?batch.rpeMin,
-          'rpe_max': ?batch.rpeMax,
-          'set_type': batch.setType.dbValue,
+          ...batch.prescription(),
         },
     ]).select('id');
     await _refresh();

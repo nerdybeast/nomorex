@@ -11,7 +11,9 @@ import '../../../core/utils/percent_range.dart';
 import '../../../core/utils/rep_range.dart';
 import '../../../core/utils/rpe.dart';
 import '../../../core/utils/weight_converter.dart';
+import '../../../core/utils/set_time_format.dart';
 import '../../../shared/models/editable_set_row.dart';
+import '../../../shared/models/set_measure.dart';
 import '../../../shared/models/set_type.dart';
 import '../../../shared/widgets/action_sheet.dart';
 import '../../../shared/widgets/confirm_dialog.dart';
@@ -213,20 +215,7 @@ class _SetEditorState extends ConsumerState<SetEditor> {
     final ids = lastOnly ? [group.last.id] : [for (final s in group) s.id];
     // Editing one set of a group can only change that set, so it's rewritten
     // where it is rather than moved to another type's run.
-    final initial = SetsSheetInitial(
-      sets: lastOnly ? 1 : group.length,
-      reps: first.targetReps ?? 1,
-      repsMax: first.targetRepsMax,
-      percentage: first.percentage,
-      percentageMax: first.percentageMax,
-      weightKg: first.absoluteWeightKg,
-      basisExerciseId: first.basisExerciseId,
-      basisExerciseName: first.basisExerciseName,
-      rpeMin: first.rpeMin,
-      rpeMax: first.rpeMax,
-      setType: first.setType,
-      lockCount: lastOnly,
-    );
+    final initial = SetsSheetInitial.fromRow(first, sets: lastOnly ? 1 : group.length, lockCount: lastOnly);
     // Failures surface inside the sheet (it stays open with what was
     // entered), so these saves aren't wrapped in _run.
     Future<void> save(int count, Map<String, Object?> rx) =>
@@ -239,39 +228,18 @@ class _SetEditorState extends ConsumerState<SetEditor> {
         currentExerciseId: widget.currentExerciseId,
         currentExerciseName: widget.currentExerciseName,
         unit: widget.unit,
+        distanceUnit: _distanceUnit,
         initial: initial,
-        onSubmit: (sets) {
-          final p = sets.first;
-          return save(sets.length, {
-            'target_reps': p.targetReps,
-            'target_reps_max': p.targetRepsMax,
-            'weight_mode': 'percentage',
-            'percentage': p.percentage,
-            'percentage_max': p.percentageMax,
-            'basis_exercise_id': p.basisExerciseId,
-            'rpe_min': p.rpeMin,
-            'rpe_max': p.rpeMax,
-            'set_type': p.setType.dbValue,
-            'note': first.note,
-          });
-        },
+        onSubmit: (sets) => save(sets.length, sets.first.prescription(note: first.note)),
       );
     } else {
       await showAbsoluteSetsSheet(
         context,
         currentExerciseName: widget.currentExerciseName,
         unit: widget.unit,
+        distanceUnit: _distanceUnit,
         initial: initial,
-        onSubmit: (batch) => save(batch.sets, {
-          'target_reps': batch.reps,
-          'target_reps_max': batch.repsMax,
-          'weight_mode': batch.weightKg == null ? 'open' : 'absolute',
-          'absolute_weight_kg': batch.weightKg,
-          'rpe_min': batch.rpeMin,
-          'rpe_max': batch.rpeMax,
-          'set_type': batch.setType.dbValue,
-          'note': first.note,
-        }),
+        onSubmit: (batch) => save(batch.sets, batch.prescription(note: first.note)),
       );
     }
   }
@@ -312,6 +280,7 @@ class _SetEditorState extends ConsumerState<SetEditor> {
   Future<void> _restore(List<EditableSetRow> group, int at) async {
     final first = group.first;
     final before = {for (final s in widget.sets) s.id};
+    final target = SetsSheetInitial.fromRow(first, sets: group.length).target;
     if (first.weightMode == 'percentage') {
       await widget.onAddPercentageSets([
         for (final _ in group)
@@ -324,6 +293,7 @@ class _SetEditorState extends ConsumerState<SetEditor> {
             rpeMin: first.rpeMin,
             rpeMax: first.rpeMax,
             setType: first.setType,
+            target: target,
           ),
       ]);
     } else {
@@ -331,10 +301,12 @@ class _SetEditorState extends ConsumerState<SetEditor> {
         sets: group.length,
         reps: first.targetReps ?? 1,
         repsMax: first.targetRepsMax,
-        weightKg: first.weightMode == 'open' ? null : first.absoluteWeightKg,
+        weightKg: first.weightMode == 'absolute' ? first.absoluteWeightKg : null,
+        noLoad: first.weightMode == 'none',
         rpeMin: first.rpeMin,
         rpeMax: first.rpeMax,
         setType: first.setType,
+        target: target,
       ));
     }
     // The re-added rows arrive with the next build.
@@ -415,6 +387,8 @@ class _SetEditorState extends ConsumerState<SetEditor> {
   @override
   Widget build(BuildContext context) {
     final exercises = ref.watch(exercisesProvider).asData?.value ?? const <Exercise>[];
+    // Its catalog row, for the measure and load a new batch starts from.
+    final thisExercise = exercises.firstWhereOrNull((e) => e.id == widget.currentExerciseId);
     final byId = ref.watch(oneRepMaxProvider).asData?.value ?? const <String, OneRepMax>{};
     final byName = ref.watch(oneRepMaxByNameProvider).asData?.value ?? const <String, OneRepMax>{};
     final tokens = NomorexTokens.of(context);
@@ -512,7 +486,8 @@ class _SetEditorState extends ConsumerState<SetEditor> {
                 currentExerciseId: widget.currentExerciseId,
                 currentExerciseName: widget.currentExerciseName,
                 unit: widget.unit,
-                prefill: addSheetPrefill(widget.sets, percentage: true),
+                distanceUnit: _distanceUnit,
+                prefill: addSheetPrefill(widget.sets, percentage: true, exercise: thisExercise),
                 onSubmit: widget.onAddPercentageSets,
               ),
             ),
@@ -524,7 +499,8 @@ class _SetEditorState extends ConsumerState<SetEditor> {
                 context,
                 currentExerciseName: widget.currentExerciseName,
                 unit: widget.unit,
-                prefill: addSheetPrefill(widget.sets, percentage: false),
+                distanceUnit: _distanceUnit,
+                prefill: addSheetPrefill(widget.sets, percentage: false, exercise: thisExercise),
                 onSubmit: widget.onAddAbsoluteSets,
               ),
             ),
@@ -1011,15 +987,17 @@ String _trimNumber(double v) {
   return text.endsWith('.0') ? text.substring(0, text.length - 2) : text;
 }
 
-/// "3 × 8–10 @ 70–75% · RPE 7": the count and reps in `fg-1`, the load in
-/// orange ink, the RPE in `fg-2`. A null [load] reads "· choose load".
+/// "3 × 8–10 @ 70–75% · RPE 7": the count and [target] in `fg-1`, the load
+/// in orange ink, the score and RPE in `fg-2`. A null [load] reads "· choose
+/// load", unless the batch has [noLoad].
 TextSpan _sentence(
   BuildContext context, {
   required int sets,
-  required int reps,
-  required int? repsMax,
+  required String target,
   required String? load,
+  bool noLoad = false,
   bool loadIsMono = false,
+  String? score,
   String? rpe,
   SetType setType = SetType.working,
 }) {
@@ -1041,8 +1019,10 @@ TextSpan _sentence(
           text: '${setType.label} · ',
           style: base.copyWith(color: palette.fg2, fontWeight: FontWeight.w500),
         ),
-      TextSpan(text: '$sets × ${_repsText(reps, repsMax)}'),
-      if (load == null)
+      TextSpan(text: '$sets × $target'),
+      if (noLoad)
+        const TextSpan()
+      else if (load == null)
         TextSpan(text: ' · choose load', style: base.copyWith(color: palette.fg3, fontWeight: FontWeight.w500))
       else
         TextSpan(
@@ -1055,6 +1035,8 @@ TextSpan _sentence(
             ),
           ],
         ),
+      if (score != null)
+        TextSpan(text: ' · $score', style: base.copyWith(color: palette.fg2, fontWeight: FontWeight.w500)),
       if (rpe != null)
         TextSpan(text: ' · $rpe', style: base.copyWith(color: palette.fg2, fontWeight: FontWeight.w500)),
     ],
@@ -1081,8 +1063,8 @@ OneRepMax? _watchOneRepMax(WidgetRef ref, String basisExerciseId, String basisEx
 class _PercentPreview extends ConsumerWidget {
   const _PercentPreview({
     required this.sets,
-    required this.reps,
-    required this.repsMax,
+    required this.target,
+    this.score,
     required this.percentage,
     required this.percentageMax,
     required this.rpeMin,
@@ -1094,8 +1076,10 @@ class _PercentPreview extends ConsumerWidget {
   });
 
   final int sets;
-  final int reps;
-  final int? repsMax;
+
+  /// What each set asks for: "8–10", "500 m".
+  final String target;
+  final String? score;
   final double percentage;
   final double? percentageMax;
   final double? rpeMin;
@@ -1146,9 +1130,9 @@ class _PercentPreview extends ConsumerWidget {
       line: _sentence(
         context,
         sets: sets,
-        reps: reps,
-        repsMax: repsMax,
+        target: target,
         load: formatPercentTarget(percentage, top),
+        score: score,
         rpe: formatRpeTarget(rpeMin, rpeMax),
         setType: setType,
       ),
@@ -1261,10 +1245,19 @@ class _FieldRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // The label gives way first, so a long one ("Calories") beside the
+    // range toggle and stepper still fits a narrow phone.
     Widget left = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(label, style: Theme.of(context).textTheme.titleSmall),
+        Flexible(
+          child: Text(
+            label,
+            style: Theme.of(context).textTheme.titleSmall,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
         if (after != null) ...[const SizedBox(width: 10), after!],
       ],
     );
@@ -1281,8 +1274,7 @@ class _FieldRow extends StatelessWidget {
         padding: EdgeInsets.symmetric(vertical: below != null ? 10 : 0),
         child: Row(
           children: [
-            left,
-            const Spacer(),
+            Expanded(child: Align(alignment: Alignment.centerLeft, child: left)),
             ?trailing,
           ],
         ),
@@ -1303,6 +1295,9 @@ Widget _compactStepper({
   required int decimals,
   required NomorexTokens tokens,
   required ValueChanged<double> onChanged,
+  String Function(double value)? formatValue,
+  double? Function(String text)? parseValue,
+  TextInputType? keyboardType,
 }) =>
     NumberStepperField(
       key: key,
@@ -1314,6 +1309,9 @@ Widget _compactStepper({
       step: step,
       decimals: decimals,
       onChanged: onChanged,
+      formatValue: formatValue,
+      parseValue: parseValue,
+      keyboardType: keyboardType,
       valueTextStyle: tokens.stepperValue.copyWith(fontSize: 20, height: 26 / 20),
       valueDecoration: tokens.stepperValueDecoration,
       decrementButtonStyle: tokens.stepperDecrementStyle,
@@ -1407,10 +1405,23 @@ class _RangeInput extends StatelessWidget {
     required this.maxKey,
     required this.onChanged,
     this.labelAction,
+    this.below,
+    this.formatValue,
+    this.parseValue,
+    this.keyboardType,
   });
+
+  /// Under the label, e.g. a distance's unit switch, where the label row
+  /// has no room.
+  final Widget? below;
 
   final double value;
   final double? max;
+  /// How the steppers show and read their values (a time as "1:30"); plain
+  /// numbers when null.
+  final String Function(double value)? formatValue;
+  final double? Function(String text)? parseValue;
+  final TextInputType? keyboardType;
   /// Stepper names for assistive tech: [label] alone, [minLabel] /
   /// [maxLabel] as a range.
   final String label;
@@ -1443,6 +1454,9 @@ class _RangeInput extends StatelessWidget {
       step: step,
       decimals: decimals,
       tokens: tokens,
+      formatValue: formatValue,
+      parseValue: parseValue,
+      keyboardType: keyboardType,
       // Raising the bottom of a range past its top drags the top along, so
       // the pair can never be saved inverted.
       onChanged: (v) => onChanged(v, top == null ? null : (top < v ? v : top)),
@@ -1470,6 +1484,7 @@ class _RangeInput extends StatelessWidget {
               ?labelAction,
             ],
           ),
+          below: below,
           trailing: top == null ? low : null,
         ),
         if (top != null)
@@ -1494,6 +1509,9 @@ class _RangeInput extends StatelessWidget {
                   step: step,
                   decimals: decimals,
                   tokens: tokens,
+                  formatValue: formatValue,
+                  parseValue: parseValue,
+                  keyboardType: keyboardType,
                   onChanged: (v) => onChanged(value, v),
                 ),
               ],
@@ -1599,9 +1617,11 @@ const SetsSheetInitial({
   required this.sets,
   required this.reps,
   this.repsMax,
+  this.target = SetMeasureTarget.reps,
   this.percentage,
   this.percentageMax,
   this.weightKg,
+  this.noLoad = false,
   this.basisExerciseId,
   this.basisExerciseName,
   this.rpeMin,
@@ -1610,14 +1630,44 @@ const SetsSheetInitial({
   this.lockCount = false,
 });
 
+/// The group [row] starts, as [sets] sets.
+factory SetsSheetInitial.fromRow(EditableSetRow row, {required int sets, bool lockCount = false}) => SetsSheetInitial(
+      sets: sets,
+      reps: row.targetReps ?? 1,
+      repsMax: row.targetRepsMax,
+      target: SetMeasureTarget(
+        measure: row.measure,
+        amount: row.targetAmount,
+        amountMax: row.targetAmountMax,
+        score: row.scoreMeasure,
+      ),
+      percentage: row.percentage,
+      percentageMax: row.percentageMax,
+      weightKg: row.absoluteWeightKg,
+      noLoad: row.weightMode == 'none',
+      basisExerciseId: row.basisExerciseId,
+      basisExerciseName: row.basisExerciseName,
+      rpeMin: row.rpeMin,
+      rpeMax: row.rpeMax,
+      setType: row.setType,
+      lockCount: lockCount,
+    );
+
 final int sets;
 final int reps;
 final int? repsMax;
+
+/// What each set asks for: reps ([reps]) or a time, distance or calories
+/// amount, and any score.
+final SetMeasureTarget target;
 final double? percentage;
 final double? percentageMax;
 
 /// Null for an open load.
 final double? weightKg;
+
+/// No load at all (`weight_mode = 'none'`).
+final bool noLoad;
 
 /// Null when the 1RM is the exercise's own.
 final String? basisExerciseId;
@@ -1631,39 +1681,393 @@ final SetType setType;
 final bool lockCount;
 }
 
+/// What a blank sheet for [exercise] starts from: its catalog defaults (an
+/// Assault Bike on calories with no load), or null for plain reps × weight.
+SetsSheetInitial? exerciseSheetDefaults(Exercise? exercise) {
+  if (exercise == null) return null;
+  final measure = exercise.defaultMeasure ?? SetMeasure.reps;
+  final score = exercise.defaultScoreMeasure;
+  if (measure.isReps && score == null && !exercise.startsWithoutLoad) return null;
+  return SetsSheetInitial(
+    sets: 1,
+    reps: 1,
+    target: SetMeasureTarget(measure: measure, score: score == measure ? null : score),
+    weightKg: 0,
+    noLoad: exercise.startsWithoutLoad,
+  );
+}
+
 /// What an add-sets sheet opens with: the exercise's last group of the
-/// sheet's kind (a %1RM group for the % sheet, a fixed or open load for the
-/// weight sheet), whole: count, reps, load or %1RM and its basis, RPE and
-/// type. So "2 × 8 @ 145 lbs" then Add sets (weight) opens at 2 × 8 @ 145
-/// lbs, one tap from the next weight. "Last" is by place in the list, which
-/// keeps warm-ups first, so after adding a warm-up below working sets the
-/// next sheet starts from the last working group.
+/// sheet's kind (a %1RM group for the % sheet, a fixed, open or no load for
+/// the weight sheet), whole: count, reps or amount, load or %1RM and its
+/// basis, score, RPE and type. So "2 × 8 @ 145 lbs" then Add sets (weight)
+/// opens at 2 × 8 @ 145 lbs, one tap from the next weight. "Last" is by place
+/// in the list, which keeps warm-ups first, so after adding a warm-up below
+/// working sets the next sheet starts from the last working group.
 ///
 /// With no group of that kind yet, the last group of the other kind still
-/// gives the count, reps, RPE and type; the load starts where a blank sheet
-/// does (0 kg, 70%). Null when there are no sets: the sheet opens blank.
-SetsSheetInitial? addSheetPrefill(List<EditableSetRow> sets, {required bool percentage}) {
-  if (sets.isEmpty) return null;
+/// gives the count, what each set asks for, RPE and type; the load starts
+/// where a blank sheet does (0 kg, 70%). With no sets at all, the sheet
+/// starts from [exercise]'s catalog defaults ([exerciseSheetDefaults]), or
+/// blank.
+SetsSheetInitial? addSheetPrefill(List<EditableSetRow> sets, {required bool percentage, Exercise? exercise}) {
+  if (sets.isEmpty) return exerciseSheetDefaults(exercise);
   bool ofKind(EditableSetRow s) => (s.weightMode == 'percentage') == percentage;
   final groups = groupEditableSets(sets);
   final same = groups.lastWhereOrNull((g) => ofKind(g.first));
   final group = same ?? groups.last;
   final first = group.first;
+  final from = SetsSheetInitial.fromRow(first, sets: group.length);
   return SetsSheetInitial(
-    sets: group.length,
-    reps: first.targetReps ?? 1,
-    repsMax: first.targetRepsMax,
-    rpeMin: first.rpeMin,
-    rpeMax: first.rpeMax,
-    setType: first.setType,
-    percentage: same == null ? null : first.percentage,
-    percentageMax: same == null ? null : first.percentageMax,
-    basisExerciseId: same == null ? null : first.basisExerciseId,
-    basisExerciseName: same == null ? null : first.basisExerciseName,
-    // Null would read as "No set load", so a percentage group lends the
+    sets: from.sets,
+    reps: from.reps,
+    repsMax: from.repsMax,
+    target: from.target,
+    rpeMin: from.rpeMin,
+    rpeMax: from.rpeMax,
+    setType: from.setType,
+    percentage: same == null ? null : from.percentage,
+    percentageMax: same == null ? null : from.percentageMax,
+    basisExerciseId: same == null ? null : from.basisExerciseId,
+    basisExerciseName: same == null ? null : from.basisExerciseName,
+    // Null would read as an open load, so a percentage group lends the
     // weight sheet a plain 0 rather than an open load.
-    weightKg: same == null ? 0.0 : first.absoluteWeightKg,
+    weightKg: same == null ? 0.0 : from.weightKg,
+    noLoad: same != null && from.noLoad,
   );
+}
+
+/// What the sheets show each measure as in their picker: short enough that
+/// four fit a phone's row.
+String _measureChip(SetMeasure m) => m == SetMeasure.calories ? 'Cal' : m.label;
+
+/// A sheet's "what each set asks for" while it's open: the measure, the reps
+/// or the amount (in the unit it's typed in), and the score. Shared by both
+/// sheets, which hold one each and rebuild it through their `setState`.
+class _TargetDraft {
+  _TargetDraft(SetsSheetInitial? from, this.distanceUnit)
+      : reps = from?.reps ?? 1,
+        repsMax = from?.repsMax,
+        measure = from?.target.measure ?? SetMeasure.reps,
+        score = from?.target.score,
+        distanceInput = distanceInputUnitFor(500, distanceUnit) {
+    final t = from?.target;
+    if (t != null && !measure.isReps && t.amount != null) {
+      if (measure == SetMeasure.distance) {
+        distanceInput = distanceInputUnitFor(t.amount!, distanceUnit);
+        _exactLow = t.amount;
+        _exactHigh = t.amountMax;
+        amount = metersToInput(t.amount!, distanceInput);
+        amountMax = t.amountMax == null ? null : metersToInput(t.amountMax!, distanceInput);
+      } else {
+        amount = t.amount!;
+        amountMax = t.amountMax;
+      }
+    } else {
+      amount = _defaultAmount(measure);
+    }
+  }
+
+  final DistanceUnit distanceUnit;
+  int reps;
+  int? repsMax;
+  SetMeasure measure;
+  SetMeasure? score;
+
+  /// Seconds, calories, or a distance in [distanceInput].
+  late double amount;
+  double? amountMax;
+  DistanceInputUnit distanceInput;
+
+  /// The stored meters the sheet opened with, kept exactly while the value
+  /// shown for them isn't changed ([metersFromInput]).
+  double? _exactLow;
+  double? _exactHigh;
+
+  double _defaultAmount(SetMeasure m) => switch (m) {
+        SetMeasure.time => 60,
+        SetMeasure.calories => 10,
+        SetMeasure.distance => distanceInput.decimals == 0 ? 500 : 1,
+        SetMeasure.reps => 0,
+      };
+
+  void setMeasure(SetMeasure m) {
+    if (m == measure) return;
+    measure = m;
+    if (score == m) score = null;
+    distanceInput = distanceInputUnitFor(500, distanceUnit);
+    _exactLow = _exactHigh = null;
+    amount = _defaultAmount(m);
+    amountMax = null;
+  }
+
+  /// Switches a distance between meters and kilometers (yards and miles),
+  /// keeping the distance.
+  void toggleDistanceInput() {
+    final next = switch (distanceInput) {
+      DistanceInputUnit.m => DistanceInputUnit.km,
+      DistanceInputUnit.km => DistanceInputUnit.m,
+      DistanceInputUnit.yd => DistanceInputUnit.mi,
+      DistanceInputUnit.mi => DistanceInputUnit.yd,
+    };
+    final low = metersFromInput(amount, distanceInput, exactMeters: _exactLow);
+    final high = amountMax == null ? null : metersFromInput(amountMax!, distanceInput, exactMeters: _exactHigh);
+    _exactLow = low;
+    _exactHigh = high;
+    distanceInput = next;
+    amount = metersToInput(low, next);
+    // A few meters shown in km round to 0, below the field's floor.
+    final floor = next.decimals == 0 ? 1.0 : 0.01;
+    if (amount < floor) amount = floor;
+    amountMax = high == null ? null : metersToInput(high, next);
+  }
+
+  /// What each set asks for, in seconds, meters or calories.
+  SetMeasureTarget get target {
+    if (measure.isReps) return SetMeasureTarget(score: score);
+    double stored(double v, double? exact) =>
+        measure == SetMeasure.distance ? metersFromInput(v, distanceInput, exactMeters: exact) : v;
+    final low = stored(amount, _exactLow);
+    final top = _rangeTop(amount, amountMax);
+    return SetMeasureTarget(
+      measure: measure,
+      amount: low,
+      amountMax: top == null ? null : stored(top, _exactHigh),
+      score: score,
+    );
+  }
+
+  /// "8–10", "50 reps" (no load), "500 m", "1:00", "15 cal".
+  String targetText({required bool withRepsWord}) {
+    if (measure.isReps) {
+      final r = _repsText(reps, repsMax);
+      return withRepsWord ? '$r ${reps == 1 && (repsMax == null || repsMax! <= reps) ? 'rep' : 'reps'}' : r;
+    }
+    final t = target;
+    return formatMeasureAmount(measure, t.amount!, t.amountMax, distanceUnit);
+  }
+
+  /// The measure picker, the reps or amount, and the score.
+  List<Widget> fields(StateSetter setState) => [
+        _MeasureChoice(value: measure, onChanged: (m) => setState(() => setMeasure(m))),
+        if (measure.isReps)
+          _repTargetInput(
+            reps: reps,
+            repsMax: repsMax,
+            onChanged: (r, max) => setState(() {
+              reps = r;
+              repsMax = max;
+            }),
+          )
+        else
+          _amountInput(setState),
+        _ScoreInput(
+          measure: measure,
+          score: score,
+          onChanged: (v) => setState(() => score = v),
+        ),
+      ];
+
+  Widget _amountInput(StateSetter setState) {
+    final (label, floor, ceiling, step, decimals, spread) = switch (measure) {
+      SetMeasure.time => ('Time', 1.0, 86400.0, 15.0, 1, 30.0),
+      SetMeasure.calories => ('Calories', 1.0, 10000.0, 1.0, 0, 5.0),
+      // The unit is on the switch under the label: "Distance (yd)" beside
+      // the range toggle and stepper doesn't fit a phone's row.
+      _ => (
+          'Distance',
+          distanceInput.decimals == 0 ? 1.0 : 0.01,
+          double.parse((1000000 / distanceInput.meters).toStringAsFixed(distanceInput.decimals)),
+          switch (distanceInput) {
+            DistanceInputUnit.m || DistanceInputUnit.yd => 50.0,
+            DistanceInputUnit.km => 0.5,
+            DistanceInputUnit.mi => 0.25,
+          },
+          distanceInput.decimals,
+          switch (distanceInput) {
+            DistanceInputUnit.m || DistanceInputUnit.yd => 100.0,
+            DistanceInputUnit.km => 1.0,
+            DistanceInputUnit.mi => 0.5,
+          },
+        ),
+    };
+    final name = measure == SetMeasure.calories ? 'Calorie' : measure.label;
+    final isTime = measure == SetMeasure.time;
+    return _RangeInput(
+      value: amount,
+      max: amountMax,
+      label: label,
+      minLabel: 'Min ${measure.label.toLowerCase()}',
+      maxLabel: 'Max ${measure.label.toLowerCase()}',
+      switchLabel: '$name range',
+      floor: floor,
+      ceiling: ceiling,
+      step: step,
+      decimals: decimals,
+      spread: spread,
+      valueKey: const Key('set_editor_amount'),
+      switchKey: const Key('set_editor_amount_range_switch'),
+      maxKey: const Key('set_editor_amount_max'),
+      formatValue: isTime ? formatSetTime : null,
+      parseValue: isTime ? parseSetTime : null,
+      keyboardType: isTime ? TextInputType.datetime : null,
+      onChanged: (v, max) => setState(() {
+        amount = v;
+        amountMax = max;
+      }),
+      below: measure == SetMeasure.distance
+          ? TextButton(
+              key: const Key('set_editor_distance_unit'),
+              style: TextButton.styleFrom(
+                padding: EdgeInsets.zero,
+                minimumSize: const Size(0, 32),
+                tapTargetSize: MaterialTapTargetSize.padded,
+              ),
+              onPressed: () => setState(toggleDistanceInput),
+              child: Text(switch (distanceInput) {
+                DistanceInputUnit.m => 'm · switch to km',
+                DistanceInputUnit.km => 'km · switch to m',
+                DistanceInputUnit.yd => 'yd · switch to mi',
+                DistanceInputUnit.mi => 'mi · switch to yd',
+              }),
+            )
+          : null,
+    );
+  }
+}
+
+/// Reps, time, distance or calories: what each set of the batch asks for.
+class _MeasureChoice extends StatelessWidget {
+  const _MeasureChoice({required this.value, required this.onChanged});
+
+  final SetMeasure value;
+  final ValueChanged<SetMeasure> onChanged;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        child: SegmentedButton<SetMeasure>(
+          key: const Key('set_editor_measure'),
+          showSelectedIcon: false,
+          segments: [
+            for (final m in SetMeasure.values)
+              ButtonSegment<SetMeasure>(
+                value: m,
+                label: Text(_measureChip(m), key: Key('set_editor_measure_${m.dbValue}')),
+              ),
+          ],
+          selected: {value},
+          onSelectionChanged: (selection) => onChanged(selection.single),
+        ),
+      );
+}
+
+/// An optional second metric the lifter records ("500 m for time"). Off, an
+/// "Add score" link; on, the other three measures and a remove button. The
+/// `set_editor_score_switch` key is on whichever control turns it on or off.
+class _ScoreInput extends StatelessWidget {
+  const _ScoreInput({required this.measure, required this.score, required this.onChanged});
+
+  final SetMeasure measure;
+  final SetMeasure? score;
+  final ValueChanged<SetMeasure?> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = NomorexTokens.of(context).palette;
+    final current = score;
+    if (current == null) {
+      return Align(
+        alignment: Alignment.centerLeft,
+        child: Semantics(
+          toggled: false,
+          child: TextButton.icon(
+            key: const Key('set_editor_score_switch'),
+            style: TextButton.styleFrom(
+              foregroundColor: palette.primaryText,
+              padding: const EdgeInsets.symmetric(horizontal: 0),
+            ),
+            // Time is what most pieces are scored by; a timed piece is
+            // scored by distance.
+            onPressed: () => onChanged(measure == SetMeasure.time ? SetMeasure.distance : SetMeasure.time),
+            icon: const Icon(Icons.add, size: 18),
+            label: const Text('Add score'),
+          ),
+        ),
+      );
+    }
+    // The picker gets a line of its own: beside the label it doesn't fit a
+    // phone's row.
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Text('Score', style: Theme.of(context).textTheme.titleSmall),
+              const SizedBox(width: 4),
+              IconButton(
+                key: const Key('set_editor_score_switch'),
+                tooltip: 'Remove score',
+                icon: Icon(Icons.close, size: 18, color: palette.fg3),
+                onPressed: () => onChanged(null),
+              ),
+            ],
+          ),
+          SegmentedButton<SetMeasure>(
+        key: const Key('set_editor_score'),
+        showSelectedIcon: false,
+        segments: [
+          for (final m in SetMeasure.values)
+            if (m != measure)
+              ButtonSegment<SetMeasure>(
+                value: m,
+                label: Text(_measureChip(m), key: Key('set_editor_score_${m.dbValue}')),
+              ),
+        ],
+        selected: {current},
+        onSelectionChanged: (selection) => onChanged(selection.single),
+      ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The weight sheet's load: a fixed weight, chosen on the day, or none.
+enum _Load {
+  weight('Weight'),
+  open('On the day'),
+  none('No load');
+
+  const _Load(this.label);
+  final String label;
+}
+
+class _LoadChoice extends StatelessWidget {
+  const _LoadChoice({required this.value, required this.onChanged});
+
+  final _Load value;
+  final ValueChanged<_Load> onChanged;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        child: SegmentedButton<_Load>(
+          key: const Key('set_editor_load'),
+          showSelectedIcon: false,
+          segments: [
+            for (final l in _Load.values)
+              ButtonSegment<_Load>(
+                value: l,
+                label: Text(l.label, key: Key('set_editor_load_${l.name}')),
+              ),
+          ],
+          selected: {value},
+          onSelectionChanged: (selection) => onChanged(selection.single),
+        ),
+      );
 }
 
 /// The "%1RM" sets sheet. Adds a batch, or with [initial] edits an existing
@@ -1677,14 +2081,14 @@ required List<Exercise> exercises,
 required String currentExerciseId,
 required String currentExerciseName,
 required String unit,
+DistanceUnit distanceUnit = DistanceUnit.metric,
 required FutureOr<void> Function(List<ParsedSet> sets) onSubmit,
 SetsSheetInitial? initial,
 SetsSheetInitial? prefill,
 }) async {
   final from = initial ?? prefill;
   var sets = from?.sets ?? 1;
-  var reps = from?.reps ?? 1;
-  int? repsMax = from?.repsMax;
+  final draft = _TargetDraft(from, distanceUnit);
   var percentage = from?.percentage ?? 70.0;
   double? percentageMax = from?.percentageMax;
   double? rpeMin = from?.rpeMin;
@@ -1717,8 +2121,8 @@ SetsSheetInitial? prefill,
       error: error,
       preview: _PercentPreview(
         sets: sets,
-        reps: reps,
-        repsMax: repsMax,
+        target: draft.targetText(withRepsWord: false),
+        score: draft.score?.scoreLabel,
         percentage: percentage,
         percentageMax: percentageMax,
         rpeMin: rpeMin,
@@ -1740,14 +2144,7 @@ SetsSheetInitial? prefill,
           onChanged: (v) => setState(() => basisExercise = v),
         ),
         if (!(initial?.lockCount ?? false)) _setsCountRow(sets: sets, onChanged: (v) => setState(() => sets = v)),
-        _repTargetInput(
-          reps: reps,
-          repsMax: repsMax,
-          onChanged: (r, max) => setState(() {
-            reps = r;
-            repsMax = max;
-          }),
-        ),
+        ...draft.fields(setState),
         // One %1RM (or range) shared by the whole batch keeps the sheet a
         // fixed height; wave-loading is another batch at the next
         // percentage. One decimal so half-percent prescriptions like 72.5%
@@ -1789,10 +2186,11 @@ SetsSheetInitial? prefill,
       }, () => onSubmit([
           for (var i = 0; i < sets; i++)
             ParsedSet(
-              reps,
+              draft.reps,
               percentage,
               basisExerciseId: basisExercise?.id,
-              targetRepsMax: _rangeTop(reps, repsMax),
+              targetRepsMax: _rangeTop(draft.reps, draft.repsMax),
+              target: draft.target,
               percentageMax: _rangeTop(percentage, percentageMax),
               rpeMin: rpeMin,
               rpeMax: rpeMin == null ? null : _rangeTop(rpeMin!, rpeMax),
@@ -1821,22 +2219,28 @@ Future<void> _submitSheet(
   }
 }
 
-/// The "weight" sets sheet: a fixed load or none ("No set load"). Adds a
-/// batch, or with [initial] edits an existing group. [prefill] opens an add
+/// The "weight" sets sheet: a fixed load, one chosen on the day, or none at
+/// all. Adds a batch, or with [initial] edits an existing group. [prefill] opens an add
 /// sheet filled in, as for [showPercentageSetsSheet].
 Future<void> showAbsoluteSetsSheet(
 BuildContext context, {
 required String currentExerciseName,
 required String unit,
+DistanceUnit distanceUnit = DistanceUnit.metric,
 required FutureOr<void> Function(AbsoluteSetBatch batch) onSubmit,
 SetsSheetInitial? initial,
 SetsSheetInitial? prefill,
 }) async {
   final from = initial ?? prefill;
   var sets = from?.sets ?? 1;
-  var reps = from?.reps ?? 1;
-  int? repsMax = from?.repsMax;
-  var openLoad = from != null && from.weightKg == null;
+  final draft = _TargetDraft(from, distanceUnit);
+  var load = from == null
+      ? _Load.weight
+      : from.noLoad
+          ? _Load.none
+          : from.weightKg == null
+              ? _Load.open
+              : _Load.weight;
   double? rpeMin = from?.rpeMin;
   double? rpeMax = from?.rpeMax;
   var setType = from?.setType ?? SetType.working;
@@ -1862,41 +2266,27 @@ SetsSheetInitial? prefill,
           line: _sentence(
             ctx,
             sets: sets,
-            reps: reps,
-            repsMax: repsMax,
-            load: openLoad ? null : '${_trimNumber(weightDisplay)} $dialogUnit',
+            target: draft.targetText(withRepsWord: load == _Load.none),
+            load: load == _Load.weight ? '${_trimNumber(weightDisplay)} $dialogUnit' : null,
+            noLoad: load == _Load.none,
             loadIsMono: true,
+            score: draft.score?.scoreLabel,
             rpe: formatRpeTarget(rpeMin, rpeMax),
             setType: setType,
           ),
-          detail: openLoad
+          detail: load == _Load.open
               ? Text('The lifter picks the weight on the day', style: tokens.bodySmall)
               : null,
         ),
         fields: [
           _SetTypeChoice(value: setType, onChanged: (v) => setState(() => setType = v)),
           if (!(initial?.lockCount ?? false)) _setsCountRow(sets: sets, onChanged: (v) => setState(() => sets = v)),
-          _repTargetInput(
-            reps: reps,
-            repsMax: repsMax,
-            onChanged: (r, max) => setState(() {
-              reps = r;
-              repsMax = max;
-            }),
-          ),
-          // "Vert Pull 3x7-9, %1RM NA": no prescribed load, the lifter
-          // picks it on the day. Hides the weight rather than saving a
-          // misleading 0 kg.
-          SwitchListTile(
-            key: const Key('set_editor_open_load_switch'),
-            contentPadding: EdgeInsets.zero,
-            dense: true,
-            title: const Text('No set load'),
-            subtitle: Text('The lifter picks the weight', style: tokens.bodySmall),
-            value: openLoad,
-            onChanged: (on) => setState(() => openLoad = on),
-          ),
-          if (!openLoad)
+          ...draft.fields(setState),
+          // "Vert Pull 3x7-9, %1RM NA" is chosen on the day; an Assault
+          // Bike or a plank has no load at all. Either hides the weight
+          // rather than saving a misleading 0 kg.
+          _LoadChoice(value: load, onChanged: (v) => setState(() => load = v)),
+          if (load == _Load.weight)
             _FieldRow(
               label: weightLabel,
               // Under the label rather than beside it: beside it, the
@@ -1933,13 +2323,15 @@ SetsSheetInitial? prefill,
           busy = b;
           error = e;
         }, () {
-          final weightKg = openLoad
+          final weightKg = load != _Load.weight
               ? null
               : (dialogUnit == 'lbs' ? lbsToKg(weightDisplay) : weightDisplay);
           return onSubmit(AbsoluteSetBatch(
             sets: sets,
-            reps: reps,
-            repsMax: _rangeTop(reps, repsMax),
+            reps: draft.reps,
+            repsMax: _rangeTop(draft.reps, draft.repsMax),
+            target: draft.target,
+            noLoad: load == _Load.none,
             weightKg: weightKg,
             rpeMin: rpeMin,
             rpeMax: rpeMin == null ? null : _rangeTop(rpeMin!, rpeMax),

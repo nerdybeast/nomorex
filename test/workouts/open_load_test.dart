@@ -172,7 +172,7 @@ void main() {
   });
 
   group('SetEditor', () {
-    testWidgets('"No set load" hides the weight and adds an open batch', (tester) async {
+    testWidgets('"On the day" hides the weight and adds an open batch', (tester) async {
       AbsoluteSetBatch? batch;
       await _pump(tester, _editor(onAbs: (b) => batch = b));
       await tester.pumpAndSettle();
@@ -180,7 +180,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Weight (kg)'), findsOneWidget);
-      await _tapKey(tester, 'set_editor_open_load_switch');
+      await _tapKey(tester, 'set_editor_load_open');
       expect(find.text('Weight (kg)'), findsNothing);
       expect(find.text('Unit'), findsNothing);
 
@@ -194,15 +194,15 @@ void main() {
       expect(batch!.rpeMin, 7);
     });
 
-    testWidgets('switching it back off adds a normal weighted batch', (tester) async {
+    testWidgets('switching back to a weight adds a normal weighted batch', (tester) async {
       AbsoluteSetBatch? batch;
       await _pump(tester, _editor(unit: 'lbs', onAbs: (b) => batch = b));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Add sets (weight)'));
       await tester.pumpAndSettle();
 
-      await _tapKey(tester, 'set_editor_open_load_switch');
-      await _tapKey(tester, 'set_editor_open_load_switch');
+      await _tapKey(tester, 'set_editor_load_open');
+      await _tapKey(tester, 'set_editor_load_weight');
       final plus = find.descendant(
         of: find.ancestor(of: find.text('Weight (lbs)'), matching: find.byType(Row)),
         matching: find.byIcon(Icons.add),

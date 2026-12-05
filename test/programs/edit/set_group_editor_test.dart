@@ -9,6 +9,8 @@ import 'package:nomorex/features/programs/models/program_set.dart';
 import 'package:nomorex/features/programs/providers/program_detail_provider.dart';
 import 'package:nomorex/features/programs/widgets/set_group_editor.dart';
 import 'package:nomorex/features/workouts/providers/one_rep_max_provider.dart';
+import 'package:nomorex/features/workouts/utils/parsed_set.dart';
+import 'package:nomorex/shared/models/set_measure.dart';
 import 'package:nomorex/shared/models/one_rep_max.dart';
 import 'package:nomorex/shared/models/set_type.dart';
 
@@ -24,6 +26,12 @@ class _Notifier extends ProgramDetailNotifier {
   @override
   Future<void> replaceSetGroup(List<String> setIds, int count, Map<String, Object?> prescription) async {
     calls.add((setIds, count, prescription));
+  }
+
+  /// Recorded as no ids, the batch's count and one set's prescription.
+  @override
+  Future<void> addAbsoluteSets(String programExerciseId, AbsoluteSetBatch batch) async {
+    calls.add((const [], batch.sets, batch.prescription()));
   }
 
   @override
@@ -229,5 +237,51 @@ void main() {
 
     final (_, _, rx) = calls.single;
     expect(rx['absolute_weight_kg'] as double, closeTo(50, 0.001));
+  });
+
+  group('sets measured by time, distance or calories', () {
+    ProgramSet cal(String id, int pos) => ProgramSet(
+          id: id,
+          programExerciseId: 'pe1',
+          position: pos,
+          weightMode: 'none',
+          measure: SetMeasure.calories,
+          targetAmount: 15,
+        );
+
+    testWidgets('a calories group reads as one and saves as calories', (tester) async {
+      final calls = await _pump(tester, sets: [cal('c0', 0), cal('c1', 1)]);
+      expect(find.text('2 × 15 cal'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('set_group_c0')));
+      await tester.pumpAndSettle();
+      expect(find.text('Save 2 sets'), findsOneWidget);
+      await tester.tap(find.text('Save 2 sets'));
+      await tester.pumpAndSettle();
+
+      final (ids, count, rx) = calls.single;
+      expect(ids, ['c0', 'c1']);
+      expect(count, 2);
+      expect((rx['measure'], rx['target_amount'], rx['target_reps'], rx['weight_mode']), ('calories', 15.0, null, 'none'));
+    });
+
+    testWidgets('a distance for time with no load fits the phone sheet and adds', (tester) async {
+      final calls = await _pump(tester, sets: const []);
+
+      await tester.tap(find.byKey(const Key('set_groups_add_weight')));
+      await tester.pumpAndSettle();
+      for (final key in ['set_editor_measure_distance', 'set_editor_score_switch', 'set_editor_load_none']) {
+        await tester.ensureVisible(find.byKey(Key(key)));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(Key(key)));
+        await tester.pumpAndSettle();
+      }
+      await tester.tap(find.byKey(const Key('set_editor_add')));
+      await tester.pumpAndSettle();
+
+      final (_, count, rx) = calls.single;
+      expect(count, 1);
+      expect((rx['measure'], rx['target_amount'], rx['score_measure'], rx['weight_mode']), ('distance', 500.0, 'time', 'none'));
+    });
   });
 }

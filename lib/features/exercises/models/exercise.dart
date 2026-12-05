@@ -1,4 +1,6 @@
+import '../../../core/utils/distance_converter.dart';
 import '../../../core/utils/exercise_name.dart';
+import '../../../shared/models/set_measure.dart';
 
 class Exercise {
   const Exercise({
@@ -10,6 +12,10 @@ class Exercise {
     this.aliases = const [],
     this.retiredAt,
     this.createdAt,
+    this.defaultMeasure,
+    this.defaultScoreMeasure,
+    this.defaultLoad,
+    this.distanceUnit,
   });
 
   final String id;
@@ -33,6 +39,24 @@ class Exercise {
   /// first). Null in tests that don't care.
   final DateTime? createdAt;
 
+  /// What a new batch of this exercise's sets is measured in (calories for
+  /// an Assault Bike); null means reps.
+  final SetMeasure? defaultMeasure;
+
+  /// The score a new batch records ("for time"); null means none.
+  final SetMeasure? defaultScoreMeasure;
+
+  /// `'weighted'`, `'bodyweight'` or `'none'`; null means weighted. A
+  /// bodyweight or no-load exercise's sets start with no load.
+  final String? defaultLoad;
+
+  /// The distance unit this exercise always shows in (ergs read in meters),
+  /// or null to follow the lifter's.
+  final DistanceUnit? distanceUnit;
+
+  /// Whether a new batch starts with no load.
+  bool get startsWithoutLoad => defaultLoad == 'none' || defaultLoad == 'bodyweight';
+
   bool get isRetired => retiredAt != null;
 
   /// Every normalized name this exercise answers to: its name plus aliases.
@@ -52,6 +76,10 @@ class Exercise {
         aliases: [for (final a in (json['aliases'] as List?) ?? const []) a as String],
         retiredAt: json['retired_at'] == null ? null : DateTime.parse(json['retired_at'] as String),
         createdAt: json['created_at'] == null ? null : DateTime.parse(json['created_at'] as String),
+        defaultMeasure: SetMeasure.tryFromDb(json['default_measure']),
+        defaultScoreMeasure: SetMeasure.tryFromDb(json['default_score_measure']),
+        defaultLoad: json['default_load'] as String?,
+        distanceUnit: DistanceUnit.tryFromDb(json['distance_unit']),
       );
 
   @override

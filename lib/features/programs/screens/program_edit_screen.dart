@@ -11,7 +11,6 @@ import '../../exercises/widgets/exercise_picker_sheet.dart';
 import '../../ai/utils/suggest_exercises.dart';
 import '../../profile/providers/profile_provider.dart';
 import '../../../shared/widgets/toggle_card.dart';
-import '../../workouts/utils/parsed_set.dart';
 import '../../workouts/widgets/exercise_editor_card.dart';
 import '../../workouts/widgets/set_editor.dart';
 import '../models/program.dart';
@@ -20,27 +19,11 @@ import '../models/program_day.dart';
 import '../models/program_session.dart';
 import '../models/program_week.dart';
 import '../providers/program_detail_provider.dart';
-import '../utils/parsed_program_set.dart';
 import '../../../shared/widgets/responsive_layout.dart';
 import '../../../shared/widgets/auto_save_field.dart';
 import '../widgets/add_day_dialog.dart';
 import 'edit/program_edit_actions.dart';
 import '../../../shared/widgets/load_failure.dart';
-
-// SetEditor is shared with the workouts feature, so its "Add sets (%)"
-// callback speaks ParsedSet regardless of caller; convert 1:1 to this
-// feature's ParsedProgramSet before handing it to ProgramDetailNotifier.
-ParsedProgramSet _toParsedProgramSet(ParsedSet p) =>
-    ParsedProgramSet(
-      p.targetReps,
-      p.percentage,
-      basisExerciseId: p.basisExerciseId,
-      targetRepsMax: p.targetRepsMax,
-      percentageMax: p.percentageMax,
-      rpeMin: p.rpeMin,
-      rpeMax: p.rpeMax,
-      setType: p.setType,
-    );
 
 class ProgramEditScreen extends ConsumerStatefulWidget {
   const ProgramEditScreen({super.key, required this.programId});
@@ -339,13 +322,7 @@ class _DayCard extends ConsumerWidget {
                     exerciseDistanceUnit: ex.distanceUnit,
                     currentExerciseId: ex.exerciseId,
                     currentExerciseName: ex.exerciseName,
-                    onAddPercentageSets: (parsed) => notifier.addPercentageSets(
-                      ex.id,
-                      [
-                        for (final p in parsed)
-                          _toParsedProgramSet(p),
-                      ],
-                    ),
+                    onAddPercentageSets: (parsed) => notifier.addPercentageSets(ex.id, parsed),
                     onAddAbsoluteSets: (batch) => notifier.addAbsoluteSets(ex.id, batch),
                     onReplaceGroup: notifier.replaceSetGroup,
                     onReorderSets: (orderedIds) =>
