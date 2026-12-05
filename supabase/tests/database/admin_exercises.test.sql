@@ -4,7 +4,7 @@
 --   supabase test db        # local stack only; never --linked
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(33);
+select plan(45);
 
 create temp table u on commit drop as
 select (select id from auth.users where email = 'a@a.com') as a,
@@ -82,6 +82,43 @@ select throws_like($$ select public.admin_update_exercise((select id from create
   'duplicate:%', 'a rename onto another exercise''s name is refused');
 
 -- ---------------------------------------------------------------------------
+-- Set defaults (20261205220804_catalog_set_defaults.sql)
+-- ---------------------------------------------------------------------------
+
+select throws_like($$ select public.admin_update_exercise((select id from created), 'Dude Pull Station', '{}', 'time', 'time') $$,
+  'invalid_input: the score has to be a different measure%', 'a score equal to the measure is refused');
+select throws_like($$ select public.admin_update_exercise((select id from created), 'Dude Pull Station', '{}', null, 'reps') $$,
+  'invalid_input: the score has to be a different measure%', 'a reps score on a reps exercise is refused');
+select throws_like($$ select public.admin_update_exercise((select id from created), 'Dude Pull Station', '{}', 'laps') $$,
+  'invalid_input: a measure is%', 'an unknown measure is refused');
+select throws_like($$ select public.admin_update_exercise((select id from created), 'Dude Pull Station', '{}', null, null, 'heavy') $$,
+  'invalid_input: a load is%', 'an unknown load is refused');
+select throws_like($$ select public.admin_update_exercise((select id from created), 'Dude Pull Station', '{}', null, null, null, 'furlongs') $$,
+  'invalid_input: a distance unit is%', 'an unknown distance unit is refused');
+
+select lives_ok($$ select public.admin_update_exercise((select id from created), 'Dude Pull Station',
+  array['Dude Pulls', 'Dude Pull Machine'], 'distance', 'time', 'none', 'metric') $$,
+  'an admin can set an exercise''s defaults');
+select is((select array[default_measure, default_score_measure, default_load, distance_unit]
+           from public.exercises where id = (select id from created)),
+  array['distance', 'time', 'none', 'metric'], 'the defaults are saved');
+select is(pg_temp.audits('exercise_updated', (select id from created)), 2, 'changing only the defaults is audited');
+select is((select details -> 'defaults' ->> 'measure' from public.admin_audit_log
+           where action = 'exercise_updated' and details ->> 'exercise_id' = (select id from created)::text
+           order by details -> 'defaults' ->> 'measure' nulls last limit 1),
+  'distance', 'the audit row records the new defaults');
+select is((select array[default_measure, default_load, distance_unit]
+           from public.admin_list_exercises('dude pull station') where slug = 'dude_pull_machine'),
+  array['distance', 'none', 'metric'], 'the admin list returns the defaults');
+
+create temp table bike on commit drop as
+select * from public.admin_create_exercise('dude_bike', 'Dude Bike', '{}', 'calories', null, 'none');
+grant select on bike to authenticated;
+select is((select array[default_measure, default_load] from public.exercises where id = (select id from bike)),
+  array['calories', 'none'], 'an exercise can be created with defaults');
+select lives_ok($$ select public.admin_delete_exercise((select id from bike)) $$, 'and deleted again');
+
+-- ---------------------------------------------------------------------------
 -- Retiring and restoring
 -- ---------------------------------------------------------------------------
 
@@ -115,7 +152,7 @@ select is((select count(*)::int from public.exercises where id = (select id from
 
 select ok(public.admin_export_exercises() like '-- The official exercise catalog%', 'the export is the catalog file');
 select ok(strpos(public.admin_export_exercises(),
-  $x$  ('dude_pull_machine', 'Dude Pull Station', array['Dude Pulls', 'Dude Pull Machine'], null)$x$) > 0,
+  $x$  ('dude_pull_machine', 'Dude Pull Station', array['Dude Pulls', 'Dude Pull Machine'], null, 'distance', 'time', 'none', 'metric')$x$) > 0,
   'the export includes changes made here');
 
 select * from finish();

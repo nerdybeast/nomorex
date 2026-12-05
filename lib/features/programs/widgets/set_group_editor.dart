@@ -243,6 +243,8 @@ class _SetGroupEditorState extends ConsumerState<SetGroupEditor> {
                   distanceUnit: _distanceUnit,
                   prefill: addSheetPrefill(_editableSets, percentage: false, exercise: thisExercise),
                   onSubmit: (batch) => _notifier.addAbsoluteSets(_exercise.id, batch).catchError((_) => _failed()),
+                  defaults: thisExercise?.defaults,
+                  onRememberDefaults: rememberDefaultsFor(ref, thisExercise),
                 ),
                 icon: const Icon(Icons.fitness_center, size: 18),
                 label: const Text('Add weight sets'),

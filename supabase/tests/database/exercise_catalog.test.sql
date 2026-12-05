@@ -5,7 +5,7 @@
 --   supabase test db        # local stack only; never --linked
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(39);
+select plan(48);
 
 create temp table t on commit drop as
 select (select id from auth.users where email = 'a@a.com') as a,
@@ -95,6 +95,38 @@ select throws_ok($$ insert into public.exercises (slug, name, is_predefined) val
 update public.exercises set name = 'Hacked' where slug = 'clean_and_jerk';
 select is((select name from public.exercises where slug = 'clean_and_jerk'), 'Clean & Jerk',
   'a user cannot rename an official exercise');
+
+-- Set defaults: a lifter sets them on their own exercises, never official ones.
+insert into public.exercises (name, user_id, is_predefined) values ('pgTAP Hill Sprint', (select b from t), false);
+update public.exercises set default_measure = 'distance', default_score_measure = 'time', default_load = 'none'
+where name = 'pgTAP Hill Sprint';
+select is((select array[default_measure, default_score_measure, default_load] from public.exercises
+           where name = 'pgTAP Hill Sprint'),
+  array['distance', 'time', 'none'], 'a lifter can set defaults on their own exercise');
+update public.exercises set default_measure = 'reps' where slug = 'assault_bike';
+select is((select default_measure from public.exercises where slug = 'assault_bike'), 'calories',
+  'a lifter cannot change an official exercise''s defaults');
+select throws_ok($$ update public.exercises set default_score_measure = 'distance' where name = 'pgTAP Hill Sprint' $$,
+  '23514', null, 'a score equal to the measure is refused on a custom exercise too');
+
+-- ---------------------------------------------------------------------------
+-- Set defaults the catalog file sets (20261205220804_catalog_set_defaults.sql)
+-- ---------------------------------------------------------------------------
+
+select is((select array[default_measure, default_load] from public.exercises where slug = 'assault_bike'),
+  array['calories', 'none'], 'Assault Bike starts on calories with no load');
+select is((select array[default_measure, default_score_measure, default_load, distance_unit]
+           from public.exercises where slug = 'row_erg'),
+  array['distance', 'time', 'none', 'metric'], 'Row Erg is meters for time, pinned to metric');
+select is((select array_agg(slug order by slug) from public.exercises
+           where is_predefined and distance_unit = 'metric'),
+  array['bike_erg', 'row_erg', 'ski_erg'], 'only the ergs pin a distance unit');
+select is((select array[default_measure, default_load] from public.exercises where slug = 'plank'),
+  array['time', 'none'], 'Plank starts on time');
+select is((select array_agg(distinct default_load) from public.exercises where slug like '%carry' or slug = 'sled_push'),
+  array['weighted'], 'carries and the sled keep a load');
+select is((select count(*)::int from public.exercises where slug like '%carry' and default_measure is distinct from 'distance'),
+  0, 'every carry is by distance');
 
 -- ---------------------------------------------------------------------------
 -- Matching (as b)

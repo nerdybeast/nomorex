@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nomorex/core/utils/distance_converter.dart';
 import 'package:nomorex/features/exercises/models/exercise.dart';
+import 'package:nomorex/features/exercises/models/exercise_defaults.dart';
 import 'package:nomorex/features/exercises/providers/exercises_provider.dart';
 import 'package:nomorex/features/profile/providers/profile_provider.dart';
 import 'package:nomorex/features/workouts/providers/one_rep_max_provider.dart';
@@ -17,10 +18,14 @@ import 'package:nomorex/shared/models/set_measure.dart';
 // the weight sheet, no load at all.
 
 class _Exercises extends ExercisesNotifier {
-  _Exercises(this.rows);
+  _Exercises(this.rows, [this.remembered]);
   final List<Exercise> rows;
+  final List<(String, ExerciseDefaults)>? remembered;
   @override
   Future<List<Exercise>> build() async => rows;
+  @override
+  Future<void> setCustomDefaults(String exerciseId, ExerciseDefaults defaults) async =>
+      remembered?.add((exerciseId, defaults));
 }
 
 typedef _Replace = (List<String>, int, Map<String, Object?>);
@@ -29,14 +34,16 @@ Future<void> _pump(
   WidgetTester tester, {
   List<EditableSetRow> sets = const [],
   List<Exercise> exercises = const [],
+  List<(String, ExerciseDefaults)>? remembered,
   DistanceUnit distanceUnit = DistanceUnit.metric,
+  DistanceUnit? exerciseDistanceUnit,
   void Function(AbsoluteSetBatch)? onAbs,
   void Function(List<ParsedSet>)? onPct,
   void Function(_Replace)? onReplace,
 }) async {
   await tester.pumpWidget(ProviderScope(
     overrides: [
-      exercisesProvider.overrideWith(() => _Exercises(exercises)),
+      exercisesProvider.overrideWith(() => _Exercises(exercises, remembered)),
       oneRepMaxProvider.overrideWith((ref) async => const <String, OneRepMax>{}),
       oneRepMaxByNameProvider.overrideWith((ref) async => const <String, OneRepMax>{}),
       distanceUnitProvider.overrideWithValue(distanceUnit),
@@ -49,6 +56,7 @@ Future<void> _pump(
             unit: 'kg',
             currentExerciseId: 'e1',
             currentExerciseName: 'Assault Bike',
+            exerciseDistanceUnit: exerciseDistanceUnit,
             onAddPercentageSets: (p) async => onPct?.call(p),
             onAddAbsoluteSets: (b) async => onAbs?.call(b),
             onReplaceGroup: (ids, count, rx) async => onReplace?.call((ids, count, rx)),
@@ -203,6 +211,115 @@ void main() {
 
     expect(_preview(tester), '1 × 10 cal');
     expect(find.text('Weight (kg)'), findsNothing);
+  });
+
+  group('catalog defaults (#219)', () {
+    // As supabase/catalog/official_exercises.sql sets them.
+    const assaultBike = Exercise(id: 'e1', name: 'Assault Bike', isPredefined: true,
+        defaultMeasure: SetMeasure.calories, defaultLoad: 'none');
+    const rowErg = Exercise(id: 'e1', name: 'Row Erg', isPredefined: true, defaultMeasure: SetMeasure.distance,
+        defaultScoreMeasure: SetMeasure.time, defaultLoad: 'none', distanceUnit: DistanceUnit.metric);
+    const plank = Exercise(id: 'e1', name: 'Plank', isPredefined: true, defaultMeasure: SetMeasure.time, defaultLoad: 'none');
+    const carry = Exercise(id: 'e1', name: 'Farmer Carry', isPredefined: true,
+        defaultMeasure: SetMeasure.distance, defaultLoad: 'weighted');
+
+    testWidgets('Assault Bike opens on calories with no load', (tester) async {
+      await _pump(tester, exercises: const [assaultBike]);
+      await _tap(tester, find.text('Add sets (weight)'));
+      expect(_preview(tester), '1 × 10 cal');
+      expect(find.text('Weight (kg)'), findsNothing);
+    });
+
+    testWidgets('Row Erg opens on meters for time, and stays in meters for an imperial lifter', (tester) async {
+      AbsoluteSetBatch? batch;
+      // The screens pass the exercise's own unit, as they read it with the workout.
+      await _pump(tester,
+          exercises: const [rowErg],
+          distanceUnit: DistanceUnit.imperial,
+          exerciseDistanceUnit: rowErg.distanceUnit,
+          onAbs: (b) => batch = b);
+      await _tap(tester, find.text('Add sets (weight)'));
+      expect(_preview(tester), '1 × 500 m · for time');
+      expect(find.text('Weight (kg)'), findsNothing);
+      await tester.tap(find.byKey(const Key('set_editor_add')));
+      await tester.pumpAndSettle();
+      expect((batch!.target.measure, batch!.target.amount, batch!.target.score), (SetMeasure.distance, 500.0, SetMeasure.time));
+    });
+
+    testWidgets('Plank opens on time with no load', (tester) async {
+      await _pump(tester, exercises: const [plank]);
+      await _tap(tester, find.text('Add sets (weight)'));
+      expect(find.byKey(const Key('set_editor_amount')), findsOneWidget);
+      expect(_preview(tester), isNot(contains('reps')));
+      expect(find.text('Weight (kg)'), findsNothing);
+    });
+
+    testWidgets('a carry opens on distance and keeps its load', (tester) async {
+      await _pump(tester, exercises: const [carry]);
+      await _tap(tester, find.text('Add sets (weight)'));
+      expect(_preview(tester), startsWith('1 × 500 m @'));
+      expect(find.text('Weight (kg)'), findsOneWidget);
+    });
+
+    testWidgets("an official exercise never offers to remember the lifter's choice", (tester) async {
+      await _pump(tester, exercises: const [assaultBike]);
+      await _tap(tester, find.text('Add sets (weight)'));
+      await _tapKey(tester, 'set_editor_measure_time');
+      expect(find.byKey(const Key('set_editor_remember_defaults')), findsNothing);
+    });
+  });
+
+  group("a custom exercise's defaults", () {
+    const mine = Exercise(id: 'e1', name: 'Hill Sprint', isPredefined: false, userId: 'u1');
+
+    testWidgets('are offered once the choice differs, and saved only when switched on', (tester) async {
+      final remembered = <(String, ExerciseDefaults)>[];
+      AbsoluteSetBatch? batch;
+      await _pump(tester, exercises: const [mine], remembered: remembered, onAbs: (b) => batch = b);
+      await _tap(tester, find.text('Add sets (weight)'));
+      expect(find.byKey(const Key('set_editor_remember_defaults')), findsNothing, reason: 'reps × weight is the default');
+
+      await _tapKey(tester, 'set_editor_measure_distance');
+      await _tapKey(tester, 'set_editor_score_switch');
+      await _tapKey(tester, 'set_editor_load_none');
+      await tester.ensureVisible(find.byKey(const Key('set_editor_remember_defaults')));
+      await tester.pumpAndSettle();
+      expect(find.text('Start Assault Bike sets like this'), findsOneWidget);
+      expect(find.text('Distance for time · no load'), findsOneWidget);
+      await _tapKey(tester, 'set_editor_remember_defaults');
+
+      await tester.tap(find.byKey(const Key('set_editor_add')));
+      await tester.pumpAndSettle();
+      expect(batch, isNotNull);
+      expect(remembered.single, ('e1', const ExerciseDefaults(measure: SetMeasure.distance, score: SetMeasure.time, load: 'none')));
+    });
+
+    testWidgets('left off, nothing is saved', (tester) async {
+      final remembered = <(String, ExerciseDefaults)>[];
+      await _pump(tester, exercises: const [mine], remembered: remembered);
+      await _tap(tester, find.text('Add sets (weight)'));
+      await _tapKey(tester, 'set_editor_measure_calories');
+      expect(find.byKey(const Key('set_editor_remember_defaults')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('set_editor_add')));
+      await tester.pumpAndSettle();
+      expect(remembered, isEmpty);
+    });
+
+    testWidgets('going back to reps × weight on one that has defaults offers to clear them', (tester) async {
+      final remembered = <(String, ExerciseDefaults)>[];
+      await _pump(tester, remembered: remembered, exercises: const [
+        Exercise(id: 'e1', name: 'Hill Sprint', isPredefined: false, defaultMeasure: SetMeasure.time, defaultLoad: 'none'),
+      ]);
+      await _tap(tester, find.text('Add sets (weight)'));
+      expect(find.byKey(const Key('set_editor_remember_defaults')), findsNothing, reason: 'it opened on its defaults');
+      await _tapKey(tester, 'set_editor_measure_reps');
+      await _tapKey(tester, 'set_editor_load_weight');
+      expect(find.text('Reps × weight'), findsOneWidget);
+      await _tapKey(tester, 'set_editor_remember_defaults');
+      await tester.tap(find.byKey(const Key('set_editor_add')));
+      await tester.pumpAndSettle();
+      expect(remembered.single.$2, ExerciseDefaults.none);
+    });
   });
 
   group('editing a group', () {

@@ -1,6 +1,7 @@
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/exercise.dart';
+import '../models/exercise_defaults.dart';
 import '../utils/exercise_match.dart';
 import '../../../features/auth/providers/auth_provider.dart';
 
@@ -44,6 +45,19 @@ class ExercisesNotifier extends _$ExercisesNotifier {
     await future;
 
     return Exercise.fromJson(response);
+  }
+
+  /// Saves what the Add sets sheet starts on for one of the lifter's own
+  /// exercises. RLS refuses an official one (only admins set those, through
+  /// Admin → Exercises).
+  Future<void> setCustomDefaults(String exerciseId, ExerciseDefaults defaults) async {
+    await Supabase.instance.client
+        .from('exercises')
+        .update(defaults.valid.toColumns())
+        .eq('id', exerciseId)
+        .eq('is_predefined', false);
+    ref.invalidateSelf();
+    await future;
   }
 
   /// The exercise in the viewer's catalog that [name] refers to — an official

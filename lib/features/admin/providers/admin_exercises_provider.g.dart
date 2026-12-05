@@ -197,7 +197,7 @@ final class AdminExerciseActionsNotifierProvider
 }
 
 String _$adminExerciseActionsNotifierHash() =>
-    r'1e33fe6412be7b62680eee0dd0a2dc105b7bda85';
+    r'7702196f4f6179f2f8ab9cf4ad8393d3d91177d1';
 
 /// Creates, edits, retires, restores, deletes and exports official exercises.
 /// Loading while a change is saved; each change rethrows on failure after

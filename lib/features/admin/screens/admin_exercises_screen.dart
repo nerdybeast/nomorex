@@ -5,9 +5,12 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/distance_converter.dart';
 import '../../../core/utils/exercise_name.dart';
+import '../../../shared/models/set_measure.dart';
 import '../../../shared/widgets/confirm_dialog.dart';
 import '../../../shared/widgets/list_group.dart';
+import '../../exercises/models/exercise_defaults.dart';
 import '../models/admin_exercise.dart';
 import '../providers/admin_exercises_provider.dart';
 import '../utils/admin_error.dart';
@@ -60,7 +63,8 @@ class _AdminExercisesScreenState extends ConsumerState<AdminExercisesScreen> {
     final name = await showExerciseFormDialog(
       context,
       onSave: (form) async {
-        final existing = await _actions.create(slug: form.slug, name: form.name, aliases: form.aliases);
+        final existing =
+            await _actions.create(slug: form.slug, name: form.name, aliases: form.aliases, defaults: form.defaults);
         return existing;
       },
     );
@@ -77,7 +81,7 @@ class _AdminExercisesScreenState extends ConsumerState<AdminExercisesScreen> {
       context,
       exercise: exercise,
       onSave: (form) async {
-        await _actions.edit(exercise.id, name: form.name, aliases: form.aliases);
+        await _actions.edit(exercise.id, name: form.name, aliases: form.aliases, defaults: form.defaults);
         return 0;
       },
     );
@@ -342,6 +346,8 @@ class _ExerciseRow extends StatelessWidget {
                 Text(exercise.name, style: Theme.of(context).textTheme.bodyLarge),
                 Text(exercise.slug, style: tokens.weightXs.copyWith(color: tokens.fg3)),
                 if (exercise.aliases.isNotEmpty) Text('Also: ${exercise.aliases.join(', ')}', style: small),
+                if (exercise.defaults.summary case final d?)
+                  Text('Sets: $d', key: ValueKey('admin_exercise_defaults_${exercise.slug}'), style: small),
                 Text(usage, style: small),
               ],
             ),
@@ -375,7 +381,7 @@ class _ExerciseRow extends StatelessWidget {
 }
 
 /// What the add/edit form saves. [slug] is ignored when editing.
-typedef ExerciseForm = ({String slug, String name, List<String> aliases});
+typedef ExerciseForm = ({String slug, String name, List<String> aliases, ExerciseDefaults defaults});
 
 /// The add form (no [exercise]) or the edit form. [onSave] does the save and
 /// returns a number for the caller (lifters with a same-named custom exercise,
@@ -405,6 +411,7 @@ class _ExerciseFormDialogState extends State<_ExerciseFormDialog> {
   late final _name = TextEditingController(text: widget.exercise?.name ?? '');
   late final _slug = TextEditingController(text: widget.exercise?.slug ?? '');
   late final _aliases = TextEditingController(text: widget.exercise?.aliases.join(', ') ?? '');
+  late var _defaults = widget.exercise?.defaults ?? ExerciseDefaults.none;
 
   /// The slug follows the name until the admin types in it.
   bool _slugEdited = false;
@@ -475,7 +482,9 @@ class _ExerciseFormDialogState extends State<_ExerciseFormDialog> {
     });
     final name = _name.text.trim().replaceAll(RegExp(r'\s+'), ' ');
     try {
-      final n = await widget.onSave((slug: _slug.text.trim(), name: name, aliases: parseAliases(_aliases.text)));
+      final n = await widget.onSave(
+        (slug: _slug.text.trim(), name: name, aliases: parseAliases(_aliases.text), defaults: _defaults.valid),
+      );
       if (mounted) Navigator.of(context).pop((name, n));
     } catch (e) {
       if (!mounted) return;
@@ -540,6 +549,12 @@ class _ExerciseFormDialogState extends State<_ExerciseFormDialog> {
                 key: const Key('admin_exercise_aliases_help'),
                 style: help,
               ),
+              const SizedBox(height: 20),
+              Text('Adding sets', style: theme.textTheme.titleSmall),
+              const SizedBox(height: 4),
+              Text('What the Add sets sheet starts on for this exercise. Lifters can change it per set.', style: help),
+              const SizedBox(height: 12),
+              ExerciseDefaultsFields(value: _defaults, onChanged: (d) => setState(() => _defaults = d)),
               if (_error != null) ...[
                 const SizedBox(height: 12),
                 Text(_error!, key: const Key('admin_exercise_error'), style: TextStyle(color: theme.colorScheme.error)),
@@ -619,3 +634,82 @@ Future<void> showCatalogExportDialog(BuildContext context, String text) => showD
         );
       },
     );
+
+/// The four set defaults as dropdowns: the measure, a score, the load and the
+/// distance unit. Reps and weighted are the plain defaults and save as null
+/// on a reps exercise; a score equal to the measure is cleared when the
+/// measure changes.
+class ExerciseDefaultsFields extends StatelessWidget {
+  const ExerciseDefaultsFields({super.key, required this.value, required this.onChanged});
+
+  final ExerciseDefaults value;
+  final ValueChanged<ExerciseDefaults> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final measure = value.effectiveMeasure;
+    final load = value.load ?? 'weighted';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        DropdownButtonFormField<SetMeasure>(
+          key: const Key('admin_exercise_measure'),
+          initialValue: measure,
+          decoration: const InputDecoration(labelText: 'Measured in'),
+          items: [for (final m in SetMeasure.values) DropdownMenuItem(value: m, child: Text(m.label))],
+          onChanged: (m) {
+            if (m == null) return;
+            final measure = m == SetMeasure.reps ? null : m;
+            var next = value.copyWith(measure: measure);
+            // weighted is the plain default only on a reps exercise.
+            if (measure == null && next.load == 'weighted') next = next.copyWith(load: null);
+            if (measure != null && next.load == null) next = next.copyWith(load: 'weighted');
+            onChanged(next.valid);
+          },
+        ),
+        const SizedBox(height: 12),
+        DropdownButtonFormField<SetMeasure?>(
+          // Rebuilt when the measure changes, since its choices do.
+          key: ValueKey('admin_exercise_score_${measure.dbValue}'),
+          initialValue: value.score,
+          decoration: const InputDecoration(labelText: 'Score'),
+          items: [
+            const DropdownMenuItem<SetMeasure?>(value: null, child: Text('None')),
+            for (final m in SetMeasure.values)
+              if (m != measure) DropdownMenuItem<SetMeasure?>(value: m, child: Text(m.scoreLabel)),
+          ],
+          onChanged: (m) => onChanged(value.copyWith(score: m)),
+        ),
+        const SizedBox(height: 12),
+        DropdownButtonFormField<String>(
+          key: const Key('admin_exercise_load'),
+          initialValue: load,
+          decoration: const InputDecoration(labelText: 'Load'),
+          items: const [
+            DropdownMenuItem(value: 'weighted', child: Text('Weighted')),
+            DropdownMenuItem(value: 'bodyweight', child: Text('Bodyweight')),
+            DropdownMenuItem(value: 'none', child: Text('No load')),
+          ],
+          onChanged: (l) => onChanged(
+            value.copyWith(load: l == 'weighted' && value.measure == null ? null : l),
+          ),
+        ),
+        const SizedBox(height: 12),
+        DropdownButtonFormField<DistanceUnit?>(
+          key: const Key('admin_exercise_distance_unit'),
+          initialValue: value.distanceUnit,
+          decoration: const InputDecoration(
+            labelText: 'Distance unit',
+            helperText: "Ergs read in meters whatever the lifter's unit",
+          ),
+          items: const [
+            DropdownMenuItem<DistanceUnit?>(value: null, child: Text("The lifter's")),
+            DropdownMenuItem<DistanceUnit?>(value: DistanceUnit.metric, child: Text('Always metric')),
+            DropdownMenuItem<DistanceUnit?>(value: DistanceUnit.imperial, child: Text('Always imperial')),
+          ],
+          onChanged: (u) => onChanged(value.copyWith(distanceUnit: u)),
+        ),
+      ],
+    );
+  }
+}

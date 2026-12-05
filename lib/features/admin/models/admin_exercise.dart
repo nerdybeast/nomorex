@@ -1,3 +1,5 @@
+import '../../exercises/models/exercise_defaults.dart';
+
 /// One official exercise as the admin Exercises screen lists it
 /// (`admin_list_exercises`).
 class AdminExercise {
@@ -8,6 +10,7 @@ class AdminExercise {
     required this.aliases,
     required this.usageCount,
     this.retiredAt,
+    this.defaults = ExerciseDefaults.none,
   });
 
   final String id;
@@ -22,6 +25,9 @@ class AdminExercise {
   final int usageCount;
   final DateTime? retiredAt;
 
+  /// What the Add sets sheet starts on for it, and its distance unit.
+  final ExerciseDefaults defaults;
+
   bool get isRetired => retiredAt != null;
   bool get canDelete => usageCount == 0;
 
@@ -32,6 +38,7 @@ class AdminExercise {
         aliases: [for (final a in (json['aliases'] as List?) ?? const []) a as String],
         usageCount: (json['usage_count'] as num).toInt(),
         retiredAt: json['retired_at'] == null ? null : DateTime.parse(json['retired_at'] as String),
+        defaults: ExerciseDefaults.fromJson(json),
       );
 }
 
