@@ -549,7 +549,7 @@ class _ExerciseCard extends StatelessWidget {
   }
 }
 
-class _SetTile extends StatelessWidget {
+class _SetTile extends ConsumerWidget {
   const _SetTile({
     required this.set,
     required this.basisExerciseId,
@@ -585,10 +585,11 @@ class _SetTile extends StatelessWidget {
   final void Function(String setId, LoggedSet logged)? onLog;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final canLog = interactive && onLog != null;
     final prescribedKg = prescribedWeightKg(set, oneRepMax);
-    final showChip = canLog || loggedSummary(set, unit, prescribedKg) != null;
+    final distanceUnit = distanceUnitFor(exerciseDistanceUnit, ref.watch(distanceUnitProvider));
+    final showChip = canLog || loggedSummary(set, unit, prescribedKg, distanceUnit: distanceUnit) != null;
     // No checkbox: a set nobody logs is saved as prescribed when the
     // workout finishes, so the log chip is the only control. It sits beside
     // the set's text, not inside a ListTile, which would merge it into one
@@ -614,6 +615,7 @@ class _SetTile extends StatelessWidget {
                 unit: unit,
                 setLabel: setLabel,
                 prescribedKg: prescribedKg,
+                distanceUnit: distanceUnit,
                 onLog: canLog ? (logged) => onLog!(set.id, logged) : null,
               )
             : null,

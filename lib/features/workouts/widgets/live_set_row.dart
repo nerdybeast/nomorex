@@ -4,6 +4,8 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/distance_converter.dart';
 import '../../../core/utils/percent_range.dart';
 import '../../../core/utils/rpe.dart';
+import '../../../core/utils/set_time_format.dart';
+import '../../../shared/models/set_measure.dart';
 import '../../../core/utils/weight_converter.dart';
 import '../../../shared/models/one_rep_max.dart';
 import '../../../shared/widgets/number_stepper_field.dart';
@@ -207,17 +209,43 @@ String logUnit(String unit) => unit == 'lbs' ? 'lbs' : 'kg';
 /// "RPE 9"). Null for a set not logged yet, and for one done exactly as
 /// prescribed. [prescribedKg] is the load the set prescribes
 /// ([prescribedWeightKg]).
-String? loggedSummary(WorkoutSet set, String unit, double? prescribedKg) {
+///
+/// A time, distance or calories set reads the same way in its own measure,
+/// with its score and anything else recorded after it: "500 m · 1:42",
+/// "1:00 · 21 cal", "40 m @ 36 kg". Distances are in [distanceUnit].
+String? loggedSummary(
+  WorkoutSet set,
+  String unit,
+  double? prescribedKg, {
+  DistanceUnit distanceUnit = DistanceUnit.metric,
+}) {
   if (set.isSkipped) return 'Skipped';
   if (!set.isDone) return null;
   final r = setResultOf(set, prescribedKg);
   final reps = r.reps;
   final showLoad = r.weightKg != null && (isOpenLoad(set.weightMode) || r.weightChanged);
+  final load = showLoad ? formatWeightForPreference(r.weightKg!, unit) : null;
+  final extras = [for (final (m, v) in recordedExtras(set)) formatMeasureValue(m, v, distanceUnit)];
+  final String? main;
+  if (set.measure.isReps) {
+    main = load != null
+        ? '${reps ?? '?'} × $load'
+        : (r.repsDiffer(set) && reps != null)
+            ? (set.targetRepsMax == null ? '$reps/${set.targetReps}' : pluralize(reps, 'rep'))
+            : null;
+  } else {
+    // The amount leads whenever anything else is said, so "1:42" reads as
+    // the time for this distance.
+    final amount = r.amount == null ? '?' : formatMeasureValue(set.measure, r.amount!, distanceUnit);
+    main = load != null
+        ? '$amount @ $load'
+        : (r.amountDiffers(set) || extras.isNotEmpty)
+            ? amount
+            : null;
+  }
   final parts = <String>[
-    if (showLoad)
-      '${reps ?? '?'} × ${formatWeightForPreference(r.weightKg!, unit)}'
-    else if (r.repsDiffer(set) && reps != null)
-      set.targetRepsMax == null ? '$reps/${set.targetReps}' : pluralize(reps, 'rep'),
+    ?main,
+    ...extras,
     if (r.rpe case final rpe?) 'RPE ${formatRpe(rpe)}',
   ];
   return parts.isEmpty ? null : parts.join(' · ');
@@ -296,10 +324,14 @@ class LogSetChip extends StatelessWidget {
     required this.setLabel,
     required this.prescribedKg,
     required this.onLog,
+    this.distanceUnit = DistanceUnit.metric,
   });
 
   final WorkoutSet set;
   final String unit;
+
+  /// The unit this set's distances read in.
+  final DistanceUnit distanceUnit;
 
   /// How the set is announced in the chip's name, e.g. "Warm-up set 2".
   final String setLabel;
@@ -313,7 +345,7 @@ class LogSetChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = NomorexTokens.of(context);
-    final summary = loggedSummary(set, unit, prescribedKg);
+    final summary = loggedSummary(set, unit, prescribedKg, distanceUnit: distanceUnit);
     if (onLog == null) {
       if (summary == null) return const SizedBox.shrink();
       return Text(summary, key: ValueKey('set_log_${set.id}'), style: tokens.weightSm.copyWith(color: tokens.fg2));
@@ -353,6 +385,7 @@ class LogSetChip extends StatelessWidget {
               unit: unit,
               setLabel: setLabel,
               prescribedKg: prescribedKg,
+              distanceUnit: distanceUnit,
             );
             if (result != null) onLog!(result);
           },
@@ -381,26 +414,43 @@ enum LogAction {
   clear,
 }
 
-/// What the log sheet hands back. Weights in kg.
+/// What the log sheet hands back. Weights in kg; each measure null when it
+/// wasn't recorded.
 class LoggedSet {
-  const LoggedSet({required this.reps, required this.rpe, this.weightKg}) : action = LogAction.save;
+  const LoggedSet({
+    required this.reps,
+    required this.rpe,
+    this.weightKg,
+    this.durationS,
+    this.distanceM,
+    this.calories,
+  }) : action = LogAction.save;
 
   const LoggedSet.skip()
       : action = LogAction.skip,
         reps = null,
         rpe = null,
-        weightKg = null;
+        weightKg = null,
+        durationS = null,
+        distanceM = null,
+        calories = null;
 
   const LoggedSet.cleared()
       : action = LogAction.clear,
         reps = null,
         rpe = null,
-        weightKg = null;
+        weightKg = null,
+        durationS = null,
+        distanceM = null,
+        calories = null;
 
   final LogAction action;
   final int? reps;
   final double? rpe;
   final double? weightKg;
+  final double? durationS;
+  final double? distanceM;
+  final double? calories;
 }
 
 /// One sheet for everything recorded on a set, starting at the prescription
@@ -411,14 +461,26 @@ class LoggedSet {
 /// the weight differs from the prescription it says by how much and offers
 /// "Use prescribed". The footer skips the set (or un-skips a skipped one)
 /// or saves it. A bottom sheet on a phone, a centered panel wider.
+///
+/// A time, distance or calories set starts at its amount (what was logged,
+/// else the bottom of the target) instead of reps; distances are typed in
+/// [distanceUnit], with a switch between m and km (yd and mi), and an
+/// untouched value keeps its exact meters. A set that names a score shows
+/// its field from the start, at zero, which saves as not recorded. A set
+/// that isn't reps × load also offers "Add time / distance / calories". A
+/// no-load set has no weight at all.
 Future<LoggedSet?> showLogSetSheet(
   BuildContext context, {
   required WorkoutSet set,
   required String unit,
   required String setLabel,
   double? prescribedKg,
+  DistanceUnit distanceUnit = DistanceUnit.metric,
 }) {
   final open = isOpenLoad(set.weightMode);
+  final noLoad = isNoLoad(set.weightMode);
+  final measure = set.measure;
+  final score = set.scoreMeasure;
   final both = unit == 'both';
   // The unit the weight is entered in: the profile's, and switchable with
   // a kg/lbs toggle when it's "both" (never saved back to the profile).
@@ -428,8 +490,32 @@ Future<LoggedSet?> showLogSetSheet(
   // Shown with one decimal at most, as the stepper does.
   double round1(double v) => (v * 10).roundToDouble() / 10;
 
-  var reps = (set.actualReps ?? set.targetReps ?? 1).toDouble();
-  final startKg = set.actualWeightKg ?? (open ? null : prescribedKg);
+  var reps = (set.actualReps ?? set.targetReps ?? (measure.isReps ? 1 : 0)).toDouble();
+  // Reps show on a reps set, one scored for reps, and one that logged them.
+  final showReps = measure.isReps || score == SetMeasure.reps || set.actualReps != null;
+  // The other measures on screen: the set's own, its score, and anything
+  // it already recorded; "Add …" puts more here.
+  final shown = <SetMeasure>{
+    if (!measure.isReps) measure,
+    if (score != null && !score.isReps) score,
+    for (final m in SetMeasure.values)
+      if (!m.isReps && actualOf(set, m) != null) m,
+  };
+  // Seconds and calories; a distance has its own draft.
+  double start(SetMeasure m) => actualOf(set, m) ?? (m == measure ? (set.targetAmount ?? 0) : 0);
+  final amounts = <SetMeasure, double>{
+    SetMeasure.time: start(SetMeasure.time),
+    SetMeasure.calories: start(SetMeasure.calories),
+  };
+  final distance = DistanceDraft(
+    set.actualDistanceM ?? (measure == SetMeasure.distance ? set.targetAmount : null),
+    distanceUnit,
+  );
+  // Extra measures are for a set that isn't reps × load: a bike is often
+  // logged for calories and time.
+  final canAddMeasures = !measure.isReps || noLoad;
+
+  final startKg = noLoad ? null : (set.actualWeightKg ?? (open ? null : prescribedKg));
   double? weight = startKg == null ? (open ? 0 : null) : round1(toDisplay(startKg));
   double? rpe = set.actualRpe;
   final hasLog = set.status != SetStatus.pending;
@@ -469,10 +555,16 @@ Future<LoggedSet?> showLogSetSheet(
       required int decimals,
       required ValueChanged<double> onChanged,
       Widget? labelAction,
+      String Function(double value)? formatValue,
+      double? Function(String text)? parseValue,
+      TextInputType? keyboardType,
     }) =>
         NumberStepperField(
           key: key,
           labelAction: labelAction,
+          formatValue: formatValue,
+          parseValue: parseValue,
+          keyboardType: keyboardType,
           label: label,
           value: value,
           min: min,
@@ -486,11 +578,117 @@ Future<LoggedSet?> showLogSetSheet(
           incrementButtonStyle: tokens.stepperIncrementStyle,
         );
 
+    final loadText = noLoad
+        ? null
+        : open
+            ? kOpenLoadLabel
+            : (prescribedKg != null
+                ? formatWeightForPreference(prescribedKg, unit)
+                : formatPercentTarget(set.percentage, set.percentageMax));
+    final String head;
+    if (measure.isReps) {
+      final r = repsNumber(set.targetReps, set.targetRepsMax);
+      head = loadText == null ? '$r reps' : '$r × $loadText';
+    } else {
+      final t = setTarget(
+        measure: measure,
+        targetAmount: set.targetAmount,
+        targetAmountMax: set.targetAmountMax,
+        distanceUnit: distanceUnit,
+      );
+      head = loadText == null ? t : '$t @ $loadText';
+    }
     final prescribedLine = [
-      '${repsNumber(set.targetReps, set.targetRepsMax)} × '
-          '${open ? kOpenLoadLabel : (prescribedKg != null ? formatWeightForPreference(prescribedKg, unit) : formatPercentTarget(set.percentage, set.percentageMax))}',
+      head,
+      ?score?.scoreLabel,
       ?formatRpeTarget(set.rpeMin, set.rpeMax),
     ].join(' · ');
+
+    // One measure's field: time as a clock, distance in the unit it's
+    // typed in (with the m/km switch), calories as a number. One the lifter
+    // added has a remove button.
+    Widget measureField(SetMeasure m) {
+      final removable = m != measure && m != score;
+      final remove = removable
+          ? IconButton(
+              key: Key('log_set_remove_${m.dbValue}'),
+              tooltip: 'Remove ${m.label.toLowerCase()}',
+              visualDensity: VisualDensity.compact,
+              icon: Icon(Icons.close, size: 18, color: palette.fg3),
+              onPressed: () => setState(() => shown.remove(m)),
+            )
+          : null;
+      return switch (m) {
+        SetMeasure.time => stepper(
+            key: const Key('log_set_time'),
+            label: 'Time',
+            value: amounts[m]!,
+            min: 0,
+            max: 86400,
+            step: 15,
+            decimals: 1,
+            formatValue: formatSetTime,
+            parseValue: parseSetTime,
+            keyboardType: TextInputType.datetime,
+            onChanged: (v) => setState(() => amounts[m] = v),
+            labelAction: remove,
+          ),
+        SetMeasure.calories => stepper(
+            key: const Key('log_set_calories'),
+            label: 'Calories',
+            value: amounts[m]!,
+            min: 0,
+            max: 10000,
+            step: 1,
+            decimals: 0,
+            onChanged: (v) => setState(() => amounts[m] = v),
+            labelAction: remove,
+          ),
+        _ => KeyedSubtree(
+            key: const Key('log_set_distance'),
+            child: stepper(
+              // Rebuilt on a unit switch so the field shows the converted
+              // value.
+              key: ValueKey('log_set_distance_${distance.input.symbol}'),
+              label: 'Distance',
+              value: distance.value,
+              min: 0,
+              step: distance.step,
+              decimals: distance.input.decimals,
+              onChanged: (v) => setState(() => distance.set(v)),
+              labelAction: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  // Just the unit beside the label: the label row also holds
+                  // the stepper's name and has no room for more.
+                  TextButton.icon(
+                    key: const Key('log_set_distance_unit'),
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      minimumSize: const Size(0, 32),
+                    ),
+                    onPressed: () => setState(distance.toggle),
+                    icon: const Icon(Icons.swap_horiz, size: 16),
+                    label: Tooltip(
+                      message: 'Switch to ${distance.other.symbol}',
+                      child: Text(distance.input.symbol),
+                    ),
+                  ),
+                  ?remove,
+                ],
+              ),
+            ),
+          ),
+      };
+    }
+
+    // The set's own measure first, then its score, then the rest.
+    final order = [
+      measure,
+      if (score != null && score != measure) score,
+      for (final m in SetMeasure.values)
+        if (m != measure && m != score) m,
+    ];
 
     final kgNow = weightKg();
     final changed = kgNow != null && prescribedKg != null && (kgNow - prescribedKg).abs() > kSameLoadToleranceKg;
@@ -538,7 +736,9 @@ Future<LoggedSet?> showLogSetSheet(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                if (weight == null)
+                if (noLoad)
+                  const SizedBox.shrink()
+                else if (weight == null)
                   Align(
                     alignment: Alignment.centerLeft,
                     child: TextButton.icon(
@@ -610,16 +810,39 @@ Future<LoggedSet?> showLogSetSheet(
                       ),
                     ),
                 ],
-                const SizedBox(height: 16),
-                stepper(
-                  key: const Key('log_set_reps'),
-                  label: 'Reps',
-                  value: reps,
-                  min: 0,
-                  step: 1,
-                  decimals: 0,
-                  onChanged: (v) => setState(() => reps = v),
-                ),
+                for (final m in order)
+                  if (m.isReps ? showReps : shown.contains(m)) ...[
+                    const SizedBox(height: 16),
+                    if (m.isReps)
+                      stepper(
+                        key: const Key('log_set_reps'),
+                        label: 'Reps',
+                        value: reps,
+                        min: 0,
+                        step: 1,
+                        decimals: 0,
+                        onChanged: (v) => setState(() => reps = v),
+                      )
+                    else
+                      measureField(m),
+                  ],
+                if (canAddMeasures)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Wrap(
+                      spacing: 4,
+                      children: [
+                        for (final m in const [SetMeasure.time, SetMeasure.distance, SetMeasure.calories])
+                          if (!shown.contains(m))
+                            TextButton.icon(
+                              key: Key('log_set_add_${m.dbValue}'),
+                              onPressed: () => setState(() => shown.add(m)),
+                              icon: const Icon(Icons.add, size: 18),
+                              label: Text('Add ${m.label.toLowerCase()}'),
+                            ),
+                      ],
+                    ),
+                  ),
                 const SizedBox(height: 16),
                 if (rpe == null)
                   Align(
@@ -678,10 +901,23 @@ Future<LoggedSet?> showLogSetSheet(
                   flex: 2,
                   child: FilledButton(
                     key: const Key('log_set_save'),
-                    onPressed: () => Navigator.pop(
-                      ctx,
-                      LoggedSet(reps: reps.round(), rpe: rpe, weightKg: weightKg()),
-                    ),
+                    onPressed: () {
+                      // The set's own amount is saved as entered; a score or
+                      // added measure left at zero wasn't recorded.
+                      double? kept(SetMeasure m, double v) =>
+                          !shown.contains(m) ? null : (m == measure || v > 0 ? v : null);
+                      Navigator.pop(
+                        ctx,
+                        LoggedSet(
+                          reps: !showReps ? null : (measure.isReps || reps > 0 ? reps.round() : null),
+                          rpe: rpe,
+                          weightKg: weightKg(),
+                          durationS: kept(SetMeasure.time, amounts[SetMeasure.time]!),
+                          distanceM: kept(SetMeasure.distance, distance.meters),
+                          calories: kept(SetMeasure.calories, amounts[SetMeasure.calories]!),
+                        ),
+                      );
+                    },
                     child: const Text('Save'),
                   ),
                 ),
@@ -717,7 +953,15 @@ Future<LoggedSet?> showLogSetSheet(
 /// Saves what the log sheet handed back through [notifier]: logs, skips or
 /// clears the set.
 Future<void> applyLoggedSet(WorkoutDetailNotifier notifier, String setId, LoggedSet logged) => switch (logged.action) {
-      LogAction.save => notifier.logSet(setId, reps: logged.reps, rpe: logged.rpe, weightKg: logged.weightKg),
+      LogAction.save => notifier.logSet(
+          setId,
+          reps: logged.reps,
+          rpe: logged.rpe,
+          weightKg: logged.weightKg,
+          durationS: logged.durationS,
+          distanceM: logged.distanceM,
+          calories: logged.calories,
+        ),
       LogAction.skip => notifier.skipSet(setId),
       LogAction.clear => notifier.clearSetLog(setId),
     };

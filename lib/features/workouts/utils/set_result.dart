@@ -1,9 +1,12 @@
+import '../../../core/utils/distance_converter.dart';
 import '../../../shared/models/one_rep_max.dart';
+import '../../../shared/models/set_measure.dart';
 import '../../../shared/models/set_type.dart';
 import '../models/workout.dart';
 import '../models/workout_exercise.dart';
 import '../models/workout_set.dart';
 import 'set_resolver.dart';
+import 'set_target.dart';
 
 /// Within this much of the prescribed load, a logged weight counts as the
 /// prescription: entering 139 lbs for a 63 kg set is 63.05 kg, not a change.
@@ -49,7 +52,13 @@ class SetResult {
     required this.rpe,
     required this.prescribedKg,
     required this.prescribedReps,
+    this.amount,
   });
+
+  /// A time, distance or calories set's amount, in seconds, meters or
+  /// calories: what was logged, else the prescription's bottom (what the
+  /// server fills at the finish). Null on a reps set and a skipped one.
+  final double? amount;
 
   final SetResultKind kind;
   final int? reps;
@@ -75,6 +84,14 @@ class SetResult {
     return reps! < set.targetReps! || reps! > top;
   }
 
+  /// The logged amount falls outside what was prescribed (a range counts
+  /// anything from its bottom to its top as on target).
+  bool amountDiffers(WorkoutSet set) {
+    if (kind != SetResultKind.logged || set.measure.isReps || amount == null || set.targetAmount == null) return false;
+    final top = set.targetAmountMax ?? set.targetAmount!;
+    return amount! < set.targetAmount! - 1e-9 || amount! > top + 1e-9;
+  }
+
   /// Weight × reps, in kg; 0 when either is unknown or the set was skipped.
   double get volumeKg => isSkipped || weightKg == null || reps == null ? 0 : weightKg! * reps!;
 }
@@ -97,12 +114,48 @@ SetResult setResultOf(WorkoutSet set, double? prescribedKg) {
   return SetResult(
     kind: logged ? SetResultKind.logged : SetResultKind.assumed,
     reps: set.actualReps ?? set.targetReps,
-    weightKg: set.actualWeightKg ?? (isOpenLoad(set.weightMode) ? null : prescribedKg),
+    amount: set.measure.isReps ? null : (actualOf(set, set.measure) ?? set.targetAmount),
+    weightKg: set.actualWeightKg ?? (isOpenLoad(set.weightMode) || isNoLoad(set.weightMode) ? null : prescribedKg),
     rpe: set.actualRpe,
     prescribedKg: prescribedKg,
     prescribedReps: set.targetReps,
   );
 }
+
+/// What [set] has recorded in [measure]: logged reps, seconds, meters or
+/// calories, or null.
+double? actualOf(WorkoutSet set, SetMeasure measure) => actualAmountFor(
+      measure,
+      actualReps: set.actualReps,
+      actualDurationS: set.actualDurationS,
+      actualDistanceM: set.actualDistanceM,
+      actualCalories: set.actualCalories,
+    );
+
+/// What [set] recorded besides its own measure, score first: "1:42", or a
+/// time and calories on a distance set. Reps count only on a set that isn't
+/// measured in reps.
+List<(SetMeasure, double)> recordedExtras(WorkoutSet set) {
+  final order = [?set.scoreMeasure, for (final m in SetMeasure.values) if (m != set.scoreMeasure) m];
+  return [
+    for (final m in order)
+      if (m != set.measure)
+        if (actualOf(set, m) case final v?) (m, v),
+  ];
+}
+
+/// A set's score not recorded yet: it names one ("for time") and nothing is
+/// logged in it. The server never fills a score, so finishing leaves it
+/// empty.
+bool scoreMissing(WorkoutSet set) =>
+    !set.isSkipped && set.scoreMeasure != null && actualOf(set, set.scoreMeasure!) == null;
+
+/// "500 m · 1:42": [set]'s amount ([amount], when given) and everything
+/// else it recorded, each in its own unit.
+String measuresLine(WorkoutSet set, DistanceUnit distanceUnit, {double? amount}) => [
+      if (amount != null) formatMeasureValue(set.measure, amount, distanceUnit),
+      for (final (m, v) in recordedExtras(set)) formatMeasureValue(m, v, distanceUnit),
+    ].join(' · ');
 
 /// [prescribedWeightKg] for a set of [exercise], resolving a percentage set
 /// against the viewer's 1RM for its basis lift (by id, then by name).
@@ -167,14 +220,31 @@ Map<String, ResolvedLoad> resolvedPercentageLoads(
 /// A workout's sets counted the way its screens count them: working sets
 /// only, unless an exercise has none (`countedSets`).
 class WorkoutTotals {
-  const WorkoutTotals({required this.total, required this.skipped, required this.volumeKg});
+  const WorkoutTotals({
+    required this.total,
+    required this.skipped,
+    required this.volumeKg,
+    this.distanceM = 0,
+    this.calories = 0,
+    this.distanceUnit,
+  });
 
   final int total;
   final int skipped;
   int get done => total - skipped;
 
-  /// Weight × reps over the sets done, in kg.
+  /// Weight × reps over the sets done, in kg. Sets with no load add
+  /// nothing.
   final double volumeKg;
+
+  /// Meters and calories over the sets done: their own measure, a score, or
+  /// anything else recorded.
+  final double distanceM;
+  final double calories;
+
+  /// The unit every exercise that added distance pins, when they agree (a
+  /// session of rows reads in meters), else null for the lifter's own.
+  final DistanceUnit? distanceUnit;
 }
 
 /// [WorkoutTotals] for [workout]. Percentage loads resolve against the
@@ -188,13 +258,33 @@ WorkoutTotals workoutTotals(
   var total = 0;
   var skipped = 0;
   var volumeKg = 0.0;
+  var distanceM = 0.0;
+  var calories = 0.0;
+  final pinned = <DistanceUnit?>{};
   for (final ex in workout.exercises) {
     for (final s in countedSets(ex.sets, (s) => s.setType)) {
       final r = setResultOf(s, prescribedWeightKgIn(s, ex, byExerciseId: byExerciseId, byExerciseName: byExerciseName));
       total++;
-      if (r.isSkipped) skipped++;
+      if (r.isSkipped) {
+        skipped++;
+        continue;
+      }
       volumeKg += r.volumeKg;
+      double of(SetMeasure m) => s.measure == m ? (r.amount ?? 0) : (actualOf(s, m) ?? 0);
+      final d = of(SetMeasure.distance);
+      if (d > 0) {
+        distanceM += d;
+        pinned.add(ex.distanceUnit);
+      }
+      calories += of(SetMeasure.calories);
     }
   }
-  return WorkoutTotals(total: total, skipped: skipped, volumeKg: volumeKg);
+  return WorkoutTotals(
+    total: total,
+    skipped: skipped,
+    volumeKg: volumeKg,
+    distanceM: distanceM,
+    calories: calories,
+    distanceUnit: pinned.length == 1 ? pinned.single : null,
+  );
 }

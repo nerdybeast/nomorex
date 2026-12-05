@@ -3,11 +3,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/utils/date_formatter.dart';
+import '../../../core/utils/distance_converter.dart';
 import '../../../core/utils/duration_formatter.dart';
 import '../models/workout.dart';
 import '../providers/finished_workouts_provider.dart';
 import '../utils/workout_timer.dart';
 import '../utils/set_result.dart';
+import '../utils/set_target.dart';
 import '../../profile/providers/profile_provider.dart';
 import '../../../core/utils/weight_converter.dart';
 import '../../../shared/widgets/list_group.dart';
@@ -110,9 +112,9 @@ class _WorkoutHistoryScreenState extends ConsumerState<WorkoutHistoryScreen> {
 }
 
 /// One finished session: when, how long, sets done and skipped, and the
-/// total load in the profile's unit, with its notes when it has any. Opens
-/// the session's summary.
-class _HistoryEntryTile extends StatelessWidget {
+/// total load in the profile's unit, distance and calories when it has
+/// them, with its notes when it has any. Opens the session's summary.
+class _HistoryEntryTile extends ConsumerWidget {
   const _HistoryEntryTile({super.key, required this.workout, required this.unit, required this.onTap});
 
   final Workout workout;
@@ -120,7 +122,7 @@ class _HistoryEntryTile extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final notes = workout.sessionNotes?.trim();
     final duration = formatDuration(computeElapsed(
       startedAt: workout.startedAt!,
@@ -142,6 +144,12 @@ class _HistoryEntryTile extends StatelessWidget {
         if (totals.skipped > 0) SummaryInfoChip(Icons.skip_next_outlined, '${totals.skipped} skipped'),
         if (totals.volumeKg > 0)
           SummaryInfoChip(Icons.fitness_center_outlined, formatTotalWeightForPreference(totals.volumeKg, unit)),
+        if (totals.distanceM > 0)
+          SummaryInfoChip(
+            Icons.straighten,
+            formatDistance(totals.distanceM, totals.distanceUnit ?? ref.watch(distanceUnitProvider)),
+          ),
+        if (totals.calories > 0) SummaryInfoChip(Icons.local_fire_department_outlined, formatCaloriesRange(totals.calories, null)),
       ],
       onTap: onTap,
     );

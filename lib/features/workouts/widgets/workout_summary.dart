@@ -27,7 +27,7 @@ import 'live_set_row.dart';
 /// card asking for its weight (saving without it records the reps only).
 /// With [readOnly] (a finished session) it's the record: no note, no card,
 /// no taps, and percentage loads come from what was stored, so pass no 1RMs.
-class WorkoutSummary extends StatelessWidget {
+class WorkoutSummary extends ConsumerWidget {
   const WorkoutSummary({
     super.key,
     required this.workout,
@@ -51,7 +51,7 @@ class WorkoutSummary extends StatelessWidget {
   final bool readOnly;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final tokens = NomorexTokens.of(context);
     final p = tokens.palette;
     final onLog = readOnly ? null : this.onLog;
@@ -75,9 +75,22 @@ class WorkoutSummary extends StatelessWidget {
               for (final l in ls)
                 if (l.needsWeight) l,
           ];
+    // A score nobody recorded: finishing leaves it empty, so say so (it
+    // doesn't stop the finish).
+    final needScore = readOnly
+        ? const <_SummaryLine>[]
+        : [
+            for (final ls in lines.values)
+              for (final l in ls)
+                if (scoreMissing(l.set)) l,
+          ];
     // The total in the profile's unit; with "both", lbs first and kg under
     // it, as weights read everywhere else.
     final volumeUnit = unit == 'both' ? 'lbs' : logUnit(unit);
+    final lifterDistanceUnit = ref.watch(distanceUnitProvider);
+    final totalDistanceUnit = totals.distanceUnit ?? lifterDistanceUnit;
+    // A session of only rows and bikes has no load to total.
+    final showLoad = totals.volumeKg > 0 || (totals.distanceM == 0 && totals.calories == 0);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -87,55 +100,49 @@ class WorkoutSummary extends StatelessWidget {
           cells: [
             ('${totals.done}/${totals.total}', 'Sets done', null),
             ('${totals.skipped}', 'Skipped', null),
-            (
-              formatTotalWeight(totals.volumeKg, volumeUnit).split(' ').first,
-              '$volumeUnit lifted',
-              unit == 'both' ? formatTotalWeight(totals.volumeKg, 'kg') : null,
-            ),
+            if (showLoad)
+              (
+                formatTotalWeight(totals.volumeKg, volumeUnit).split(' ').first,
+                '$volumeUnit lifted',
+                unit == 'both' ? formatTotalWeight(totals.volumeKg, 'kg') : null,
+              ),
+            if (totals.distanceM > 0)
+              (
+                formatDistance(totals.distanceM, totalDistanceUnit).split(' ').first,
+                formatDistance(totals.distanceM, totalDistanceUnit).split(' ').last,
+                null,
+              ),
+            if (totals.calories > 0) (formatCaloriesRange(totals.calories, null).split(' ').first, 'cal', null),
           ],
         ),
         if (needWeight.isNotEmpty) ...[
           const SizedBox(height: 16),
-          DecoratedBox(
+          _NeedsCard(
             key: const Key('finish_needs_weight'),
-            decoration: BoxDecoration(
-              color: p.primarySubtle,
-              border: Border.all(color: p.primaryBorder),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          needWeight.length == 1 ? '1 set needs a weight' : '${needWeight.length} sets need a weight',
-                          style: Theme.of(context).textTheme.titleSmall,
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          '${needWeight.first.exercise.exerciseName} ${needWeight.first.label.toLowerCase()} had no '
-                          'prescribed load. Add the weight you used, or skip it.',
-                          style: tokens.bodySmall.copyWith(color: p.fg1),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  FilledButton(
-                    key: const Key('finish_add_weight'),
-                    style: tokens.secondaryButtonStyle.copyWith(minimumSize: const WidgetStatePropertyAll(Size(64, 40))),
-                    onPressed: onLog == null
-                        ? null
-                        : () => onLog(needWeight.first.set, needWeight.first.label, needWeight.first.prescribedKg),
-                    child: const Text('Add'),
-                  ),
-                ],
-              ),
-            ),
+            buttonKey: const Key('finish_add_weight'),
+            title: needWeight.length == 1 ? '1 set needs a weight' : '${needWeight.length} sets need a weight',
+            body: '${needWeight.first.exercise.exerciseName} ${needWeight.first.label.toLowerCase()} had no '
+                'prescribed load. Add the weight you used, or skip it.',
+            onAdd: onLog == null
+                ? null
+                : () => onLog(needWeight.first.set, needWeight.first.label, needWeight.first.prescribedKg),
+          ),
+        ],
+        if (needScore.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          _NeedsCard(
+            key: const Key('finish_needs_score'),
+            buttonKey: const Key('finish_add_score'),
+            title: () {
+              final measures = {for (final l in needScore) l.set.scoreMeasure!};
+              final what = measures.length == 1 ? _scoreNoun(measures.single) : 'a score';
+              return needScore.length == 1 ? '1 set needs $what' : '${needScore.length} sets need $what';
+            }(),
+            body: '${needScore.first.exercise.exerciseName} ${needScore.first.label.toLowerCase()} is scored '
+                '${needScore.first.set.scoreMeasure!.scoreLabel}. Add yours, or finish without it.',
+            onAdd: onLog == null
+                ? null
+                : () => onLog(needScore.first.set, needScore.first.label, needScore.first.prescribedKg),
           ),
         ],
         if (!readOnly) ...[
@@ -242,23 +249,13 @@ class _SummaryRow extends ConsumerWidget {
     // A time, distance or calories set reads as its amount (what was logged,
     // else the prescription's bottom) and any score recorded with it:
     // "500 m · 1:42". A reps set reads as before.
+    final distanceUnit = distanceUnitFor(line.exercise.distanceUnit, ref.watch(distanceUnitProvider));
     String? amount;
     if (!set.measure.isReps) {
-      final distanceUnit = distanceUnitFor(line.exercise.distanceUnit, ref.watch(distanceUnitProvider));
-      double? actual(SetMeasure m) => actualAmountFor(
-            m,
-            actualReps: set.actualReps,
-            actualDurationS: set.actualDurationS,
-            actualDistanceM: set.actualDistanceM,
-            actualCalories: set.actualCalories,
-          );
-      final value = actual(set.measure) ?? set.targetAmount;
-      final scoreValue = set.scoreMeasure == null ? null : actual(set.scoreMeasure!);
-      amount = [
-        value == null ? '?' : formatMeasureValue(set.measure, value, distanceUnit),
-        if (scoreValue != null) formatMeasureValue(set.scoreMeasure!, scoreValue, distanceUnit),
-      ].join(' · ');
+      amount = r.amount == null ? '?' : measuresLine(set, distanceUnit, amount: r.amount);
     }
+    // What a reps set recorded besides its reps ("50 reps" for time).
+    final extras = set.measure.isReps ? measuresLine(set, distanceUnit) : '';
 
     final String main;
     final TextStyle mainStyle;
@@ -283,6 +280,10 @@ class _SummaryRow extends ConsumerWidget {
       if (r.kind == SetResultKind.assumed && !line.needsWeight) 'as prescribed',
       if (r.weightChanged) 'was ${formatWeightForPreference(r.prescribedKg!, preference)}',
       if (r.repsDiffer(set)) 'target ${set.targetReps}${set.targetRepsMax != null ? '–${set.targetRepsMax}' : ''}',
+      if (r.amountDiffers(set))
+        'target ${setTarget(measure: set.measure, targetAmount: set.targetAmount, targetAmountMax: set.targetAmountMax, distanceUnit: distanceUnit)}',
+      if (extras.isNotEmpty && !r.isSkipped) extras,
+      if (scoreMissing(set) && !r.isSkipped) 'no ${set.scoreMeasure!.label.toLowerCase()}',
       if (line.needsWeight) amount ?? pluralize(r.reps ?? 0, 'rep'),
       if (r.rpe case final rpe? when !r.isSkipped) 'RPE ${formatRpe(rpe)}',
     ];
@@ -359,6 +360,63 @@ class _Facts extends StatelessWidget {
                 ),
               ),
             ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+
+/// "a time", "a distance", "calories", "reps": what a missing score asks for.
+String _scoreNoun(SetMeasure m) => switch (m) {
+      SetMeasure.time => 'a time',
+      SetMeasure.distance => 'a distance',
+      SetMeasure.calories => 'calories',
+      SetMeasure.reps => 'reps',
+    };
+
+/// An orange card above the sets: something worth adding before the
+/// finish, with an Add button that opens the first such set.
+class _NeedsCard extends StatelessWidget {
+  const _NeedsCard({super.key, required this.buttonKey, required this.title, required this.body, required this.onAdd});
+
+  final Key buttonKey;
+  final String title;
+  final String body;
+  final VoidCallback? onAdd;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = NomorexTokens.of(context);
+    final p = tokens.palette;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: p.primarySubtle,
+        border: Border.all(color: p.primaryBorder),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(title, style: Theme.of(context).textTheme.titleSmall),
+                  const SizedBox(height: 2),
+                  Text(body, style: tokens.bodySmall.copyWith(color: p.fg1)),
+                ],
+              ),
+            ),
+            const SizedBox(width: 12),
+            FilledButton(
+              key: buttonKey,
+              style: tokens.secondaryButtonStyle.copyWith(minimumSize: const WidgetStatePropertyAll(Size(64, 40))),
+              onPressed: onAdd,
+              child: const Text('Add'),
+            ),
           ],
         ),
       ),

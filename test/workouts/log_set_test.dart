@@ -28,7 +28,15 @@ class _StubDetail extends WorkoutDetailNotifier {
   @override
   Future<Workout> build(String workoutId) async => _workout;
   @override
-  Future<void> logSet(String setId, {required int? reps, required double? rpe, required double? weightKg}) async =>
+  Future<void> logSet(
+    String setId, {
+    required int? reps,
+    required double? rpe,
+    required double? weightKg,
+    double? durationS,
+    double? distanceM,
+    double? calories,
+  }) async =>
       logged.add((action: 'save', setId: setId, reps: reps, rpe: rpe, weightKg: weightKg));
   @override
   Future<void> skipSet(String setId) async =>
