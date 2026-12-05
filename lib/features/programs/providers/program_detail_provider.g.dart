@@ -51,7 +51,7 @@ final class ProgramDetailNotifierProvider
 }
 
 String _$programDetailNotifierHash() =>
-    r'ee7414209548f4712584b8043eef51d2975c93a4';
+    r'1f1d38b9c119b178eb56b23dde8bcd7764754418';
 
 final class ProgramDetailNotifierFamily extends $Family
     with
