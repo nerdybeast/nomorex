@@ -128,7 +128,7 @@ select is(
    from information_schema.columns c
    where c.table_schema = 'public' and c.table_name = 'profiles'
      and has_column_privilege('authenticated', 'public.profiles', c.column_name, 'select')),
-  array['created_at', 'display_name', 'id', 'one_rep_max_formula', 'unit_preference', 'updated_at'],
+  array['created_at', 'display_name', 'distance_unit', 'id', 'one_rep_max_formula', 'unit_preference', 'updated_at'],
   'other users who can see a profile can read exactly these columns');
 
 -- ---------------------------------------------------------------------------
