@@ -43,6 +43,9 @@ SetEditor _editor({
 
 Future<void> _tapIn(WidgetTester tester, String key, IconData icon, {int times = 1}) async {
   final button = find.descendant(of: find.byKey(Key(key)), matching: find.byIcon(icon));
+  // The sheet is taller than the test window; bring the stepper into view.
+  await tester.ensureVisible(button);
+  await tester.pumpAndSettle();
   for (var i = 0; i < times; i++) {
     await tester.tap(button);
     await tester.pump();
@@ -121,6 +124,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byKey(const Key('set_editor_reps_max')), findsNothing);
+      await tester.ensureVisible(find.byKey(const Key('set_editor_rep_range_switch')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('set_editor_rep_range_switch')));
       await tester.pumpAndSettle();
 
@@ -135,6 +140,8 @@ void main() {
         of: find.ancestor(of: find.text('Sets'), matching: find.byType(Row)),
         matching: find.byIcon(Icons.add),
       );
+      await tester.ensureVisible(setsPlus.first);
+      await tester.pumpAndSettle();
       await tester.tap(setsPlus.first);
       await tester.pump();
 
@@ -150,6 +157,8 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Add sets (%)'));
       await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const Key('set_editor_rep_range_switch')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('set_editor_rep_range_switch')));
       await tester.pumpAndSettle();
 
@@ -163,6 +172,8 @@ void main() {
       await _pump(tester, _editor(onPct: (p) => added = p));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Add sets (%)'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const Key('set_editor_rep_range_switch')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('set_editor_rep_range_switch')));
       await tester.pumpAndSettle();
@@ -185,6 +196,8 @@ void main() {
       await tester.pumpAndSettle();
 
       await tester.tap(find.text('Add sets (weight)'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const Key('set_editor_rep_range_switch')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('set_editor_rep_range_switch')));
       await tester.pumpAndSettle();

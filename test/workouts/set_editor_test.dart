@@ -52,6 +52,9 @@ Future<void> _tapStepper(
 }) async {
   final row = find.ancestor(of: find.text(label), matching: find.byType(Row));
   final button = find.descendant(of: row, matching: find.byIcon(icon));
+  // The sheet is taller than the test window; bring the stepper into view.
+  await tester.ensureVisible(button.first);
+  await tester.pumpAndSettle();
   for (var i = 0; i < times; i++) {
     await tester.tap(button);
     await tester.pump();
@@ -255,11 +258,15 @@ void main() {
       // Defaults to kg when the preference is 'both'.
       expect(find.text('Weight (kg)'), findsOneWidget);
 
+      await tester.ensureVisible(find.text('lbs'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('lbs'));
       await tester.pumpAndSettle();
 
       expect(find.text('Weight (lbs)'), findsOneWidget);
 
+      await tester.ensureVisible(find.text('kg'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('kg'));
       await tester.pumpAndSettle();
 

@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:collection/collection.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../profile/providers/profile_provider.dart';
 import '../../../core/utils/distance_converter.dart';
@@ -12,13 +13,11 @@ import '../../../shared/widgets/confirm_dialog.dart';
 import '../../exercises/models/exercise.dart';
 import '../../exercises/providers/exercises_provider.dart';
 import '../../workouts/providers/one_rep_max_provider.dart';
-import '../../workouts/utils/parsed_set.dart';
 import '../../workouts/utils/set_resolver.dart';
 import '../../workouts/widgets/set_editor.dart';
 import '../models/program_exercise.dart';
 import '../providers/program_detail_provider.dart';
 import '../screens/edit/widgets/edit_chrome.dart';
-import '../utils/parsed_program_set.dart';
 import '../utils/program_day_brief.dart';
 
 /// A program exercise's sets as groups of identical consecutive sets: "10 ×
@@ -68,19 +67,7 @@ class _SetGroupEditorState extends ConsumerState<SetGroupEditor> {
   Future<void> _edit(SetGroup group, {bool lastOnly = false}) async {
     final first = group.first;
     final ids = lastOnly ? [group.sets.last.id] : [for (final s in group.sets) s.id];
-    final initial = SetsSheetInitial(
-      sets: lastOnly ? 1 : group.count,
-      reps: first.targetReps ?? 1,
-      repsMax: first.targetRepsMax,
-      percentage: first.percentage,
-      percentageMax: first.percentageMax,
-      weightKg: first.absoluteWeightKg,
-      basisExerciseId: first.basisExerciseId,
-      basisExerciseName: first.basisExerciseName,
-      rpeMin: first.rpeMin,
-      rpeMax: first.rpeMax,
-      setType: first.setType,
-    );
+    final initial = SetsSheetInitial.fromRow(first.toEditableRow(), sets: lastOnly ? 1 : group.count);
     if (first.weightMode == 'percentage') {
       final exercises = ref.read(exercisesProvider).asData?.value ?? const <Exercise>[];
       await showPercentageSetsSheet(
@@ -89,39 +76,18 @@ class _SetGroupEditorState extends ConsumerState<SetGroupEditor> {
         currentExerciseId: _exercise.exerciseId,
         currentExerciseName: _exercise.exerciseName,
         unit: widget.unit,
+        distanceUnit: _distanceUnit,
         initial: initial,
-        onSubmit: (sets) {
-          final p = sets.first;
-          _replace(ids, sets.length, {
-            'target_reps': p.targetReps,
-            'target_reps_max': p.targetRepsMax,
-            'weight_mode': 'percentage',
-            'percentage': p.percentage,
-            'percentage_max': p.percentageMax,
-            'basis_exercise_id': p.basisExerciseId,
-            'rpe_min': p.rpeMin,
-            'rpe_max': p.rpeMax,
-            'set_type': p.setType.dbValue,
-            'note': first.note,
-          });
-        },
+        onSubmit: (sets) => _replace(ids, sets.length, sets.first.prescription(note: first.note)),
       );
     } else {
       await showAbsoluteSetsSheet(
         context,
         currentExerciseName: _exercise.exerciseName,
         unit: widget.unit,
+        distanceUnit: _distanceUnit,
         initial: initial,
-        onSubmit: (batch) => _replace(ids, batch.sets, {
-          'target_reps': batch.reps,
-          'target_reps_max': batch.repsMax,
-          'weight_mode': batch.weightKg == null ? 'open' : 'absolute',
-          'absolute_weight_kg': batch.weightKg,
-          'rpe_min': batch.rpeMin,
-          'rpe_max': batch.rpeMax,
-          'set_type': batch.setType.dbValue,
-          'note': first.note,
-        }),
+        onSubmit: (batch) => _replace(ids, batch.sets, batch.prescription(note: first.note)),
       );
     }
   }
@@ -182,6 +148,8 @@ class _SetGroupEditorState extends ConsumerState<SetGroupEditor> {
     final distanceUnit = distanceUnitFor(_exercise.distanceUnit, ref.watch(distanceUnitProvider));
     final byName = ref.watch(oneRepMaxByNameProvider).asData?.value ?? const <String, OneRepMax>{};
     final exercises = ref.watch(exercisesProvider).asData?.value ?? const <Exercise>[];
+    // Its catalog row, for the measure and load a new batch starts from.
+    final thisExercise = exercises.firstWhereOrNull((e) => e.id == _exercise.exerciseId);
 
     var groups = groupConsecutiveSets(_exercise.sets);
     final pending = _pendingOrder;
@@ -253,9 +221,10 @@ class _SetGroupEditorState extends ConsumerState<SetGroupEditor> {
                   currentExerciseId: _exercise.exerciseId,
                   currentExerciseName: _exercise.exerciseName,
                   unit: widget.unit,
-                  prefill: addSheetPrefill(_editableSets, percentage: true),
+                  distanceUnit: _distanceUnit,
+                  prefill: addSheetPrefill(_editableSets, percentage: true, exercise: thisExercise),
                   onSubmit: (parsed) => _notifier
-                      .addPercentageSets(_exercise.id, [for (final p in parsed) _toParsedProgramSet(p)])
+                      .addPercentageSets(_exercise.id, parsed)
                       .catchError((_) => _failed()),
                 ),
                 icon: const Icon(Icons.percent, size: 18),
@@ -271,7 +240,8 @@ class _SetGroupEditorState extends ConsumerState<SetGroupEditor> {
                   context,
                   currentExerciseName: _exercise.exerciseName,
                   unit: widget.unit,
-                  prefill: addSheetPrefill(_editableSets, percentage: false),
+                  distanceUnit: _distanceUnit,
+                  prefill: addSheetPrefill(_editableSets, percentage: false, exercise: thisExercise),
                   onSubmit: (batch) => _notifier.addAbsoluteSets(_exercise.id, batch).catchError((_) => _failed()),
                 ),
                 icon: const Icon(Icons.fitness_center, size: 18),
@@ -424,15 +394,3 @@ class _GroupRow extends StatelessWidget {
   }
 }
 
-// The sets sheet speaks the workouts feature's ParsedSet; programs store a
-// ParsedProgramSet. Same fields, one to one.
-ParsedProgramSet _toParsedProgramSet(ParsedSet p) => ParsedProgramSet(
-      p.targetReps,
-      p.percentage,
-      basisExerciseId: p.basisExerciseId,
-      targetRepsMax: p.targetRepsMax,
-      percentageMax: p.percentageMax,
-      rpeMin: p.rpeMin,
-      rpeMax: p.rpeMax,
-      setType: p.setType,
-    );
