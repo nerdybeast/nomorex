@@ -20,6 +20,7 @@ import 'app_test.dart' as app;
 import 'community_copy_test.dart' as community_copy;
 import 'personal_best_test.dart' as personal_best;
 import 'program_sessions_test.dart' as program_sessions;
+import 'set_measures_test.dart' as set_measures;
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -30,4 +31,5 @@ void main() {
   ai_assistant.main();
   community_copy.main();
   program_sessions.main();
+  set_measures.main();
 }

@@ -173,7 +173,8 @@ class WorkoutDetailNotifier extends _$WorkoutDetailNotifier {
 
 
   /// Records what the lifter actually did on a set, in one update: the
-  /// reps, the weight used and the RPE, and marks it done with the time it
+  /// reps, time, distance and calories (each null when not recorded), the
+  /// weight used and the RPE, and marks it done with the time it
   /// was logged. Logging-only: never copied when the workout is duplicated
   /// or shared.
   Future<void> logSet(
@@ -181,12 +182,18 @@ class WorkoutDetailNotifier extends _$WorkoutDetailNotifier {
     required int? reps,
     required double? rpe,
     required double? weightKg,
+    double? durationS,
+    double? distanceM,
+    double? calories,
   }) async {
     await _db.from('workout_sets').update({
       'status': SetStatus.done.db,
       'actual_reps': reps,
       'actual_rpe': rpe,
       'actual_weight_kg': weightKg,
+      'actual_duration_s': durationS,
+      'actual_distance_m': distanceM,
+      'actual_calories': calories,
       'logged_at': DateTime.now().toUtc().toIso8601String(),
     }).eq('id', setId);
     await _refresh();
@@ -199,6 +206,9 @@ class WorkoutDetailNotifier extends _$WorkoutDetailNotifier {
       'actual_reps': null,
       'actual_rpe': null,
       'actual_weight_kg': null,
+      'actual_duration_s': null,
+      'actual_distance_m': null,
+      'actual_calories': null,
       'logged_at': DateTime.now().toUtc().toIso8601String(),
     }).eq('id', setId);
     await _refresh();
@@ -212,6 +222,9 @@ class WorkoutDetailNotifier extends _$WorkoutDetailNotifier {
       'actual_reps': null,
       'actual_rpe': null,
       'actual_weight_kg': null,
+      'actual_duration_s': null,
+      'actual_distance_m': null,
+      'actual_calories': null,
       'logged_at': null,
     }).eq('id', setId);
     await _refresh();

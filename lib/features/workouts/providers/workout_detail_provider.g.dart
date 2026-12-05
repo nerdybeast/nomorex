@@ -51,7 +51,7 @@ final class WorkoutDetailNotifierProvider
 }
 
 String _$workoutDetailNotifierHash() =>
-    r'fe203b9327ae0ae7e00ef887ed97676c13ce2606';
+    r'bd3e3c9997386d4b3fcf87cd8e649535cc3f7c1c';
 
 final class WorkoutDetailNotifierFamily extends $Family
     with

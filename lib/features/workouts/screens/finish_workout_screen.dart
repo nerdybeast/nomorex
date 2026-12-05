@@ -1,8 +1,10 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:collection/collection.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/distance_converter.dart';
 import '../providers/workout_detail_provider.dart';
 import '../widgets/elapsed_timer.dart';
 import '../widgets/live_set_row.dart';
@@ -68,7 +70,17 @@ class _FinishWorkoutScreenState extends ConsumerState<FinishWorkoutScreen> {
   /// Opens the Log set sheet from a summary line, so a set can still be
   /// corrected, logged or skipped before the workout is saved.
   Future<void> _logFromSummary(WorkoutSet set, String label, double? prescribedKg, String unit) async {
-    final result = await showLogSetSheet(context, set: set, unit: unit, setLabel: label, prescribedKg: prescribedKg);
+    // Distances read in the exercise's own unit, else the lifter's.
+    final workout = ref.read(workoutDetailProvider(widget.workoutId)).asData?.value;
+    final exercise = workout?.exercises.firstWhereOrNull((e) => e.id == set.workoutExerciseId);
+    final result = await showLogSetSheet(
+      context,
+      set: set,
+      unit: unit,
+      setLabel: label,
+      prescribedKg: prescribedKg,
+      distanceUnit: distanceUnitFor(exercise?.distanceUnit, ref.read(distanceUnitProvider)),
+    );
     if (result == null || !mounted) return;
     try {
       await applyLoggedSet(ref.read(workoutDetailProvider(widget.workoutId).notifier), set.id, result);
@@ -218,6 +230,7 @@ class _FinishWorkoutScreenState extends ConsumerState<FinishWorkoutScreen> {
                           const SizedBox(width: 12),
                           Expanded(
                             child: FilledButton(
+                              key: const Key('finish_save'),
                               onPressed: _busy ? null : _save,
                               child: const Text('Save'),
                             ),

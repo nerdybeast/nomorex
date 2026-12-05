@@ -116,3 +116,57 @@ String formatDistanceRange(double lowMeters, double? highMeters, DistanceUnit un
   if (lu != hu) return '$lo ${lu.symbol}–$hi ${hu.symbol}';
   return lo == hi ? '$lo ${lu.symbol}' : '$lo–$hi ${lu.symbol}';
 }
+
+/// A distance being typed: its value in [input], switchable between meters
+/// and kilometers (yards and miles), keeping the exact meters it started
+/// from until the value shown is changed ([metersFromInput]).
+class DistanceDraft {
+  DistanceDraft(double? meters, DistanceUnit unit)
+      : input = distanceInputUnitFor(meters ?? 0, unit),
+        _exact = meters {
+    value = meters == null ? 0 : metersToInput(meters, input);
+  }
+
+  DistanceInputUnit input;
+  late double value;
+  double? _exact;
+
+  double get meters => metersFromInput(value, input, exactMeters: _exact);
+
+  void set(double v) {
+    if (v == value) return;
+    value = v;
+    _exact = null;
+  }
+
+  /// m ↔ km, yd ↔ mi, keeping the distance.
+  void toggle() {
+    final m = meters;
+    input = other;
+    _exact = m;
+    value = metersToInput(m, input);
+  }
+
+  /// The unit [toggle] switches to.
+  DistanceInputUnit get other => switch (input) {
+        DistanceInputUnit.m => DistanceInputUnit.km,
+        DistanceInputUnit.km => DistanceInputUnit.m,
+        DistanceInputUnit.yd => DistanceInputUnit.mi,
+        DistanceInputUnit.mi => DistanceInputUnit.yd,
+      };
+
+  /// "m · switch to km": the unit typed in, and the switch.
+  String get toggleLabel => switch (input) {
+        DistanceInputUnit.m => 'm · switch to km',
+        DistanceInputUnit.km => 'km · switch to m',
+        DistanceInputUnit.yd => 'yd · switch to mi',
+        DistanceInputUnit.mi => 'mi · switch to yd',
+      };
+
+  /// The stepper's step in [input].
+  double get step => switch (input) {
+        DistanceInputUnit.m || DistanceInputUnit.yd => 50,
+        DistanceInputUnit.km => 0.5,
+        DistanceInputUnit.mi => 0.25,
+      };
+}
