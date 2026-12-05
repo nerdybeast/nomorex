@@ -37,12 +37,15 @@ Omit every field that is absent. Never write null. Numbers are JSON numbers.
         "notes": string,
         "prescriptions": [{
           "sets": number, "reps": number, "repsMax": number,
+          "measure": "time" | "distance" | "calories",
+          "amount": number | string, "amountMax": number, "amountUnit": string,
+          "score": "reps" | "time" | "distance" | "calories",
           "percent": number, "percentMax": number,
-          "weight": number, "unit": "kg" | "lb",
+          "weight": number, "unit": "kg" | "lb", "noLoad": true,
           "rpeMin": number, "rpeMax": number,
           "basisExercise": string,
           "note": string,
-          "unreadable": ["reps" | "sets" | "load" | "rpe"]
+          "unreadable": ["reps" | "sets" | "amount" | "load" | "rpe"]
         }]
       }]
     }]
@@ -65,6 +68,9 @@ Reading rules:
 - "@15s" means 15 each, as with a pair of dumbbells: "weight" is 15.
 - "note" and "notes" hold only information that no other field captures. Never repeat a value or mention a ditto mark.
 - A set with no prescribed load, such as "3x8 light by feel", "%1RM: NA", "your choice of weight", bodyweight work or "3 sets of max reps", is still a prescription: omit "percent" and "weight", and put the wording about load or reps ("light by feel", "max reps") in "note". Never use this for a load that is written but you cannot read: name that in "unreadable".
+- A set measured by time, distance or calories instead of reps, such as "Plank 3 x 45s", "Row 4 x 500 m" or "Assault Bike 5 x 15 cal", sets "measure" and "amount" and omits "reps". "amountUnit" is the unit as printed ("s", "min", "m", "km", "mi", "yd", "ft", "cal"). A time written as a clock ("1:30") goes in "amount" as written. A range ("400-500 m") puts its top in "amountMax".
+- "score" is what a set is scored by when the file says so: "500 m for time" has "measure" "distance" and "score" "time"; "max cal in 60s" has "measure" "time" and "score" "calories". Omit it otherwise.
+- "noLoad" is true for work that takes no load at all: rowing, ski and bike ergs, running, sprints and holds such as planks, when no load is written. Omit "percent" and "weight". A carry or sled with no weight written is not "noLoad": it has a load the lifter chooses.
 - "basisExercise" is the lift a percentage is based on, as an exercise name, when it differs from the exercise itself. Write "Clean & Jerk", not "best clean & jerk".
 
 Description:
@@ -86,7 +92,7 @@ Exercises:
 - A combination lift such as "2 Hang Clean + 1 Jerk" stays one exercise named exactly as written, with its rep scheme in notes and reps omitted. Omit "match".
 
 What goes in "unstructured", with the original wording:
-- Supersets, EMOMs, circuits, conditioning work, and "exercise A or B" choices. A superset or circuit must be named as one in the file. A hand-drawn bracket or other grouping is not enough: keep those exercises structured, and add one "unstructured" entry describing the grouping.
+- Supersets, EMOMs, circuits, intervals, AMRAPs and other conditioning that isn't straight sets, and "exercise A or B" choices. Straight sets of one exercise by time, distance or calories ("Row 4 x 500 m, rest 2 min") are structured, not "unstructured". A superset or circuit must be named as one in the file. A hand-drawn bracket or other grouping is not enough: keep those exercises structured, and add one "unstructured" entry describing the grouping.
 - Anything else you can read but cannot express in this format. Nothing in the file may be silently dropped.
 "location" says where it appeared, such as "Week 1, Monday" or "Page 2".`;
 

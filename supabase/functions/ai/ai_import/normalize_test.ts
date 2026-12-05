@@ -168,6 +168,96 @@ Deno.test('flags a handwritten file only when the model says it is', () => {
   assertEquals(ok({ ...body, handwritten: 'maybe' }).flags.handwritten, false);
 });
 
+// Sets measured by time, distance or calories (#218). The Dart port's
+// normalize_test.dart runs the same cases.
+
+Deno.test('"Assault Bike 5 x 15 cal" is a calories set with no load', () => {
+  const r = ok(workout([{ sets: 5, measure: 'calories', amount: 15, amountUnit: 'cal', noLoad: true }]));
+  assertEquals(firstSet(r), { sets: 5, measure: 'calories', amount: 15, noLoad: true });
+});
+
+Deno.test('"Row 4 x 500 m for time" is a distance set scored by time', () => {
+  const r = ok(
+    workout([{ sets: 4, measure: 'distance', amount: 500, amountUnit: 'm', score: 'time', noLoad: true }]),
+  );
+  assertEquals(firstSet(r), { sets: 4, measure: 'distance', amount: 500, score: 'time', noLoad: true });
+});
+
+Deno.test('printed units are converted to seconds and meters', () => {
+  const amounts = ok(workout([
+    { measure: 'distance', amount: 1, amountUnit: 'mi', noLoad: true },
+    { measure: 'distance', amount: 100, amountUnit: 'yd', noLoad: true },
+    { measure: 'distance', amount: 2, amountUnit: 'km', noLoad: true },
+    { measure: 'distance', amount: 30, amountUnit: 'ft', noLoad: true },
+    { measure: 'time', amount: 2, amountUnit: 'min', noLoad: true },
+    { measure: 'time', amount: 45, amountUnit: 's', noLoad: true },
+    { measure: 'time', amount: '1:30', noLoad: true },
+    { measure: 'time', amount: '1:02:00', noLoad: true },
+    { measure: 'calories', amount: 20, noLoad: true },
+  ])).weeks[0].days[0].sessions[0].exercises[0].sets.map((s) => s.amount);
+  assertEquals(amounts, [1609.344, 91.44, 2000, 9.144, 120, 45, 90, 3720, 20]);
+});
+
+Deno.test('an amount range keeps its top, and a range written in one field is split', () => {
+  const sets = firstExercise(ok(workout([
+    { measure: 'distance', amount: 400, amountMax: 500, amountUnit: 'm', noLoad: true },
+    { measure: 'distance', amount: '400-500', amountUnit: 'm', noLoad: true },
+    { measure: 'distance', amount: 500, amountMax: 400, amountUnit: 'm', noLoad: true },
+  ]))).sets;
+  assertEquals([sets[0].amount, sets[0].amountMax], [400, 500]);
+  assertEquals([sets[1].amount, sets[1].amountMax], [400, 500]);
+  assertEquals(sets[2].amountMax, undefined, 'a top below the bottom is dropped');
+});
+
+Deno.test('a time or distance with no unit, or an unreadable amount, is kept as flagged content', () => {
+  const r = ok(workout([
+    { sets: 3, reps: 5, weight: 100, unit: 'kg' },
+    { sets: 4, measure: 'distance', amount: 500, noLoad: true },
+    { measure: 'time', amount: 'long', amountUnit: 'min' },
+  ]));
+  assertEquals(firstExercise(r).sets.length, 1);
+  assertEquals(r.unstructured.map((u) => u.originalText), [
+    '4 sets 500 (amount could not be read)',
+    'long min (amount could not be read)',
+  ]);
+});
+
+Deno.test('reps on a set measured otherwise become a note; the database takes one or the other', () => {
+  const r = ok(workout([{ sets: 3, reps: 10, measure: 'time', amount: 30, amountUnit: 's', noLoad: true }]));
+  assertEquals(firstSet(r), {
+    sets: 3,
+    measure: 'time',
+    amount: 30,
+    noLoad: true,
+    note: 'Reps as printed: 10',
+  });
+});
+
+Deno.test("a score that is the set's own measure is dropped; an unknown one is noted", () => {
+  const sets = firstExercise(ok(workout([
+    { measure: 'time', amount: 60, amountUnit: 's', score: 'time', noLoad: true },
+    { reps: 5, weight: 100, unit: 'kg', score: 'reps' },
+    { measure: 'time', amount: 60, amountUnit: 's', score: 'laps', noLoad: true },
+  ]))).sets;
+  assertEquals(sets[0].score, undefined);
+  assertEquals(sets[1].score, undefined);
+  assertEquals([sets[2].score, sets[2].note], [undefined, 'Scored by: laps']);
+});
+
+Deno.test('an unknown measure is kept as flagged content', () => {
+  const r = ok(workout([{ sets: 3, reps: 5, weight: 100, unit: 'kg' }, { measure: 'laps', amount: 4 }]));
+  assertEquals(r.unstructured.map((u) => u.originalText), ['4 (measured in laps)']);
+});
+
+Deno.test('a carry keeps its load; one with no weight is an open set, not a loadless one', () => {
+  const sets = firstExercise(ok(workout([
+    { sets: 4, measure: 'distance', amount: 40, amountUnit: 'm', weight: 32, unit: 'kg', noLoad: true },
+    { sets: 4, measure: 'distance', amount: 40, amountUnit: 'm' },
+  ]))).sets;
+  assertEquals(sets[0], { sets: 4, measure: 'distance', amount: 40, weight: 32, unit: 'kg' });
+  assertEquals(sets[1], { sets: 4, measure: 'distance', amount: 40, openLoad: true });
+});
+
 Deno.test('a name already in the catalog is an exact match, ignoring case and spaces', () => {
   const r = ok(workout([{ sets: 1, reps: 1, percent: 90 }], { name: '  back squat ', match: 'Front Squat' }));
   assertEquals(firstExercise(r).match, { exerciseId: 'squat', name: 'Back Squat', confidence: 'exact' });
@@ -267,7 +357,7 @@ Deno.test("a day's sessions are kept apart, in order", () => {
 
 Deno.test('a day with one session lists it as one', () => {
   const r = ok({ type: 'program', weeks: [{ days: [trainingDay('monday')] }] });
-  assertEquals(r.schemaVersion, 2);
+  assertEquals(r.schemaVersion, 3);
   assertEquals(r.weeks[0].days[0].sessions.length, 1);
   // A rest day the week leaves out gets one empty session too.
   assertEquals(r.weeks[0].days[1].sessions, [{ exercises: [] }]);

@@ -129,3 +129,62 @@ Map<String, dynamic> programResult({int weeks = 2}) => {
     'unstructuredContent': false,
   },
 };
+
+/// Import schema 3 (#218): a conditioning workout with calories,
+/// distance-for-time and a loaded carry, plus a bike the model read as reps.
+Map<String, dynamic> conditioningResult() => {
+  'schemaVersion': 3,
+  'type': 'workout',
+  'title': 'Conditioning',
+  'weeks': [
+    {
+      'days': [
+        {
+          'isRestDay': false,
+          'sessions': [
+            {
+              'exercises': [
+                {
+                  'name': 'Assault Bike',
+                  'match': match('ex-ab', 'Assault Bike'),
+                  'sets': [
+                    {'sets': 5, 'measure': 'calories', 'amount': 15, 'noLoad': true},
+                  ],
+                },
+                {
+                  'name': 'Row Erg',
+                  'match': match('ex-row', 'Row Erg'),
+                  'sets': [
+                    {'sets': 4, 'measure': 'distance', 'amount': 500, 'score': 'time', 'noLoad': true},
+                  ],
+                },
+                {
+                  'name': 'Farmer Carry',
+                  'match': match('ex-fc', 'Farmer Carry'),
+                  'sets': [
+                    {'sets': 3, 'measure': 'distance', 'amount': 40, 'weight': 32, 'unit': 'kg'},
+                  ],
+                },
+                {
+                  'name': 'Echo Bike',
+                  'match': match('ex-ab', 'Assault Bike'),
+                  'sets': [
+                    {'sets': 3, 'reps': 20, 'openLoad': true},
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+  ],
+  'unstructured': [],
+  'flags': {
+    'handwritten': false,
+    'needsUnit': false,
+    'uncertainExercises': false,
+    'unreadableValues': false,
+    'unstructuredContent': false,
+  },
+};

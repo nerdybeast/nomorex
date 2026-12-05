@@ -1,5 +1,6 @@
 import '../../../core/utils/exercise_name.dart';
 import '../../../core/utils/weight_converter.dart';
+import '../../../shared/models/set_measure.dart';
 import '../../exercises/models/exercise.dart';
 
 /// What an import read, as stored in `ai_import_results.payload` by the
@@ -25,7 +26,7 @@ class AiImportResult {
     title: _text(json['title']),
     description: _text(json['description']),
     descriptionGenerated: json['descriptionGenerated'] == true,
-    weeks: [for (final w in _objects(json['weeks'])) ImportWeek.fromJson(w)],
+    weeks: [for (final (w, week) in _objects(json['weeks']).indexed) ImportWeek.fromJson(week, path: '$w')],
     unstructured: [for (final u in _objects(json['unstructured'])) UnstructuredItem.fromJson(u)],
     handwritten: (json['flags'] as Map?)?['handwritten'] == true,
     raw: json,
@@ -88,8 +89,11 @@ class AiImportResult {
 class ImportWeek {
   const ImportWeek({required this.days, this.label});
 
-  factory ImportWeek.fromJson(Map<String, dynamic> json) =>
-      ImportWeek(label: _text(json['label']), days: [for (final d in _objects(json['days'])) ImportDay.fromJson(d)]);
+  /// [path] places it in the result, for [ImportSet.key].
+  factory ImportWeek.fromJson(Map<String, dynamic> json, {String path = '0'}) => ImportWeek(
+    label: _text(json['label']),
+    days: [for (final (d, day) in _objects(json['days']).indexed) ImportDay.fromJson(day, path: '$path.$d')],
+  );
 
   final String? label;
   final List<ImportDay> days;
@@ -100,7 +104,7 @@ class ImportDay {
 
   /// Reads a day's `sessions` (import schema 2), or else its `exercises` as
   /// one session (schema 1, stored before days had sessions).
-  factory ImportDay.fromJson(Map<String, dynamic> json) {
+  factory ImportDay.fromJson(Map<String, dynamic> json, {String path = '0.0'}) {
     final sessions = _objects(json['sessions']);
     return ImportDay(
       title: _text(json['title']),
@@ -108,8 +112,8 @@ class ImportDay {
       isRestDay: json['isRestDay'] == true,
       notes: _text(json['notes']),
       sessions: sessions.isNotEmpty
-          ? [for (final s in sessions) ImportSession.fromJson(s)]
-          : [ImportSession.fromJson({'exercises': json['exercises']})],
+          ? [for (final (i, s) in sessions.indexed) ImportSession.fromJson(s, path: '$path.$i')]
+          : [ImportSession.fromJson({'exercises': json['exercises']}, path: '$path.0')],
     );
   }
 
@@ -131,10 +135,12 @@ class ImportDay {
 class ImportSession {
   const ImportSession({required this.exercises, this.title, this.notes});
 
-  factory ImportSession.fromJson(Map<String, dynamic> json) => ImportSession(
+  factory ImportSession.fromJson(Map<String, dynamic> json, {String path = '0.0.0'}) => ImportSession(
     title: _text(json['title']),
     notes: _text(json['notes']),
-    exercises: [for (final e in _objects(json['exercises'])) ImportExercise.fromJson(e)],
+    exercises: [
+      for (final (i, e) in _objects(json['exercises']).indexed) ImportExercise.fromJson(e, path: '$path.$i'),
+    ],
   );
 
   final String? title;
@@ -148,11 +154,11 @@ class ImportSession {
 class ImportExercise {
   const ImportExercise({required this.name, required this.sets, this.match, this.notes});
 
-  factory ImportExercise.fromJson(Map<String, dynamic> json) => ImportExercise(
+  factory ImportExercise.fromJson(Map<String, dynamic> json, {String path = '0.0.0.0'}) => ImportExercise(
     name: _text(json['name']) ?? '',
     match: ImportMatch.fromJson(json['match']),
     notes: _text(json['notes']),
-    sets: [for (final s in _objects(json['sets'])) ImportSet.fromJson(s)],
+    sets: [for (final (i, s) in _objects(json['sets']).indexed) ImportSet.fromJson(s, key: '$path.$i')],
   );
 
   /// The name as printed.
@@ -182,13 +188,21 @@ class ImportMatch {
   final String confidence;
 }
 
-/// One prescription line. [sets] identical sets of [reps] at a percentage,
-/// an absolute weight, or no prescribed load ([openLoad]).
+/// One prescription line. [sets] identical sets of [reps], or of an
+/// [amount] of time, distance or calories ([measure]), at a percentage, an
+/// absolute weight, no prescribed load ([openLoad]) or no load at all
+/// ([noLoad]).
 class ImportSet {
   const ImportSet({
     required this.sets,
+    this.key = '',
     this.reps,
     this.repsMax,
+    this.measure = SetMeasure.reps,
+    this.amount,
+    this.amountMax,
+    this.score,
+    this.noLoad = false,
     this.percent,
     this.percentMax,
     this.weight,
@@ -202,12 +216,19 @@ class ImportSet {
     this.unreadable = const [],
   });
 
-  factory ImportSet.fromJson(Map<String, dynamic> json) {
+  factory ImportSet.fromJson(Map<String, dynamic> json, {String key = ''}) {
     final basis = json['basisExercise'];
     return ImportSet(
       sets: (json['sets'] as num?)?.toInt() ?? 1,
+      key: key,
       reps: (json['reps'] as num?)?.toInt(),
       repsMax: (json['repsMax'] as num?)?.toInt(),
+      // Absent before import schema 3: every such set is reps.
+      measure: SetMeasure.fromDb(json['measure']),
+      amount: (json['amount'] as num?)?.toDouble(),
+      amountMax: (json['amountMax'] as num?)?.toDouble(),
+      score: SetMeasure.tryFromDb(json['score']),
+      noLoad: json['noLoad'] == true,
       percent: (json['percent'] as num?)?.toDouble(),
       percentMax: (json['percentMax'] as num?)?.toDouble(),
       weight: (json['weight'] as num?)?.toDouble(),
@@ -227,8 +248,27 @@ class ImportSet {
   }
 
   final int sets;
+
+  /// Where it is in the result ("week.day.session.exercise.set", 0-based), so
+  /// a [SetMeasureFix] can name it.
+  final String key;
   final int? reps;
   final int? repsMax;
+
+  /// What each set is counted in; reps unless the import read otherwise.
+  final SetMeasure measure;
+
+  /// A time, distance or calories set's amount in seconds, meters or
+  /// calories, and its range top.
+  final double? amount;
+  final double? amountMax;
+
+  /// A second measure the set records ("for time").
+  final SetMeasure? score;
+
+  /// Takes no load at all, as an erg or a plank: saved with `weight_mode =
+  /// 'none'`.
+  final bool noLoad;
   final double? percent;
   final double? percentMax;
 
@@ -302,13 +342,64 @@ class CreateCustomExercise extends ExerciseFix {
   final String name;
 }
 
+/// How the user corrected what one set ([ImportSet.key]) is measured in:
+/// reps, or an amount of time, distance or calories, and its score and load.
+class SetMeasureFix {
+  const SetMeasureFix({required this.measure, required this.amount, this.score, this.noLoad = false});
+
+  final SetMeasure measure;
+
+  /// Reps for a reps set; seconds, meters or calories otherwise.
+  final double amount;
+  final SetMeasure? score;
+
+  /// No load at all (an erg, a run, a plank), for a set with no load read.
+  final bool noLoad;
+
+  /// [set]'s stored JSON with this fix applied. A load that was read is kept.
+  Map<String, dynamic> applyTo(Map<String, dynamic> set) {
+    final out = Map<String, dynamic>.of(set)
+      ..remove('reps')
+      ..remove('repsMax')
+      ..remove('measure')
+      ..remove('amount')
+      ..remove('amountMax')
+      ..remove('score');
+    if (measure.isReps) {
+      out['reps'] = amount.round();
+    } else {
+      out['measure'] = measure.dbValue;
+      out['amount'] = amount;
+    }
+    if (score != null && score != measure) out['score'] = score!.dbValue;
+    final hasLoad = out['percent'] != null || out['weight'] != null || out['weightKg'] != null;
+    if (!hasLoad) {
+      out.remove('openLoad');
+      out.remove('noLoad');
+      out[noLoad ? 'noLoad' : 'openLoad'] = true;
+    }
+    final unreadable = [
+      for (final u in (out['unreadable'] as List?) ?? const [])
+        if (u != 'reps' && u != 'amount') u,
+    ];
+    if (unreadable.isEmpty) {
+      out.remove('unreadable');
+    } else {
+      out['unreadable'] = unreadable;
+    }
+    return out;
+  }
+}
+
 /// The stored result with the user's review applied, ready for
 /// `ai_import_accept`:
 /// - [title] replaces the read title (blank leaves the server's fallback);
 /// - each [fixes] entry replaces the match on every exercise and basis lift
 ///   of that name;
 /// - each absolute load becomes `weightKg`, in its printed unit or else
-///   [unit]. The server refuses a set that still has only `weight`.
+///   [unit]. The server refuses a set that still has only `weight`;
+/// - each [setFixes] entry, keyed by [ImportSet.key], replaces what that set
+///   is measured in.
 ///
 /// Throws [StateError] if an absolute load has no printed unit and [unit] is
 /// null; the screen keeps Accept disabled until one is chosen.
@@ -318,6 +409,7 @@ Map<String, dynamic> buildReviewedPayload(
   String? description,
   required Map<String, ExerciseFix> fixes,
   String? unit,
+  Map<String, SetMeasureFix> setFixes = const {},
 }) {
   Map<String, dynamic> fixed(Map<String, dynamic> named) {
     final fix = fixes[normalizeExerciseName(named['name'] as String? ?? '')];
@@ -331,8 +423,8 @@ Map<String, dynamic> buildReviewedPayload(
     };
   }
 
-  Map<String, dynamic> reviewSet(Map<String, dynamic> set) {
-    final out = Map<String, dynamic>.of(set);
+  Map<String, dynamic> reviewSet(Map<String, dynamic> set, String key) {
+    final out = setFixes[key]?.applyTo(set) ?? Map<String, dynamic>.of(set);
     if (out['basisExercise'] case final Map basis) {
       out['basisExercise'] = fixed(Map<String, dynamic>.from(basis));
     }
@@ -351,11 +443,12 @@ Map<String, dynamic> buildReviewedPayload(
     return out;
   }
 
-  List<Map<String, dynamic>> reviewExercises(Object? exercises) => [
-    for (final exercise in _objects(exercises))
+  // [path] is "week.day.session", as ImportSet.key starts.
+  List<Map<String, dynamic>> reviewExercises(Object? exercises, String path) => [
+    for (final (e, exercise) in _objects(exercises).indexed)
       {
         ...fixed(exercise),
-        'sets': [for (final set in _objects(exercise['sets'])) reviewSet(set)],
+        'sets': [for (final (i, set) in _objects(exercise['sets']).indexed) reviewSet(set, '$path.$e.$i')],
       },
   ];
 
@@ -367,22 +460,22 @@ Map<String, dynamic> buildReviewedPayload(
     // As the user left it: cleared means none. Null leaves the stored one.
     if (described != null) 'description': described.isEmpty ? null : described,
     'weeks': [
-      for (final week in _objects(raw['weeks']))
+      for (final (w, week) in _objects(raw['weeks']).indexed)
         {
           ...week,
           'days': [
-            for (final day in _objects(week['days']))
+            for (final (d, day) in _objects(week['days']).indexed)
               {
                 ...day,
                 // A schema 2 day holds its exercises in sessions; a schema 1
-                // day (stored before #175) holds them itself.
+                // day (stored before #175) holds them itself, as session 0.
                 if (day['sessions'] is List)
                   'sessions': [
-                    for (final session in _objects(day['sessions']))
-                      {...session, 'exercises': reviewExercises(session['exercises'])},
+                    for (final (i, session) in _objects(day['sessions']).indexed)
+                      {...session, 'exercises': reviewExercises(session['exercises'], '$w.$d.$i')},
                   ]
                 else
-                  'exercises': reviewExercises(day['exercises']),
+                  'exercises': reviewExercises(day['exercises'], '$w.$d.0'),
               },
           ],
         },

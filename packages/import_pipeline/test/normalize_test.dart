@@ -242,6 +242,96 @@ void main() {
     expect(flagsOf(ok({...body, 'handwritten': 'maybe'}))['handwritten'], false);
   });
 
+  // Sets measured by time, distance or calories (#218), as in normalize_test.ts.
+
+  test('"Assault Bike 5 x 15 cal" is a calories set with no load', () {
+    final r = ok(workout([
+      {'sets': 5, 'measure': 'calories', 'amount': 15, 'amountUnit': 'cal', 'noLoad': true},
+    ]));
+    expect(firstSet(r), {'sets': 5, 'measure': 'calories', 'amount': 15, 'noLoad': true});
+  });
+
+  test('"Row 4 x 500 m for time" is a distance set scored by time', () {
+    final r = ok(workout([
+      {'sets': 4, 'measure': 'distance', 'amount': 500, 'amountUnit': 'm', 'score': 'time', 'noLoad': true},
+    ]));
+    expect(firstSet(r), {'sets': 4, 'measure': 'distance', 'amount': 500, 'score': 'time', 'noLoad': true});
+  });
+
+  test('printed units are converted to seconds and meters', () {
+    final r = ok(workout([
+      {'measure': 'distance', 'amount': 1, 'amountUnit': 'mi', 'noLoad': true},
+      {'measure': 'distance', 'amount': 100, 'amountUnit': 'yd', 'noLoad': true},
+      {'measure': 'distance', 'amount': 2, 'amountUnit': 'km', 'noLoad': true},
+      {'measure': 'distance', 'amount': 30, 'amountUnit': 'ft', 'noLoad': true},
+      {'measure': 'time', 'amount': 2, 'amountUnit': 'min', 'noLoad': true},
+      {'measure': 'time', 'amount': 45, 'amountUnit': 's', 'noLoad': true},
+      {'measure': 'time', 'amount': '1:30', 'noLoad': true},
+      {'measure': 'time', 'amount': '1:02:00', 'noLoad': true},
+      {'measure': 'calories', 'amount': 20, 'noLoad': true},
+    ]));
+    expect([for (final s in setsOf(firstExercise(r))) s['amount']], [1609.344, 91.44, 2000, 9.144, 120, 45, 90, 3720, 20]);
+  });
+
+  test('an amount range keeps its top, and a range written in one field is split', () {
+    final sets = setsOf(firstExercise(ok(workout([
+      {'measure': 'distance', 'amount': 400, 'amountMax': 500, 'amountUnit': 'm', 'noLoad': true},
+      {'measure': 'distance', 'amount': '400-500', 'amountUnit': 'm', 'noLoad': true},
+      {'measure': 'distance', 'amount': 500, 'amountMax': 400, 'amountUnit': 'm', 'noLoad': true},
+    ]))));
+    expect([sets[0]['amount'], sets[0]['amountMax']], [400, 500]);
+    expect([sets[1]['amount'], sets[1]['amountMax']], [400, 500]);
+    expect(sets[2].containsKey('amountMax'), isFalse, reason: 'a top below the bottom is dropped');
+  });
+
+  test('a time or distance with no unit, or an unreadable amount, is kept as flagged content', () {
+    final r = ok(workout([
+      {'sets': 3, 'reps': 5, 'weight': 100, 'unit': 'kg'},
+      {'sets': 4, 'measure': 'distance', 'amount': 500, 'noLoad': true},
+      {'measure': 'time', 'amount': 'long', 'amountUnit': 'min'},
+    ]));
+    expect(setsOf(firstExercise(r)), hasLength(1));
+    expect([for (final u in unstructuredOf(r)) u['originalText']], [
+      '4 sets 500 (amount could not be read)',
+      'long min (amount could not be read)',
+    ]);
+  });
+
+  test('reps on a set measured otherwise become a note; the database takes one or the other', () {
+    final r = ok(workout([
+      {'sets': 3, 'reps': 10, 'measure': 'time', 'amount': 30, 'amountUnit': 's', 'noLoad': true},
+    ]));
+    expect(firstSet(r), {'sets': 3, 'measure': 'time', 'amount': 30, 'noLoad': true, 'note': 'Reps as printed: 10'});
+  });
+
+  test("a score that is the set's own measure is dropped; an unknown one is noted", () {
+    final sets = setsOf(firstExercise(ok(workout([
+      {'measure': 'time', 'amount': 60, 'amountUnit': 's', 'score': 'time', 'noLoad': true},
+      {'reps': 5, 'weight': 100, 'unit': 'kg', 'score': 'reps'},
+      {'measure': 'time', 'amount': 60, 'amountUnit': 's', 'score': 'laps', 'noLoad': true},
+    ]))));
+    expect(sets[0].containsKey('score'), isFalse);
+    expect(sets[1].containsKey('score'), isFalse);
+    expect([sets[2]['score'], sets[2]['note']], [null, 'Scored by: laps']);
+  });
+
+  test('an unknown measure is kept as flagged content', () {
+    final r = ok(workout([
+      {'sets': 3, 'reps': 5, 'weight': 100, 'unit': 'kg'},
+      {'measure': 'laps', 'amount': 4},
+    ]));
+    expect([for (final u in unstructuredOf(r)) u['originalText']], ['4 (measured in laps)']);
+  });
+
+  test('a carry keeps its load; one with no weight is an open set, not a loadless one', () {
+    final sets = setsOf(firstExercise(ok(workout([
+      {'sets': 4, 'measure': 'distance', 'amount': 40, 'amountUnit': 'm', 'weight': 32, 'unit': 'kg', 'noLoad': true},
+      {'sets': 4, 'measure': 'distance', 'amount': 40, 'amountUnit': 'm'},
+    ]))));
+    expect(sets[0], {'sets': 4, 'measure': 'distance', 'amount': 40, 'weight': 32, 'unit': 'kg'});
+    expect(sets[1], {'sets': 4, 'measure': 'distance', 'amount': 40, 'openLoad': true});
+  });
+
   test('a name already in the catalog is an exact match, ignoring case and spaces', () {
     final r = ok(
       workout(
@@ -419,7 +509,7 @@ void main() {
         },
       ],
     });
-    expect(r['schemaVersion'], 2);
+    expect(r['schemaVersion'], 3);
     expect(sessionsOf(daysOf(weeksOf(r)[0])[0]).length, 1);
     // A rest day the week leaves out gets one empty session too.
     expect(sessionsOf(daysOf(weeksOf(r)[0])[1]), [

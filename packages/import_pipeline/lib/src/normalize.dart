@@ -18,11 +18,11 @@ import 'prompt.dart';
 /// format. The import schema, version 2:
 ///
 /// ```text
-/// { schemaVersion: 2, type, title?, description?, descriptionGenerated?,
+/// { schemaVersion: 3, type, title?, description?, descriptionGenerated?,
 ///   weeks: [{ label?, days: [{ title?, weekday?, isRestDay, notes?,
 ///     sessions: [{ title?, notes?, exercises: [{ name, match, notes?,
 ///       sets: [{ sets, reps?, repsMax?, percent?, percentMax?, weight?, unit?,
-///         openLoad?, rpeMin?, rpeMax?, basisExercise?, note?, unreadable? }] }] }] }] }],
+///         measure?, amount?, amountMax?, score?, openLoad?, noLoad?, rpeMin?, rpeMax?, basisExercise?, note?, unreadable? }] }] }] }] }],
 ///   unstructured: [{ location?, originalText }],
 ///   flags: { handwritten, needsUnit, uncertainExercises, unreadableValues, unstructuredContent } }
 /// ```
@@ -122,6 +122,66 @@ String? _normalizeUnit(Object? v) {
   return null;
 }
 
+const _measures = ['reps', 'time', 'distance', 'calories'];
+
+String? _normalizeMeasure(Object? v) {
+  final t = _asText(v)?.toLowerCase();
+  if (t == null) return null;
+  if (t == 'cal' || t == 'cals') return 'calories';
+  return _measures.contains(t) ? t : null;
+}
+
+/// Stored amount per printed unit: seconds, meters, calories.
+const _amountUnits = <String, Map<String, num>>{
+  'time': {
+    's': 1, 'sec': 1, 'secs': 1, 'second': 1, 'seconds': 1, '"': 1,
+    'min': 60, 'mins': 60, 'minute': 60, 'minutes': 60, "'": 60,
+    'h': 3600, 'hr': 3600, 'hrs': 3600, 'hour': 3600, 'hours': 3600,
+  },
+  'distance': {
+    'm': 1, 'meter': 1, 'meters': 1, 'metre': 1, 'metres': 1,
+    'km': 1000, 'kilometer': 1000, 'kilometers': 1000, 'kilometre': 1000, 'kilometres': 1000, 'k': 1000,
+    'mi': 1609.344, 'mile': 1609.344, 'miles': 1609.344,
+    'yd': 0.9144, 'yds': 0.9144, 'yard': 0.9144, 'yards': 0.9144,
+    'ft': 0.3048, 'foot': 0.3048, 'feet': 0.3048,
+  },
+  'calories': {'': 1, 'cal': 1, 'cals': 1, 'kcal': 1, 'calorie': 1, 'calories': 1},
+};
+
+/// What the database accepts per measure (the *_amount_bounds checks).
+const _amountBounds = <String, (num, num)>{
+  'time': (1, 86400),
+  'distance': (0.01, 1000000),
+  'calories': (1, 10000),
+};
+
+final _clock = RegExp(r'^(\d+):([0-5]\d)(?::([0-5]\d))?$');
+
+/// A printed amount in stored units: "1:30" → 90 s, 500 with "m" → 500, 1
+/// with "mi" → 1609.344. A time or distance needs its unit (or a clock); a
+/// calorie count doesn't. Null when it can't be read or is out of bounds.
+num? _parseAmount(String measure, Object? value, Object? unit) {
+  num? n;
+  if (measure == 'time' && value is String) {
+    final clock = _clock.firstMatch(value.trim());
+    if (clock != null) {
+      n = clock[3] == null
+          ? int.parse(clock[1]!) * 60 + int.parse(clock[2]!)
+          : int.parse(clock[1]!) * 3600 + int.parse(clock[2]!) * 60 + int.parse(clock[3]!);
+    }
+  }
+  if (n == null) {
+    final low = _parseValue(value).low;
+    if (low == null) return null;
+    final factor = _amountUnits[measure]![(_asText(unit) ?? '').toLowerCase().replaceFirst(RegExp(r'\.$'), '')];
+    if (factor == null) return null;
+    n = low * factor;
+  }
+  final rounded = _clean((n * 1000).round() / 1000);
+  final (min, max) = _amountBounds[measure]!;
+  return rounded >= min && rounded <= max ? rounded : null;
+}
+
 String? _normalizeWeekday(Object? v) {
   final t = _asText(v)?.toLowerCase();
   if (t == null || t.length < 3) return null;
@@ -166,6 +226,13 @@ String _describeSet(Json raw) {
   } else if (_isPresent(raw['sets'])) {
     parts.add('${_jsString(raw['sets'])} sets');
   }
+  if (_isPresent(raw['amount'])) {
+    final amount = _isPresent(raw['amountMax'])
+        ? '${_jsString(raw['amount'])}-${_jsString(raw['amountMax'])}'
+        : _jsString(raw['amount']);
+    final unit = _asText(raw['amountUnit']);
+    parts.add('$amount${unit != null ? ' $unit' : ''}');
+  }
   if (_isPresent(raw['percent'])) {
     parts.add(
       _isPresent(raw['percentMax'])
@@ -196,6 +263,32 @@ Json? _normalizeSet(Json raw, String location, _Context ctx) {
     unreadable.add(field);
   }
 
+  // A time, distance or calories set needs a readable amount: without one it
+  // has nothing to prescribe, so it goes to unstructured whole.
+  final measure = _normalizeMeasure(raw['measure']);
+  num? amount;
+  num? amountMax;
+  if (measure != null && measure != 'reps') {
+    amount = _parseAmount(measure, raw['amount'], raw['amountUnit']);
+    if (amount == null) {
+      ctx.unstructured.add({'location': location, 'originalText': '${_describeSet(raw)} (amount could not be read)'});
+      return null;
+    }
+    final range = raw['amount'] is String ? _parseValue(raw['amount']).high : null;
+    final top = _parseAmount(measure, range ?? raw['amountMax'], raw['amountUnit']);
+    if (top != null && top > amount) {
+      amountMax = top;
+    } else if (_isPresent(raw['amountMax']) && top == null) {
+      asPrinted('Amount range top', raw['amountMax'], 'amount');
+    }
+  } else if (_isPresent(raw['measure']) && measure == null) {
+    ctx.unstructured.add({
+      'location': location,
+      'originalText': '${_describeSet(raw)} (measured in ${_asText(raw['measure'])})',
+    });
+    return null;
+  }
+
   final percentValue = _parseValue(raw['percent']);
   final percentMaxValue = _parseValue(raw['percentMax']);
   final percent = _inRange(percentValue.low, 0.5, 200) ? percentValue.low : null;
@@ -207,7 +300,7 @@ Json? _normalizeSet(Json raw, String location, _Context ctx) {
     // with no load at all is an open set, as long as it prescribes something
     // (reps, or wording such as "max reps" in its note).
     final unreadableLoad = unreadable.contains('load') || _isPresent(raw['percent']) || _isPresent(raw['weight']);
-    if (unreadableLoad || (!_isPresent(raw['reps']) && keepNote == null)) {
+    if (unreadableLoad || (!_isPresent(raw['reps']) && amount == null && keepNote == null)) {
       ctx.unstructured.add({
         'location': location,
         'originalText': '${_describeSet(raw)}${unreadableLoad ? ' (load could not be read)' : ''}',
@@ -225,10 +318,21 @@ Json? _normalizeSet(Json raw, String location, _Context ctx) {
     asPrinted('Sets', raw['sets'], 'sets');
   }
 
+  if (amount != null) {
+    set['measure'] = measure;
+    set['amount'] = amount;
+    if (amountMax != null) set['amountMax'] = amountMax;
+  }
+
   final repsValue = _parseValue(raw['reps']);
   final repsMaxRaw = repsValue.high ?? _parseValue(raw['repsMax']).low;
   bool validReps(num? n) => n != null && _isInt(n) && _inRange(n, 1, 1000);
-  if (validReps(repsValue.low)) {
+  if (amount != null) {
+    // The database never takes reps on a time, distance or calories set.
+    if (_isPresent(raw['reps'])) {
+      notes.add('Reps as printed: ${_asText(raw['reps']) ?? jsonEncode(raw['reps'])}');
+    }
+  } else if (validReps(repsValue.low)) {
     final reps = repsValue.low!.toInt();
     set['reps'] = reps;
     if (validReps(repsMaxRaw) && repsMaxRaw! >= reps) {
@@ -254,8 +358,17 @@ Json? _normalizeSet(Json raw, String location, _Context ctx) {
     set['weight'] = weight;
     final unit = _normalizeUnit(raw['unit']);
     if (unit != null) set['unit'] = unit;
+  } else if (raw['noLoad'] == true) {
+    set['noLoad'] = true;
   } else {
     set['openLoad'] = true;
+  }
+
+  final score = _normalizeMeasure(raw['score']);
+  if (score != null && score != (set['measure'] ?? 'reps')) {
+    set['score'] = score;
+  } else if (_isPresent(raw['score']) && score == null) {
+    notes.add('Scored by: ${_asText(raw['score'])}');
   }
 
   bool validRpe(num? n) => _inRange(n, 1, 10) && _isInt(n! * 2);
@@ -603,7 +716,7 @@ NormalizeOutcome normalizeImportResult(
   final title = _asText(raw['title']);
   final description = _asText(raw['description']);
   return NormalizeOk({
-    'schemaVersion': 2,
+    'schemaVersion': 3,
     'type': type.name,
     if (title != null) 'title': _truncate(title, 200),
     'description': ?description,

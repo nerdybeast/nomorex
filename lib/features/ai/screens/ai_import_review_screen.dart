@@ -6,14 +6,19 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/constants/app_constants.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/distance_converter.dart';
 import '../../../core/utils/exercise_name.dart';
 import '../../../core/utils/percent_range.dart';
 import '../../../core/utils/rpe.dart';
+import '../../../core/utils/set_time_format.dart';
+import '../../../shared/models/set_measure.dart';
 import '../../../shared/widgets/confirm_dialog.dart';
 import '../../../shared/widgets/list_group.dart';
 import '../../exercises/providers/exercises_provider.dart';
 import '../../exercises/widgets/exercise_picker.dart';
+import '../../profile/providers/profile_provider.dart';
 import '../../workouts/utils/set_resolver.dart';
+import '../../workouts/utils/set_target.dart';
 import '../core/ai_provider.dart';
 import '../models/ai_import_result.dart';
 import '../providers/ai_import_runs_provider.dart';
@@ -110,6 +115,9 @@ class _ReviewBodyState extends ConsumerState<_ReviewBody> {
   late final List<ExerciseToCheck> _toCheck = widget.result.exercisesToCheck;
   late final bool _needsUnit = widget.result.needsUnit;
   final Map<String, ExerciseFix> _fixes = {};
+
+  /// What the lifter changed sets to be measured in, by [ImportSet.key].
+  final Map<String, SetMeasureFix> _setFixes = {};
   String? _unit;
   bool _busy = false;
   String? _error;
@@ -138,6 +146,7 @@ class _ReviewBodyState extends ConsumerState<_ReviewBody> {
         description: _description.text,
         fixes: _fixes,
         unit: _unit,
+        setFixes: _setFixes,
       );
       final saved = await ref.read(aiImportReviewProvider(widget.review.jobId).notifier).accept(reviewed);
       if (!mounted) return;
@@ -260,6 +269,18 @@ class _ReviewBodyState extends ConsumerState<_ReviewBody> {
       builder: (_) => _ExerciseFixDialog(item: item),
     );
     if (fix != null && mounted) setState(() => _fixes[item.key] = fix);
+  }
+
+  Future<void> _fixSet(ImportSet set) async {
+    final fix = await showDialog<SetMeasureFix>(
+      context: context,
+      builder: (_) => _SetMeasureDialog(
+        set: set,
+        current: _setFixes[set.key],
+        distanceUnit: ref.read(distanceUnitProvider),
+      ),
+    );
+    if (fix != null && mounted) setState(() => _setFixes[set.key] = fix);
   }
 
   /// The preview's rows, built lazily so a long program stays quick.
@@ -549,10 +570,22 @@ class _ReviewBodyState extends ConsumerState<_ReviewBody> {
                   ),
                 ),
               ),
-              for (final exercise in session.exercises) _ExerciseTile(exercise: exercise, fixes: _fixes, unit: _unit),
+              for (final exercise in session.exercises) _ExerciseTile(
+                  exercise: exercise,
+                  fixes: _fixes,
+                  unit: _unit,
+                  setFixes: _setFixes,
+                  onFixSet: _busy ? null : _fixSet,
+                ),
             ]
           else
-            for (final exercise in day.exercises) _ExerciseTile(exercise: exercise, fixes: _fixes, unit: _unit),
+            for (final exercise in day.exercises) _ExerciseTile(
+                  exercise: exercise,
+                  fixes: _fixes,
+                  unit: _unit,
+                  setFixes: _setFixes,
+                  onFixSet: _busy ? null : _fixSet,
+                ),
         ],
       ),
     );
@@ -750,15 +783,24 @@ class _FixRow extends StatelessWidget {
   }
 }
 
-class _ExerciseTile extends StatelessWidget {
-  const _ExerciseTile({required this.exercise, required this.fixes, required this.unit});
+class _ExerciseTile extends ConsumerWidget {
+  const _ExerciseTile({
+    required this.exercise,
+    required this.fixes,
+    required this.unit,
+    this.setFixes = const {},
+    this.onFixSet,
+  });
 
   final ImportExercise exercise;
   final Map<String, ExerciseFix> fixes;
   final String? unit;
+  final Map<String, SetMeasureFix> setFixes;
+  final void Function(ImportSet set)? onFixSet;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final distanceUnit = ref.watch(distanceUnitProvider);
     final theme = Theme.of(context);
     final tokens = NomorexTokens.of(context);
     final muted = theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant);
@@ -771,7 +813,17 @@ class _ExerciseTile extends StatelessWidget {
           if (status.text.isNotEmpty)
             Text(status.text, style: muted?.copyWith(color: status.warn ? tokens.palette.primaryText : null)),
           if (exercise.sets.isEmpty) Text('No sets were read.', style: muted),
-          for (final set in exercise.sets) ...[const SizedBox(height: 4), _SetLine(set: set, fixes: fixes, unit: unit)],
+          for (final set in exercise.sets) ...[
+            const SizedBox(height: 4),
+            _SetLine(
+              set: set,
+              fixes: fixes,
+              unit: unit,
+              distanceUnit: distanceUnit,
+              fix: setFixes[set.key],
+              onFix: onFixSet == null ? null : () => onFixSet!(set),
+            ),
+          ],
           if (exercise.notes case final notes?) ...[const SizedBox(height: 4), Text(notes, style: muted)],
         ],
       ),
@@ -780,11 +832,23 @@ class _ExerciseTile extends StatelessWidget {
 }
 
 class _SetLine extends StatelessWidget {
-  const _SetLine({required this.set, required this.fixes, required this.unit});
+  const _SetLine({
+    required this.set,
+    required this.fixes,
+    required this.unit,
+    this.distanceUnit = DistanceUnit.metric,
+    this.fix,
+    this.onFix,
+  });
 
   final ImportSet set;
   final Map<String, ExerciseFix> fixes;
   final String? unit;
+  final DistanceUnit distanceUnit;
+
+  /// What the lifter changed the measure to, shown instead of what was read.
+  final SetMeasureFix? fix;
+  final VoidCallback? onFix;
 
   static const _empty = '—';
 
@@ -795,15 +859,32 @@ class _SetLine extends StatelessWidget {
     final theme = Theme.of(context);
     final tokens = NomorexTokens.of(context);
     final muted = theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant);
-    final unread = set.unreadable.toSet();
+    final fix = this.fix;
+    final unread = {
+      for (final u in set.unreadable)
+        if (fix == null || (u != 'reps' && u != 'amount')) u,
+    };
+    final measure = fix?.measure ?? set.measure;
+    final score = fix != null ? fix.score : set.score;
+    final hasLoad = set.percent != null || set.weight != null;
+    final noLoad = !hasLoad && (fix != null ? fix.noLoad : set.noLoad);
 
-    final reps = set.reps == null
-        ? (unread.contains('reps') ? _empty : null)
-        : set.repsMax == null
-        ? '${set.reps}'
-        : '${set.reps}–${set.repsMax}';
+    final String? perSet;
+    if (fix != null) {
+      perSet = measure.isReps ? '${fix.amount.round()}' : formatMeasureAmount(measure, fix.amount, null, distanceUnit);
+    } else if (!measure.isReps) {
+      perSet = set.amount == null
+          ? (unread.contains('amount') ? _empty : null)
+          : formatMeasureAmount(measure, set.amount!, set.amountMax, distanceUnit);
+    } else {
+      perSet = set.reps == null
+          ? (unread.contains('reps') ? _empty : null)
+          : set.repsMax == null
+          ? '${set.reps}'
+          : '${set.reps}–${set.repsMax}';
+    }
     final count = unread.contains('sets') ? _empty : '${set.sets}';
-    final volume = reps == null ? '$count ${set.sets == 1 ? 'set' : 'sets'}' : '$count × $reps';
+    final volume = perSet == null ? '$count ${set.sets == 1 ? 'set' : 'sets'}' : '$count × $perSet';
 
     final spans = <InlineSpan>[TextSpan(text: volume)];
     if (set.percent != null) {
@@ -826,21 +907,42 @@ class _SetLine extends StatelessWidget {
       spans
         ..add(const TextSpan(text: ' @ '))
         ..add(TextSpan(text: '${_num(set.weight!)}$shownUnit', style: tokens.weight));
+    } else if (noLoad) {
+      spans.add(const TextSpan(text: ' · no load'));
     } else if (set.openLoad) {
       spans.add(const TextSpan(text: ' · $kOpenLoadLabel'));
     } else if (unread.contains('load')) {
       spans.add(const TextSpan(text: ' @ $_empty'));
     }
+    if (score != null && score != measure) spans.add(TextSpan(text: ' · ${score.scoreLabel}'));
     if (formatRpeTarget(set.rpeMin, set.rpeMax) case final rpe?) {
       spans.add(TextSpan(text: ' · $rpe'));
     } else if (unread.contains('rpe')) {
       spans.add(const TextSpan(text: ' · RPE $_empty'));
     }
 
+    final line = Text.rich(TextSpan(children: spans), style: theme.textTheme.bodyMedium);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text.rich(TextSpan(children: spans), style: theme.textTheme.bodyMedium),
+        if (onFix == null)
+          line
+        else
+          Row(
+            children: [
+              Expanded(child: line),
+              // Its own button beside the line, not inside a tile, so it can
+              // be announced and activated on its own.
+              IconButton(
+                key: ValueKey('import_fix_set_${set.key}'),
+                tooltip: 'Fix what this set is measured in',
+                visualDensity: VisualDensity.compact,
+                icon: const Icon(Icons.edit_outlined, size: 18),
+                onPressed: onFix,
+              ),
+            ],
+          ),
+        if (fix != null) Text('Changed by you', style: muted?.copyWith(color: tokens.palette.primaryText)),
         if (unread.isNotEmpty)
           Text(
             "Couldn't read: ${unread.join(', ')}",
@@ -929,6 +1031,185 @@ class _ExerciseFixDialogState extends ConsumerState<_ExerciseFixDialog> {
         ),
       ),
       actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel'))],
+    );
+  }
+}
+
+/// Fixes what one set is measured in: reps, or an amount of time, distance
+/// or calories, with its score, and for a set with no load read, whether it
+/// takes none at all. Pops a [SetMeasureFix], or null when cancelled.
+class _SetMeasureDialog extends StatefulWidget {
+  const _SetMeasureDialog({required this.set, required this.distanceUnit, this.current});
+
+  final ImportSet set;
+  final SetMeasureFix? current;
+  final DistanceUnit distanceUnit;
+
+  @override
+  State<_SetMeasureDialog> createState() => _SetMeasureDialogState();
+}
+
+class _SetMeasureDialogState extends State<_SetMeasureDialog> {
+  late SetMeasure _measure = widget.current?.measure ?? widget.set.measure;
+  late SetMeasure? _score = widget.current != null ? widget.current!.score : widget.set.score;
+  late bool _noLoad = widget.current?.noLoad ?? widget.set.noLoad;
+  late DistanceInputUnit _distanceInput =
+      widget.distanceUnit == DistanceUnit.imperial ? DistanceInputUnit.yd : DistanceInputUnit.m;
+  late final _amount = TextEditingController(text: _initialText());
+
+  bool get _hasLoad => widget.set.percent != null || widget.set.weight != null;
+
+  String _initialText() {
+    final current = widget.current;
+    final value = current?.amount ??
+        (widget.set.measure.isReps ? widget.set.reps?.toDouble() : widget.set.amount);
+    if (value == null) return '';
+    return _textFor(current?.measure ?? widget.set.measure, value);
+  }
+
+  String _textFor(SetMeasure measure, double value) => switch (measure) {
+    SetMeasure.time => formatSetTime(value),
+    SetMeasure.distance => _trim(metersToInput(value, _distanceInput)),
+    _ => _trim(value),
+  };
+
+  static String _trim(double v) => v == v.roundToDouble() ? '${v.round()}' : '$v';
+
+  double? _meters(String text) {
+    final n = double.tryParse(text);
+    return n == null ? null : metersFromInput(n, _distanceInput);
+  }
+
+  /// What's typed, in reps, seconds, meters or calories; null when it isn't
+  /// a value the database would take.
+  double? get _value {
+    final text = _amount.text.trim();
+    final double? v = switch (_measure) {
+      SetMeasure.time => parseSetTime(text),
+      SetMeasure.distance => _meters(text),
+      _ => double.tryParse(text),
+    };
+    if (v == null) return null;
+    return switch (_measure) {
+      SetMeasure.reps => v >= 1 && v <= 1000 && v == v.roundToDouble() ? v : null,
+      SetMeasure.time => v >= 1 && v <= 86400 ? v : null,
+      SetMeasure.distance => v > 0 && v <= 1000000 ? v : null,
+      SetMeasure.calories => v >= 1 && v <= 10000 ? v : null,
+    };
+  }
+
+  @override
+  void dispose() {
+    _amount.dispose();
+    super.dispose();
+  }
+
+  void _setMeasure(SetMeasure m) => setState(() {
+    _measure = m;
+    if (_score == m) _score = null;
+    _amount.clear();
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final value = _value;
+    final label = switch (_measure) {
+      SetMeasure.reps => 'Reps',
+      SetMeasure.time => 'Time (m:ss)',
+      SetMeasure.distance => 'Distance (${_distanceInput.symbol})',
+      SetMeasure.calories => 'Calories',
+    };
+    return AlertDialog(
+      title: const Text('Each set is measured in'),
+      content: SizedBox(
+        width: 400,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SegmentedButton<SetMeasure>(
+                showSelectedIcon: false,
+                segments: [
+                  for (final m in SetMeasure.values)
+                    ButtonSegment(
+                      value: m,
+                      label: Text(m == SetMeasure.calories ? 'Cal' : m.label, key: Key('import_fix_measure_${m.dbValue}')),
+                    ),
+                ],
+                selected: {_measure},
+                onSelectionChanged: (v) => _setMeasure(v.single),
+              ),
+              const SizedBox(height: 16),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: TextField(
+                      key: const Key('import_fix_amount'),
+                      controller: _amount,
+                      autofocus: true,
+                      keyboardType: _measure == SetMeasure.time
+                          ? TextInputType.datetime
+                          : const TextInputType.numberWithOptions(decimal: true),
+                      decoration: InputDecoration(
+                        labelText: label,
+                        errorText: _amount.text.trim().isNotEmpty && value == null ? 'Not a value a set can have' : null,
+                      ),
+                      onChanged: (_) => setState(() {}),
+                    ),
+                  ),
+                  if (_measure == SetMeasure.distance) ...[
+                    const SizedBox(width: 12),
+                    DropdownButton<DistanceInputUnit>(
+                      key: const Key('import_fix_distance_unit'),
+                      value: _distanceInput,
+                      items: [
+                        for (final u in DistanceInputUnit.values) DropdownMenuItem(value: u, child: Text(u.symbol)),
+                      ],
+                      onChanged: (u) => setState(() => _distanceInput = u ?? _distanceInput),
+                    ),
+                  ],
+                ],
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<SetMeasure?>(
+                key: ValueKey('import_fix_score_${_measure.dbValue}'),
+                initialValue: _score,
+                decoration: const InputDecoration(labelText: 'Score'),
+                items: [
+                  const DropdownMenuItem<SetMeasure?>(value: null, child: Text('None')),
+                  for (final m in SetMeasure.values)
+                    if (m != _measure) DropdownMenuItem<SetMeasure?>(value: m, child: Text(m.scoreLabel)),
+                ],
+                onChanged: (m) => setState(() => _score = m),
+              ),
+              if (!_hasLoad)
+                SwitchListTile(
+                  key: const Key('import_fix_no_load'),
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Takes no load'),
+                  subtitle: const Text('An erg, a run or a plank. Off, the lifter chooses a load on the day.'),
+                  value: _noLoad,
+                  onChanged: (v) => setState(() => _noLoad = v),
+                ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        FilledButton(
+          key: const Key('import_fix_save'),
+          onPressed: value == null
+              ? null
+              : () => Navigator.pop(
+                  context,
+                  SetMeasureFix(measure: _measure, amount: value, score: _score, noLoad: !_hasLoad && _noLoad),
+                ),
+          child: const Text('Save'),
+        ),
+      ],
     );
   }
 }

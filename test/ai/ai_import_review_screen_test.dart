@@ -151,6 +151,65 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  group('sets measured by time, distance or calories (#218)', () {
+    testWidgets('read as what each set asks for', (tester) async {
+      await pump(tester, readyReview(conditioningResult()));
+      expect(find.textContaining('5 × 15 cal · no load'), findsOneWidget);
+      expect(find.textContaining('4 × 500 m · no load · for time'), findsOneWidget);
+      expect(find.textContaining('3 × 40 m @ 32 kg'), findsOneWidget);
+      expect(find.textContaining('3 × 20 · choose load'), findsOneWidget);
+    });
+
+    testWidgets('a set read as reps can be fixed to calories with no load, and saves that way', (tester) async {
+      await pump(tester, readyReview(conditioningResult()));
+      await tapKey(tester, 'import_fix_set_0.0.0.3.0');
+      await tester.tap(find.byKey(const Key('import_fix_measure_calories')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('import_fix_amount')), '20');
+      await tester.tap(find.byKey(const Key('import_fix_no_load')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('import_fix_save')));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('3 × 20 cal · no load'), findsOneWidget);
+      expect(find.text('Changed by you'), findsOneWidget);
+
+      await tapKey(tester, 'ai_import_review_accept');
+      final exercises = server.accepted.single['weeks'][0]['days'][0]['sessions'][0]['exercises'] as List;
+      expect(exercises[3]['sets'][0], {'sets': 3, 'measure': 'calories', 'amount': 20.0, 'noLoad': true});
+      expect(exercises[2]['sets'][0], {'sets': 3, 'measure': 'distance', 'amount': 40, 'weightKg': 32.0},
+          reason: 'a carry keeps its load, in kg');
+    });
+
+    testWidgets('a distance is typed in the chosen unit and saved in meters', (tester) async {
+      await pump(tester, readyReview(conditioningResult()));
+      await tapKey(tester, 'import_fix_set_0.0.0.1.0');
+      expect(tester.widget<TextField>(find.byKey(const Key('import_fix_amount'))).controller!.text, '500');
+      await tester.tap(find.byKey(const Key('import_fix_distance_unit')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('km').last);
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('import_fix_amount')), '2');
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('import_fix_save')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('4 × 2 km · no load · for time'), findsOneWidget);
+
+      await tapKey(tester, 'ai_import_review_accept');
+      final row = (server.accepted.single['weeks'][0]['days'][0]['sessions'][0]['exercises'] as List)[1];
+      expect(row['sets'][0], {'sets': 4, 'measure': 'distance', 'amount': 2000.0, 'score': 'time', 'noLoad': true});
+    });
+
+    testWidgets('an amount the database refuses keeps Save off', (tester) async {
+      await pump(tester, readyReview(conditioningResult()));
+      await tapKey(tester, 'import_fix_set_0.0.0.0.0');
+      await tester.enterText(find.byKey(const Key('import_fix_amount')), '0');
+      await tester.pumpAndSettle();
+      expect(tester.widget<FilledButton>(find.byKey(const Key('import_fix_save'))).onPressed, isNull);
+      expect(find.text('Not a value a set can have'), findsOneWidget);
+    });
+  });
+
   group('a workout', () {
     testWidgets('previews everything that was read', (tester) async {
       await pump(tester, readyReview(workoutResult()));

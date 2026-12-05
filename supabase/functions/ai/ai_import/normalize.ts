@@ -41,10 +41,23 @@ function catalogRank(e: CatalogExercise): number {
   return e.retired_at ? 1 : 0;
 }
 
+/** What a set is counted in. Reps is the default and is never written. */
+export type SetMeasure = 'reps' | 'time' | 'distance' | 'calories';
+
 export interface ImportSet {
   sets: number;
   reps?: number;
   repsMax?: number;
+  /**
+   * A set measured by time, distance or calories instead of reps, with its
+   * [amount] (and range top [amountMax]) in seconds, meters or calories,
+   * converted from the printed unit. Absent for reps. Never with [reps].
+   */
+  measure?: Exclude<SetMeasure, 'reps'>;
+  amount?: number;
+  amountMax?: number;
+  /** A second measure the set records ("500 m for time"); never [measure] itself. */
+  score?: SetMeasure;
   percent?: number;
   percentMax?: number;
   weight?: number;
@@ -55,6 +68,8 @@ export interface ImportSet {
    * never mistakes an absolute load that lost its weight for one of these.
    */
   openLoad?: true;
+  /** Takes no load at all (an erg, a run, a plank): saved as `weight_mode = 'none'`. */
+  noLoad?: true;
   rpeMin?: number;
   rpeMax?: number;
   basisExercise?: { name: string; match: ExerciseMatch | null };
@@ -96,8 +111,12 @@ export interface UnstructuredItem {
 }
 
 export interface ImportResult {
-  /** 2: days hold `sessions`. 1 (stored before #175): days held `exercises`. */
-  schemaVersion: 2;
+  /**
+   * 3: sets may be measured by time, distance or calories (#218). 2: days
+   * hold `sessions`. 1 (stored before #175): days held `exercises`. Every
+   * older result still reads, as reps sets.
+   */
+  schemaVersion: 3;
   type: ImportType;
   title?: string;
   /**
@@ -167,6 +186,102 @@ function normalizeUnit(v: unknown): 'kg' | 'lb' | undefined {
   return undefined;
 }
 
+const MEASURES = ['reps', 'time', 'distance', 'calories'] as const;
+
+function normalizeMeasure(v: unknown): SetMeasure | undefined {
+  const t = asText(v)?.toLowerCase();
+  if (t === undefined) return undefined;
+  if (t === 'cal' || t === 'cals') return 'calories';
+  return (MEASURES as readonly string[]).includes(t) ? t as SetMeasure : undefined;
+}
+
+/** Stored amount per printed unit: seconds, meters, calories. */
+const AMOUNT_UNITS: Record<Exclude<SetMeasure, 'reps'>, Record<string, number>> = {
+  time: {
+    s: 1,
+    sec: 1,
+    secs: 1,
+    second: 1,
+    seconds: 1,
+    '"': 1,
+    min: 60,
+    mins: 60,
+    minute: 60,
+    minutes: 60,
+    "'": 60,
+    h: 3600,
+    hr: 3600,
+    hrs: 3600,
+    hour: 3600,
+    hours: 3600,
+  },
+  distance: {
+    m: 1,
+    meter: 1,
+    meters: 1,
+    metre: 1,
+    metres: 1,
+    km: 1000,
+    kilometer: 1000,
+    kilometers: 1000,
+    kilometre: 1000,
+    kilometres: 1000,
+    k: 1000,
+    mi: 1609.344,
+    mile: 1609.344,
+    miles: 1609.344,
+    yd: 0.9144,
+    yds: 0.9144,
+    yard: 0.9144,
+    yards: 0.9144,
+    ft: 0.3048,
+    foot: 0.3048,
+    feet: 0.3048,
+  },
+  calories: { '': 1, cal: 1, cals: 1, kcal: 1, calorie: 1, calories: 1 },
+};
+
+/** What the database accepts per measure (the *_amount_bounds checks). */
+const AMOUNT_BOUNDS: Record<Exclude<SetMeasure, 'reps'>, [number, number]> = {
+  time: [1, 86400],
+  distance: [0.01, 1_000_000],
+  calories: [1, 10000],
+};
+
+const CLOCK = /^(\d+):([0-5]\d)(?::([0-5]\d))?$/;
+
+/**
+ * A printed amount in stored units: "1:30" → 90 s, 500 with "m" → 500, 1
+ * with "mi" → 1609.344. A time or distance needs its unit (or a clock); a
+ * calorie count doesn't. Undefined when it can't be read or is out of
+ * bounds.
+ */
+function parseAmount(
+  measure: Exclude<SetMeasure, 'reps'>,
+  value: unknown,
+  unit: unknown,
+): number | undefined {
+  let n: number | undefined;
+  if (measure === 'time' && typeof value === 'string') {
+    const clock = value.trim().match(CLOCK);
+    if (clock) {
+      n = clock[3] === undefined
+        ? Number(clock[1]) * 60 + Number(clock[2])
+        : Number(clock[1]) * 3600 + Number(clock[2]) * 60 + Number(clock[3]);
+    }
+  }
+  if (n === undefined) {
+    const low = parseValue(value).low;
+    if (low === undefined) return undefined;
+    const factor = AMOUNT_UNITS[measure][(asText(unit) ?? '').toLowerCase().replace(/\.$/, '')];
+    if (factor === undefined) return undefined;
+    n = low * factor;
+  }
+  n = Math.round(n * 1000) / 1000;
+  const [min, max] = AMOUNT_BOUNDS[measure];
+  return n >= min && n <= max ? n : undefined;
+}
+
 function normalizeWeekday(v: unknown): string | undefined {
   const t = asText(v)?.toLowerCase();
   return t && t.length >= 3 ? WEEKDAYS.find((d) => d.startsWith(t.slice(0, 3))) : undefined;
@@ -210,6 +325,10 @@ function describeSet(raw: Raw): string {
   if (isPresent(raw.sets) && isPresent(raw.reps)) parts.push(`${raw.sets} x ${reps}`);
   else if (isPresent(raw.reps)) parts.push(`${reps} reps`);
   else if (isPresent(raw.sets)) parts.push(`${raw.sets} sets`);
+  if (isPresent(raw.amount)) {
+    const amount = isPresent(raw.amountMax) ? `${raw.amount}-${raw.amountMax}` : `${raw.amount}`;
+    parts.push(`${amount}${asText(raw.amountUnit) ? ` ${asText(raw.amountUnit)}` : ''}`);
+  }
   if (isPresent(raw.percent)) {
     parts.push(isPresent(raw.percentMax) ? `${raw.percent}-${raw.percentMax}%` : `${raw.percent}%`);
   }
@@ -240,6 +359,31 @@ function normalizeSet(raw: Raw, location: string, ctx: Context): ImportSet | nul
   const inRange = (n: number | undefined, min: number, max: number) =>
     n !== undefined && n >= min && n <= max;
 
+  // A time, distance or calories set needs a readable amount: without one it
+  // has nothing to prescribe, so it goes to unstructured whole.
+  const measure = normalizeMeasure(raw.measure);
+  let amount: number | undefined;
+  let amountMax: number | undefined;
+  if (measure !== undefined && measure !== 'reps') {
+    amount = parseAmount(measure, raw.amount, raw.amountUnit);
+    if (amount === undefined) {
+      ctx.unstructured.push({ location, originalText: `${describeSet(raw)} (amount could not be read)` });
+      return null;
+    }
+    const range = typeof raw.amount === 'string' ? parseValue(raw.amount).high : undefined;
+    const top = parseAmount(measure, range ?? raw.amountMax, raw.amountUnit);
+    if (top !== undefined && top > amount) amountMax = top;
+    else if (isPresent(raw.amountMax) && top === undefined) {
+      asPrinted('Amount range top', raw.amountMax, 'amount');
+    }
+  } else if (isPresent(raw.measure) && measure === undefined) {
+    ctx.unstructured.push({
+      location,
+      originalText: `${describeSet(raw)} (measured in ${asText(raw.measure)})`,
+    });
+    return null;
+  }
+
   const percentValue = parseValue(raw.percent);
   const percentMaxValue = parseValue(raw.percentMax);
   const percent = inRange(percentValue.low, 0.5, 200) ? percentValue.low : undefined;
@@ -251,7 +395,7 @@ function normalizeSet(raw: Raw, location: string, ctx: Context): ImportSet | nul
     // with no load at all is an open set, as long as it prescribes something
     // (reps, or wording such as "max reps" in its note).
     const unreadableLoad = unreadable.has('load') || isPresent(raw.percent) || isPresent(raw.weight);
-    if (unreadableLoad || (!isPresent(raw.reps) && !keepNote)) {
+    if (unreadableLoad || (!isPresent(raw.reps) && amount === undefined && !keepNote)) {
       ctx.unstructured.push({
         location,
         originalText: `${describeSet(raw)}${unreadableLoad ? ' (load could not be read)' : ''}`,
@@ -269,10 +413,19 @@ function normalizeSet(raw: Raw, location: string, ctx: Context): ImportSet | nul
     asPrinted('Sets', raw.sets, 'sets');
   }
 
+  if (amount !== undefined) {
+    set.measure = measure as Exclude<SetMeasure, 'reps'>;
+    set.amount = amount;
+    if (amountMax !== undefined) set.amountMax = amountMax;
+  }
+
   const repsValue = parseValue(raw.reps);
   const repsMaxRaw = repsValue.high ?? parseValue(raw.repsMax).low;
   const validReps = (n: number | undefined) => n !== undefined && Number.isInteger(n) && inRange(n, 1, 1000);
-  if (validReps(repsValue.low)) {
+  if (amount !== undefined) {
+    // The database never takes reps on a time, distance or calories set.
+    if (isPresent(raw.reps)) notes.push(`Reps as printed: ${asText(raw.reps) ?? JSON.stringify(raw.reps)}`);
+  } else if (validReps(repsValue.low)) {
     set.reps = repsValue.low;
     if (validReps(repsMaxRaw) && repsMaxRaw! >= repsValue.low!) {
       if (repsMaxRaw! > repsValue.low!) set.repsMax = repsMaxRaw;
@@ -297,9 +450,15 @@ function normalizeSet(raw: Raw, location: string, ctx: Context): ImportSet | nul
     set.weight = weight;
     const unit = normalizeUnit(raw.unit);
     if (unit) set.unit = unit;
+  } else if (raw.noLoad === true) {
+    set.noLoad = true;
   } else {
     set.openLoad = true;
   }
+
+  const score = normalizeMeasure(raw.score);
+  if (score !== undefined && score !== (set.measure ?? 'reps')) set.score = score;
+  else if (isPresent(raw.score) && score === undefined) notes.push(`Scored by: ${asText(raw.score)}`);
 
   const validRpe = (n: number | undefined) => inRange(n, 1, 10) && Number.isInteger(n! * 2);
   const rpeValue = parseValue(raw.rpeMin ?? raw.rpe);
@@ -615,7 +774,7 @@ export function normalizeResult(
     kind: 'ok',
     detectedType,
     result: {
-      schemaVersion: 2,
+      schemaVersion: 3,
       type,
       ...(title ? { title: title.slice(0, 200) } : {}),
       ...(description ? { description } : {}),
