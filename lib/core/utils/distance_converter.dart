@@ -33,9 +33,11 @@ enum DistanceUnit {
   }
 }
 
-/// The unit a distance shows in for an exercise: its own when the catalog
-/// pins one (an erg), otherwise the lifter's.
-DistanceUnit distanceUnitFor(DistanceUnit? exerciseUnit, DistanceUnit preference) => exerciseUnit ?? preference;
+/// The unit a distance shows in: the set's own when it was written in one
+/// ("1 mi", recorded as `distance_unit`), else the exercise's when the
+/// catalog pins one (an erg), otherwise the lifter's.
+DistanceUnit distanceUnitFor(DistanceUnit? exerciseUnit, DistanceUnit preference, {DistanceUnit? setUnit}) =>
+    setUnit ?? exerciseUnit ?? preference;
 
 /// A unit a distance is shown or typed in.
 enum DistanceInputUnit {
@@ -54,6 +56,9 @@ enum DistanceInputUnit {
   /// Decimal places this unit is shown and typed with: whole meters and
   /// yards, hundredths of a kilometer or mile.
   int get decimals => this == m || this == yd ? 0 : 2;
+
+  /// The system this unit belongs to, which a set written in it records.
+  DistanceUnit get system => this == m || this == km ? DistanceUnit.metric : DistanceUnit.imperial;
 }
 
 /// The unit [meters] reads best in: under 1 km in meters, then kilometers;

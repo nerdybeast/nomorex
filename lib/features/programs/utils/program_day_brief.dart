@@ -24,6 +24,7 @@ bool _samePrescription(ProgramSet a, ProgramSet b) =>
     a.targetAmount == b.targetAmount &&
     a.targetAmountMax == b.targetAmountMax &&
     a.scoreMeasure == b.scoreMeasure &&
+    a.distanceUnit == b.distanceUnit &&
     a.percentage == b.percentage &&
     a.percentageMax == b.percentageMax &&
     a.absoluteWeightKg == b.absoluteWeightKg &&
@@ -61,7 +62,7 @@ String setGroupLabel(SetGroup group, {DistanceUnit distanceUnit = DistanceUnit.m
     targetRepsMax: s.targetRepsMax,
     targetAmount: s.targetAmount,
     targetAmountMax: s.targetAmountMax,
-    distanceUnit: distanceUnit,
+    distanceUnit: s.distanceUnit ?? distanceUnit,
   );
   return '${group.count} × $target';
 }

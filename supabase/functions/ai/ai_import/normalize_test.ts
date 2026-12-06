@@ -180,7 +180,14 @@ Deno.test('"Row 4 x 500 m for time" is a distance set scored by time', () => {
   const r = ok(
     workout([{ sets: 4, measure: 'distance', amount: 500, amountUnit: 'm', score: 'time', noLoad: true }]),
   );
-  assertEquals(firstSet(r), { sets: 4, measure: 'distance', amount: 500, score: 'time', noLoad: true });
+  assertEquals(firstSet(r), {
+    sets: 4,
+    measure: 'distance',
+    amount: 500,
+    distanceUnit: 'metric',
+    score: 'time',
+    noLoad: true,
+  });
 });
 
 Deno.test('printed units are converted to seconds and meters', () => {
@@ -196,6 +203,17 @@ Deno.test('printed units are converted to seconds and meters', () => {
     { measure: 'calories', amount: 20, noLoad: true },
   ])).weeks[0].days[0].sessions[0].exercises[0].sets.map((s) => s.amount);
   assertEquals(amounts, [1609.344, 91.44, 2000, 9.144, 120, 45, 90, 3720, 20]);
+});
+
+Deno.test('a distance keeps the system it was printed in, so "1 Mile" reads in miles', () => {
+  const units = firstExercise(ok(workout([
+    { measure: 'distance', amount: 1, amountUnit: 'Mile', noLoad: true },
+    { measure: 'distance', amount: 100, amountUnit: 'yds.', noLoad: true },
+    { measure: 'distance', amount: 600, amountUnit: 'Meters', noLoad: true },
+    { measure: 'distance', amount: 5, amountUnit: 'k', noLoad: true },
+    { measure: 'time', amount: 2, amountUnit: 'min', noLoad: true },
+  ]))).sets.map((s) => s.distanceUnit);
+  assertEquals(units, ['imperial', 'imperial', 'metric', 'metric', undefined]);
 });
 
 Deno.test('an amount range keeps its top, and a range written in one field is split', () => {
@@ -254,8 +272,15 @@ Deno.test('a carry keeps its load; one with no weight is an open set, not a load
     { sets: 4, measure: 'distance', amount: 40, amountUnit: 'm', weight: 32, unit: 'kg', noLoad: true },
     { sets: 4, measure: 'distance', amount: 40, amountUnit: 'm' },
   ]))).sets;
-  assertEquals(sets[0], { sets: 4, measure: 'distance', amount: 40, weight: 32, unit: 'kg' });
-  assertEquals(sets[1], { sets: 4, measure: 'distance', amount: 40, openLoad: true });
+  assertEquals(sets[0], {
+    sets: 4,
+    measure: 'distance',
+    amount: 40,
+    distanceUnit: 'metric',
+    weight: 32,
+    unit: 'kg',
+  });
+  assertEquals(sets[1], { sets: 4, measure: 'distance', amount: 40, distanceUnit: 'metric', openLoad: true });
 });
 
 Deno.test('a name already in the catalog is an exact match, ignoring case and spaces', () => {

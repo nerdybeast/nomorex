@@ -34,6 +34,7 @@ WorkoutSet _set({
   SetStatus status = SetStatus.pending,
   double? actualDistanceM,
   double? actualDurationS,
+  DistanceUnit? distanceUnit,
 }) =>
     WorkoutSet(
       id: id,
@@ -45,6 +46,7 @@ WorkoutSet _set({
       targetAmount: amount,
       targetAmountMax: amountMax,
       scoreMeasure: score,
+      distanceUnit: distanceUnit,
       absoluteWeightKg: kg,
       status: status,
       actualDistanceM: actualDistanceM,
@@ -127,6 +129,32 @@ void main() {
       final row = s.toEditableRow();
       expect((row.measure, row.targetAmount, row.targetAmountMax, row.scoreMeasure),
           (SetMeasure.distance, 500.0, 600.0, SetMeasure.time));
+    });
+
+    test('a set reads the distance unit it was written in, and carries it into the editor', () {
+      final w = WorkoutSet.fromJson({
+        'id': 's',
+        'workout_exercise_id': 'we',
+        'position': 0,
+        'weight_mode': 'none',
+        'measure': 'distance',
+        'target_amount': 1609.344,
+        'distance_unit': 'imperial',
+      });
+      expect(w.distanceUnit, DistanceUnit.imperial);
+      expect(w.toEditableRow().distanceUnit, DistanceUnit.imperial);
+      final p = ProgramSet.fromJson({
+        'id': 's',
+        'program_exercise_id': 'pe',
+        'position': 0,
+        'weight_mode': 'none',
+        'measure': 'distance',
+        'target_amount': 600,
+        'distance_unit': 'metric',
+      });
+      expect(p.toEditableRow().distanceUnit, DistanceUnit.metric);
+      final before = ProgramSet.fromJson({'id': 's', 'program_exercise_id': 'pe', 'position': 0, 'weight_mode': 'none'});
+      expect(before.distanceUnit, isNull, reason: 'a set from before follows the exercise, then the lifter');
     });
 
     test('a set from before measures reads as reps', () {
@@ -218,6 +246,14 @@ void main() {
       expect(setGroupLabel(group), '3 × 15 cal');
     });
 
+    test('a group written in miles is labelled in miles, apart from the same meters', () {
+      ProgramSet p(String id, DistanceUnit? u) => ProgramSet(
+          id: id, programExerciseId: 'pe', position: 0, weightMode: 'none', measure: SetMeasure.distance,
+          targetAmount: 1609.344, distanceUnit: u);
+      final groups = groupConsecutiveSets([p('a', DistanceUnit.imperial), p('b', null)]);
+      expect([for (final g in groups) setGroupLabel(g)], ['1 × 1 mi', '1 × 1.61 km']);
+    });
+
     test('sets that differ only in measure or amount stay in separate groups', () {
       ProgramSet p(String id, SetMeasure m, double? a, {int? reps}) => ProgramSet(
             id: id, programExerciseId: 'pe', position: 0, weightMode: 'none', measure: m, targetAmount: a, targetReps: reps);
@@ -257,6 +293,12 @@ void main() {
             lifter: DistanceUnit.imperial, exercise: DistanceUnit.metric),
         '500 m',
       );
+    });
+
+    testWidgets('a set written in miles reads in miles, over the lifter and the exercise', (tester) async {
+      final mile = _set(measure: SetMeasure.distance, amount: 1609.344, distanceUnit: DistanceUnit.imperial);
+      expect(await _main(tester, mile), '1 mi');
+      expect(await _main(tester, mile, exercise: DistanceUnit.metric), '1 mi');
     });
 
     testWidgets('a reps set with no load reads its reps', (tester) async {

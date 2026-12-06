@@ -131,6 +131,16 @@ String? _normalizeMeasure(Object? v) {
   return _measures.contains(t) ? t : null;
 }
 
+/// The system each printed distance unit belongs to.
+const _distanceSystems = <String, String>{
+  'm': 'metric', 'meter': 'metric', 'meters': 'metric', 'metre': 'metric', 'metres': 'metric',
+  'km': 'metric', 'kilometer': 'metric', 'kilometers': 'metric', 'kilometre': 'metric', 'kilometres': 'metric',
+  'k': 'metric',
+  'mi': 'imperial', 'mile': 'imperial', 'miles': 'imperial',
+  'yd': 'imperial', 'yds': 'imperial', 'yard': 'imperial', 'yards': 'imperial',
+  'ft': 'imperial', 'foot': 'imperial', 'feet': 'imperial',
+};
+
 /// Stored amount per printed unit: seconds, meters, calories.
 const _amountUnits = <String, Map<String, num>>{
   'time': {
@@ -322,6 +332,12 @@ Json? _normalizeSet(Json raw, String location, _Context ctx) {
     set['measure'] = measure;
     set['amount'] = amount;
     if (amountMax != null) set['amountMax'] = amountMax;
+    // The system the distance was printed in ("1 Mile": imperial), so the set
+    // reads as written rather than in the lifter's unit.
+    if (measure == 'distance') {
+      final system = _distanceSystems[(_asText(raw['amountUnit']) ?? '').toLowerCase().replaceFirst(RegExp(r'\.$'), '')];
+      if (system != null) set['distanceUnit'] = system;
+    }
   }
 
   final repsValue = _parseValue(raw['reps']);

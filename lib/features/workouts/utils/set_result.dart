@@ -242,8 +242,9 @@ class WorkoutTotals {
   final double distanceM;
   final double calories;
 
-  /// The unit every exercise that added distance pins, when they agree (a
-  /// session of rows reads in meters), else null for the lifter's own.
+  /// The unit every set that added distance reads in (its own, else its
+  /// exercise's), when they agree (a session of rows reads in meters, a run
+  /// written in miles in miles), else null for the lifter's own.
   final DistanceUnit? distanceUnit;
 }
 
@@ -274,7 +275,8 @@ WorkoutTotals workoutTotals(
       final d = of(SetMeasure.distance);
       if (d > 0) {
         distanceM += d;
-        pinned.add(ex.distanceUnit);
+        // A distance set's own unit ("1 mi"), else the exercise's.
+        pinned.add(s.measure == SetMeasure.distance ? s.distanceUnit ?? ex.distanceUnit : ex.distanceUnit);
       }
       calories += of(SetMeasure.calories);
     }

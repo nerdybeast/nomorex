@@ -94,6 +94,7 @@ List<List<EditableSetRow>> groupEditableSets(List<EditableSetRow> sets) {
       a.targetAmount == b.targetAmount &&
       a.targetAmountMax == b.targetAmountMax &&
       a.scoreMeasure == b.scoreMeasure &&
+      a.distanceUnit == b.distanceUnit &&
       a.percentage == b.percentage &&
       a.percentageMax == b.percentageMax &&
       a.absoluteWeightKg == b.absoluteWeightKg &&
@@ -131,9 +132,11 @@ Map<String, Object?> _prescriptionOf(EditableSetRow s, {SetType? type}) => {
       'target_amount': s.targetAmount,
       'target_amount_max': s.targetAmountMax,
       'score_measure': s.scoreMeasure?.dbValue,
+      'distance_unit': s.measure == SetMeasure.distance ? s.distanceUnit?.dbValue : null,
     };
 
 /// What a group's sets ask for before their load: "3", "500 m", "15 cal".
+/// A distance reads in the unit it was written in, else in [distanceUnit].
 String _groupTarget(List<EditableSetRow> group, DistanceUnit distanceUnit) {
   final s = group.first;
   if (s.measure.isReps) return _repsText(s.targetReps ?? 1, s.targetRepsMax);
@@ -141,7 +144,7 @@ String _groupTarget(List<EditableSetRow> group, DistanceUnit distanceUnit) {
     measure: s.measure,
     targetAmount: s.targetAmount,
     targetAmountMax: s.targetAmountMax,
-    distanceUnit: distanceUnit,
+    distanceUnit: s.distanceUnit ?? distanceUnit,
   );
 }
 
@@ -1656,6 +1659,7 @@ factory SetsSheetInitial.fromRow(EditableSetRow row, {required int sets, bool lo
         amount: row.targetAmount,
         amountMax: row.targetAmountMax,
         score: row.scoreMeasure,
+        distanceUnit: row.distanceUnit,
       ),
       percentage: row.percentage,
       percentageMax: row.percentageMax,
@@ -1771,11 +1775,12 @@ class _TargetDraft {
         repsMax = from?.repsMax,
         measure = from?.target.measure ?? SetMeasure.reps,
         score = from?.target.score,
-        distanceInput = distanceInputUnitFor(500, distanceUnit) {
+        distanceInput = distanceInputUnitFor(500, from?.target.distanceUnit ?? distanceUnit) {
     final t = from?.target;
     if (t != null && !measure.isReps && t.amount != null) {
       if (measure == SetMeasure.distance) {
-        distanceInput = distanceInputUnitFor(t.amount!, distanceUnit);
+        // In the unit the set was written in, when it records one.
+        distanceInput = distanceInputUnitFor(t.amount!, t.distanceUnit ?? distanceUnit);
         _exactLow = t.amount;
         _exactHigh = t.amountMax;
         amount = metersToInput(t.amount!, distanceInput);
@@ -1789,6 +1794,7 @@ class _TargetDraft {
     }
   }
 
+  /// The exercise's or lifter's unit, which a new distance starts in.
   final DistanceUnit distanceUnit;
   int reps;
   int? repsMax;
@@ -1822,15 +1828,9 @@ class _TargetDraft {
     amountMax = null;
   }
 
-  /// Switches a distance between meters and kilometers (yards and miles),
-  /// keeping the distance.
-  void toggleDistanceInput() {
-    final next = switch (distanceInput) {
-      DistanceInputUnit.m => DistanceInputUnit.km,
-      DistanceInputUnit.km => DistanceInputUnit.m,
-      DistanceInputUnit.yd => DistanceInputUnit.mi,
-      DistanceInputUnit.mi => DistanceInputUnit.yd,
-    };
+  /// Types the distance in [next] (m, km, yd or mi), keeping the distance.
+  void setDistanceInput(DistanceInputUnit next) {
+    if (next == distanceInput) return;
     final low = metersFromInput(amount, distanceInput, exactMeters: _exactLow);
     final high = amountMax == null ? null : metersFromInput(amountMax!, distanceInput, exactMeters: _exactHigh);
     _exactLow = low;
@@ -1855,6 +1855,7 @@ class _TargetDraft {
       amount: low,
       amountMax: top == null ? null : stored(top, _exactHigh),
       score: score,
+      distanceUnit: measure == SetMeasure.distance ? distanceInput.system : null,
     );
   }
 
@@ -1865,7 +1866,7 @@ class _TargetDraft {
       return withRepsWord ? '$r ${reps == 1 && (repsMax == null || repsMax! <= reps) ? 'rep' : 'reps'}' : r;
     }
     final t = target;
-    return formatMeasureAmount(measure, t.amount!, t.amountMax, distanceUnit);
+    return formatMeasureAmount(measure, t.amount!, t.amountMax, distanceInput.system);
   }
 
   /// The measure picker, the reps or amount, and the score.
@@ -1893,7 +1894,7 @@ class _TargetDraft {
     final (label, floor, ceiling, step, decimals, spread) = switch (measure) {
       SetMeasure.time => ('Time', 1.0, 86400.0, 15.0, 1, 30.0),
       SetMeasure.calories => ('Calories', 1.0, 10000.0, 1.0, 0, 5.0),
-      // The unit is on the switch under the label: "Distance (yd)" beside
+      // The unit is on the switch under the stepper: "Distance (yd)" beside
       // the range toggle and stepper doesn't fit a phone's row.
       _ => (
           'Distance',
@@ -1940,13 +1941,12 @@ class _TargetDraft {
           ? UnitToggle.choice(
               key: const Key('set_editor_distance_unit'),
               value: distanceInput.symbol,
-              options: switch (distanceInput) {
-                DistanceInputUnit.m || DistanceInputUnit.km => const [('m', 'Meters'), ('km', 'Kilometers')],
-                DistanceInputUnit.yd || DistanceInputUnit.mi => const [('yd', 'Yards'), ('mi', 'Miles')],
-              },
-              onChanged: (u) => setState(() {
-                if (u != distanceInput.symbol) toggleDistanceInput();
-              }),
+              // Every unit, whatever the lifter's: a piece written in miles
+              // is saved, and read, in miles.
+              options: const [('m', 'Meters'), ('km', 'Kilometers'), ('yd', 'Yards'), ('mi', 'Miles')],
+              onChanged: (u) => setState(
+                () => setDistanceInput(DistanceInputUnit.values.firstWhere((d) => d.symbol == u)),
+              ),
             )
           : null,
     );

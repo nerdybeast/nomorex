@@ -1,3 +1,4 @@
+import '../../../core/utils/distance_converter.dart';
 import '../../../core/utils/exercise_name.dart';
 import '../../../core/utils/weight_converter.dart';
 import '../../../shared/models/set_measure.dart';
@@ -202,6 +203,7 @@ class ImportSet {
     this.amount,
     this.amountMax,
     this.score,
+    this.distanceUnit,
     this.noLoad = false,
     this.percent,
     this.percentMax,
@@ -228,6 +230,8 @@ class ImportSet {
       amount: (json['amount'] as num?)?.toDouble(),
       amountMax: (json['amountMax'] as num?)?.toDouble(),
       score: SetMeasure.tryFromDb(json['score']),
+      // Absent before the printed system was recorded: the lifter's unit.
+      distanceUnit: DistanceUnit.tryFromDb(json['distanceUnit']),
       noLoad: json['noLoad'] == true,
       percent: (json['percent'] as num?)?.toDouble(),
       percentMax: (json['percentMax'] as num?)?.toDouble(),
@@ -257,6 +261,10 @@ class ImportSet {
 
   /// What each set is counted in; reps unless the import read otherwise.
   final SetMeasure measure;
+
+  /// The system a distance was printed in ("1 Mile": imperial), so it reads
+  /// as written; null follows the lifter.
+  final DistanceUnit? distanceUnit;
 
   /// A time, distance or calories set's amount in seconds, meters or
   /// calories, and its range top.
@@ -345,9 +353,19 @@ class CreateCustomExercise extends ExerciseFix {
 /// How the user corrected what one set ([ImportSet.key]) is measured in:
 /// reps, or an amount of time, distance or calories, and its score and load.
 class SetMeasureFix {
-  const SetMeasureFix({required this.measure, required this.amount, this.score, this.noLoad = false});
+  const SetMeasureFix({
+    required this.measure,
+    required this.amount,
+    this.score,
+    this.noLoad = false,
+    this.distanceUnit,
+  });
 
   final SetMeasure measure;
+
+  /// The system a distance was entered in, saved with the set; ignored
+  /// unless [measure] is distance.
+  final DistanceUnit? distanceUnit;
 
   /// Reps for a reps set; seconds, meters or calories otherwise.
   final double amount;
@@ -364,12 +382,14 @@ class SetMeasureFix {
       ..remove('measure')
       ..remove('amount')
       ..remove('amountMax')
-      ..remove('score');
+      ..remove('score')
+      ..remove('distanceUnit');
     if (measure.isReps) {
       out['reps'] = amount.round();
     } else {
       out['measure'] = measure.dbValue;
       out['amount'] = amount;
+      if (measure == SetMeasure.distance && distanceUnit != null) out['distanceUnit'] = distanceUnit!.dbValue;
     }
     if (score != null && score != measure) out['score'] = score!.dbValue;
     final hasLoad = out['percent'] != null || out['weight'] != null || out['weightKg'] != null;

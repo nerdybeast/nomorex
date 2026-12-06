@@ -871,11 +871,14 @@ class _SetLine extends StatelessWidget {
 
     final String? perSet;
     if (fix != null) {
-      perSet = measure.isReps ? '${fix.amount.round()}' : formatMeasureAmount(measure, fix.amount, null, distanceUnit);
+      perSet = measure.isReps
+          ? '${fix.amount.round()}'
+          : formatMeasureAmount(measure, fix.amount, null, fix.distanceUnit ?? distanceUnit);
     } else if (!measure.isReps) {
+      // A distance reads in the system it was printed in: "1 mi", not "1.61 km".
       perSet = set.amount == null
           ? (unread.contains('amount') ? _empty : null)
-          : formatMeasureAmount(measure, set.amount!, set.amountMax, distanceUnit);
+          : formatMeasureAmount(measure, set.amount!, set.amountMax, set.distanceUnit ?? distanceUnit);
     } else {
       perSet = set.reps == null
           ? (unread.contains('reps') ? _empty : null)
@@ -1053,11 +1056,20 @@ class _SetMeasureDialogState extends State<_SetMeasureDialog> {
   late SetMeasure _measure = widget.current?.measure ?? widget.set.measure;
   late SetMeasure? _score = widget.current != null ? widget.current!.score : widget.set.score;
   late bool _noLoad = widget.current?.noLoad ?? widget.set.noLoad;
-  late DistanceInputUnit _distanceInput =
-      widget.distanceUnit == DistanceUnit.imperial ? DistanceInputUnit.yd : DistanceInputUnit.m;
+  late DistanceInputUnit _distanceInput = _startingDistanceInput();
   late final _amount = TextEditingController(text: _initialText());
 
   bool get _hasLoad => widget.set.percent != null || widget.set.weight != null;
+
+  /// The unit a distance is typed in: the one it was fixed or printed in
+  /// ("1 mi" opens in miles), else the lifter's, scaled to the distance.
+  DistanceInputUnit _startingDistanceInput() {
+    final current = widget.current;
+    final system = current?.distanceUnit ?? widget.set.distanceUnit ?? widget.distanceUnit;
+    final isDistance = (current?.measure ?? widget.set.measure) == SetMeasure.distance;
+    final meters = isDistance ? (current?.amount ?? widget.set.amount) : null;
+    return distanceInputUnitFor(meters ?? 0, system);
+  }
 
   String _initialText() {
     final current = widget.current;
@@ -1205,7 +1217,13 @@ class _SetMeasureDialogState extends State<_SetMeasureDialog> {
               ? null
               : () => Navigator.pop(
                   context,
-                  SetMeasureFix(measure: _measure, amount: value, score: _score, noLoad: !_hasLoad && _noLoad),
+                  SetMeasureFix(
+                    measure: _measure,
+                    amount: value,
+                    score: _score,
+                    noLoad: !_hasLoad && _noLoad,
+                    distanceUnit: _measure == SetMeasure.distance ? _distanceInput.system : null,
+                  ),
                 ),
           child: const Text('Save'),
         ),

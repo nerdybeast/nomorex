@@ -1,3 +1,4 @@
+import '../../../core/utils/distance_converter.dart';
 import '../../../shared/models/set_measure.dart';
 import '../../../shared/models/set_type.dart';
 
@@ -5,7 +6,7 @@ import '../../../shared/models/set_type.dart';
 /// reps fields), or a time, distance or calories amount (seconds, meters or
 /// calories), and optionally a score the lifter records ("for time").
 class SetMeasureTarget {
-  const SetMeasureTarget({this.measure = SetMeasure.reps, this.amount, this.amountMax, this.score});
+  const SetMeasureTarget({this.measure = SetMeasure.reps, this.amount, this.amountMax, this.score, this.distanceUnit});
 
   final SetMeasure measure;
 
@@ -18,12 +19,16 @@ class SetMeasureTarget {
   /// Never the set's own [measure].
   final SetMeasure? score;
 
+  /// The system a distance was entered in, saved so the set reads as written;
+  /// ignored unless [measure] is distance.
+  final DistanceUnit? distanceUnit;
+
   static const reps = SetMeasureTarget();
 }
 
 /// The target columns of one set: `target_reps`/`target_reps_max` for a reps
 /// set, `target_amount`/`target_amount_max` otherwise (the database refuses
-/// both at once), plus `measure` and `score_measure`. Every key is present,
+/// both at once), plus `measure`, `score_measure` and a distance's `distance_unit`. Every key is present,
 /// so a group rewrite clears what the old prescription had.
 Map<String, Object?> targetColumns(SetMeasureTarget target, int reps, int? repsMax) {
   final isReps = target.measure.isReps;
@@ -34,6 +39,7 @@ Map<String, Object?> targetColumns(SetMeasureTarget target, int reps, int? repsM
     'target_amount': isReps ? null : target.amount,
     'target_amount_max': isReps ? null : target.amountMax,
     'score_measure': target.score == target.measure ? null : target.score?.dbValue,
+    'distance_unit': target.measure == SetMeasure.distance ? target.distanceUnit?.dbValue : null,
   };
 }
 

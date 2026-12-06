@@ -70,7 +70,7 @@ class _FinishWorkoutScreenState extends ConsumerState<FinishWorkoutScreen> {
   /// Opens the Log set sheet from a summary line, so a set can still be
   /// corrected, logged or skipped before the workout is saved.
   Future<void> _logFromSummary(WorkoutSet set, String label, double? prescribedKg, String unit) async {
-    // Distances read in the exercise's own unit, else the lifter's.
+    // Distances read in the unit the set was written in, else the exercise's, else the lifter's.
     final workout = ref.read(workoutDetailProvider(widget.workoutId)).asData?.value;
     final exercise = workout?.exercises.firstWhereOrNull((e) => e.id == set.workoutExerciseId);
     final result = await showLogSetSheet(
@@ -79,7 +79,7 @@ class _FinishWorkoutScreenState extends ConsumerState<FinishWorkoutScreen> {
       unit: unit,
       setLabel: label,
       prescribedKg: prescribedKg,
-      distanceUnit: distanceUnitFor(exercise?.distanceUnit, ref.read(distanceUnitProvider)),
+      distanceUnit: distanceUnitFor(exercise?.distanceUnit, ref.read(distanceUnitProvider), setUnit: set.distanceUnit),
     );
     if (result == null || !mounted) return;
     try {

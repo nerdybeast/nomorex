@@ -1,3 +1,4 @@
+import '../../core/utils/distance_converter.dart';
 import 'set_measure.dart';
 import 'set_type.dart';
 
@@ -15,6 +16,7 @@ class EditableSetRow {
     this.targetAmount,
     this.targetAmountMax,
     this.scoreMeasure,
+    this.distanceUnit,
     this.targetReps,
     this.targetRepsMax,
     this.percentage,
@@ -46,6 +48,11 @@ class EditableSetRow {
   /// The second metric the lifter records as the outcome ("500 m for
   /// time"); null when the set asks for none.
   final SetMeasure? scoreMeasure;
+
+  /// The system a distance set was written in ("1 mi": imperial), so it
+  /// reads as written; null follows the exercise, then the lifter
+  /// ([distanceUnitFor]).
+  final DistanceUnit? distanceUnit;
   final double? percentage;
   /// Top of a %1RM range; null means a single percentage.
   final double? percentageMax;

@@ -84,12 +84,14 @@ String _preview(WidgetTester tester) => tester
     .textSpan!
     .toPlainText();
 
-EditableSetRow _row(String id, SetMeasure measure, double amount, {SetMeasure? score}) => EditableSetRow(
+EditableSetRow _row(String id, SetMeasure measure, double amount, {SetMeasure? score, DistanceUnit? distanceUnit}) =>
+    EditableSetRow(
       id: id,
       weightMode: 'none',
       measure: measure,
       targetAmount: amount,
       scoreMeasure: score,
+      distanceUnit: distanceUnit,
     );
 
 void main() {
@@ -114,6 +116,15 @@ void main() {
       expect(rx['score_measure'], 'time');
       expect((rx['weight_mode'], rx['absolute_weight_kg']), ('none', null));
       expect(rx['note'], 'hard');
+    });
+
+    test('a distance writes the unit it was written in; any other measure writes none', () {
+      const mile = SetMeasureTarget(measure: SetMeasure.distance, amount: 1609.344, distanceUnit: DistanceUnit.imperial);
+      expect(targetColumns(mile, 1, null)['distance_unit'], 'imperial');
+      const time = SetMeasureTarget(measure: SetMeasure.time, amount: 60, distanceUnit: DistanceUnit.imperial);
+      expect(targetColumns(time, 1, null)['distance_unit'], isNull);
+      expect(targetColumns(SetMeasureTarget.reps, 5, null).containsKey('distance_unit'), isTrue,
+          reason: 'a group rewrite clears what the old prescription had');
     });
 
     test("a score that's the set's own measure is dropped", () {
@@ -162,6 +173,28 @@ void main() {
     expect(batch!.target.measure, SetMeasure.distance);
     expect(batch!.target.amount, closeTo(457.2, 1e-9));
     expect(batch!.target.score, SetMeasure.time);
+  });
+
+  testWidgets('a metric lifter can write a distance in miles, and it saves as imperial', (tester) async {
+    AbsoluteSetBatch? batch;
+    await _pump(tester, onAbs: (b) => batch = b);
+    await openSetsSheet(tester);
+
+    await _tapKey(tester, 'set_editor_measure_distance');
+    // Every unit is offered, whatever the lifter's.
+    for (final unit in ['Meters', 'Kilometers', 'Yards', 'Miles']) {
+      expect(find.bySemanticsLabel(unit), findsOneWidget);
+    }
+    await _tap(tester, find.bySemanticsLabel('Miles'));
+    await tester.enterText(find.byKey(const Key('set_editor_amount')), '1');
+    await tester.pumpAndSettle();
+    await _tapKey(tester, 'set_editor_load_none');
+    expect(_preview(tester), '1 × 1 mi');
+
+    await tester.tap(find.byKey(const Key('set_editor_add')));
+    await tester.pumpAndSettle();
+    expect(batch!.target.amount, closeTo(1609.344, 1e-9));
+    expect(batch!.prescription()['distance_unit'], 'imperial');
   });
 
   testWidgets('a time is typed as a clock and read back', (tester) async {
@@ -379,6 +412,28 @@ void main() {
       await tester.tap(find.byKey(const Key('set_editor_add')));
       await tester.pumpAndSettle();
       expect(replaced.single.$3['target_amount'], 500);
+    });
+
+    testWidgets('a mile set reads and reopens in miles for a metric lifter, apart from the same meters', (tester) async {
+      final replaced = <_Replace>[];
+      await _pump(
+        tester,
+        sets: [
+          _row('mi', SetMeasure.distance, 1609.344, distanceUnit: DistanceUnit.imperial),
+          _row('km', SetMeasure.distance, 1609.344),
+        ],
+        onReplace: replaced.add,
+      );
+      // The same meters, written in different units, are two groups.
+      expect(find.text('1 × 1 mi'), findsOneWidget);
+      expect(find.text('1 × 1.61 km'), findsOneWidget);
+
+      await _tapKey(tester, 'set_group_mi');
+      expect(_preview(tester), '1 × 1 mi');
+      await tester.tap(find.byKey(const Key('set_editor_add')));
+      await tester.pumpAndSettle();
+      expect(replaced.single.$3['distance_unit'], 'imperial');
+      expect(replaced.single.$3['target_amount'], 1609.344);
     });
 
     testWidgets('switching a long distance to km keeps it, and back', (tester) async {
