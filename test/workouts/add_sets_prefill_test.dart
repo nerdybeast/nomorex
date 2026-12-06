@@ -9,6 +9,7 @@ import 'package:nomorex/features/workouts/utils/parsed_set.dart';
 import 'package:nomorex/features/workouts/widgets/set_editor.dart';
 import 'package:nomorex/shared/models/editable_set_row.dart';
 import 'package:nomorex/shared/models/set_type.dart';
+import '../support/sets_sheet.dart';
 
 const _cleanAndJerk = Exercise(id: 'cj', name: 'Clean & Jerk', isPredefined: true);
 
@@ -32,24 +33,24 @@ EditableSetRow _pct(String id, {int reps = 8, double pct = 70, String? basis}) =
 void main() {
   group('addSheetPrefill', () {
     test('no sets: the sheet opens blank', () {
-      expect(addSheetPrefill(const [], percentage: false), isNull);
-      expect(addSheetPrefill(const [], percentage: true), isNull);
+      expect(addSheetPrefill(const []), isNull);
     });
 
-    test('copies the last group of the same kind, whole', () {
+    test('copies the last group, whole, whatever its load', () {
       final prefill = addSheetPrefill([
-        _abs('a', reps: 5, kg: 100),
+        _pct('a'),
         _abs('b', reps: 8, kg: lbsToKg(145)),
         _abs('c', reps: 8, kg: lbsToKg(145)),
-        _pct('d'),
-      ], percentage: false)!;
+      ])!;
       expect(prefill.sets, 2);
       expect(prefill.reps, 8);
       expect(prefill.weightKg, closeTo(lbsToKg(145), 1e-9));
+      expect(prefill.percentage, isNull);
     });
 
     test('a percentage group carries its %1RM range, basis, RPE and type', () {
       final prefill = addSheetPrefill([
+        _abs('z'),
         EditableSetRow(
           id: 'a',
           weightMode: 'percentage',
@@ -63,7 +64,7 @@ void main() {
           basisExerciseName: 'Clean & Jerk',
           setType: SetType.cooldown,
         ),
-      ], percentage: true)!;
+      ])!;
       expect(prefill.sets, 1);
       expect(prefill.reps, 3);
       expect(prefill.repsMax, 5);
@@ -78,24 +79,24 @@ void main() {
     test('an open-load group prefills an open load', () {
       final prefill = addSheetPrefill([
         const EditableSetRow(id: 'a', weightMode: 'open', targetReps: 7, targetRepsMax: 9),
-      ], percentage: false)!;
+      ])!;
       expect(prefill.weightKg, isNull);
+      expect(prefill.percentage, isNull);
       expect(prefill.repsMax, 9);
     });
 
-    test('with none of its kind, the other kind lends count, reps and type but no load', () {
-      final forWeight = addSheetPrefill([_pct('a', reps: 6, pct: 80, basis: 'cj'), _pct('b', reps: 6, pct: 80, basis: 'cj')],
-          percentage: false)!;
-      expect(forWeight.sets, 2);
-      expect(forWeight.reps, 6);
-      // 0, not null: null would switch on "No set load".
-      expect(forWeight.weightKg, 0);
+    test('with no sets, a lift with a 1RM starts on 70% of it, and one without on a weight', () {
+      final withMax = addSheetPrefill(const [], exercise: _cleanAndJerk, hasOneRepMax: true)!;
+      expect(withMax.percentage, 70);
+      expect(withMax.noLoad, isFalse);
+      expect(addSheetPrefill(const [], exercise: _cleanAndJerk), isNull);
+    });
 
-      final forPct = addSheetPrefill([_abs('a', type: SetType.warmup)], percentage: true)!;
-      expect(forPct.reps, 8);
-      expect(forPct.setType, SetType.warmup);
-      expect(forPct.percentage, isNull);
-      expect(forPct.basisExerciseId, isNull);
+    test('a no-load default wins over a 1RM', () {
+      const run = Exercise(id: 'run', name: 'Run', isPredefined: true, defaultLoad: 'none');
+      final prefill = addSheetPrefill(const [], exercise: run, hasOneRepMax: true)!;
+      expect(prefill.noLoad, isTrue);
+      expect(prefill.percentage, isNull);
     });
   });
 
@@ -112,7 +113,7 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('Add sets (weight) after 2 × 8 @ 145 lbs adds 2 × 8 @ 145 lbs untouched', (tester) async {
+    testWidgets('Add sets after 2 × 8 @ 145 lbs adds 2 × 8 @ 145 lbs untouched', (tester) async {
       AbsoluteSetBatch? added;
       await pump(
         tester,
@@ -128,8 +129,7 @@ void main() {
         ),
       );
 
-      await tester.tap(find.text('Add sets (weight)'));
-      await tester.pumpAndSettle();
+      await openSetsSheet(tester);
       // Still an add sheet, not an edit of the group it copied.
       expect(find.text('Add sets · Bench Press'), findsOneWidget);
       expect(find.text('145'), findsOneWidget);
@@ -141,7 +141,7 @@ void main() {
       expect(added!.weightKg, closeTo(lbsToKg(145), 0.01));
     });
 
-    testWidgets('Add sets (%) after 3 × 8 @ 70% of C&J adds the same', (tester) async {
+    testWidgets('Add sets after 3 × 8 @ 70% of C&J adds the same', (tester) async {
       List<ParsedSet>? added;
       await pump(
         tester,
@@ -157,8 +157,7 @@ void main() {
         ),
       );
 
-      await tester.tap(find.text('Add sets (%)'));
-      await tester.pumpAndSettle();
+      await openSetsSheet(tester);
       expect(find.text('Add sets · Front Squat'), findsOneWidget);
 
       await tester.tap(find.byKey(const Key('set_editor_add')));

@@ -10,6 +10,7 @@ import 'package:nomorex/features/workouts/widgets/set_editor.dart';
 import 'package:nomorex/features/workouts/providers/one_rep_max_provider.dart';
 import 'package:nomorex/shared/models/editable_set_row.dart';
 import 'package:nomorex/shared/models/one_rep_max.dart';
+import '../support/sets_sheet.dart';
 
 const _otherExercise = Exercise(
   id: 'e2',
@@ -62,7 +63,7 @@ Future<void> _tapStepper(
 }
 
 void main() {
-  testWidgets('Add sets (%) applies one percentage to every set in the batch', (
+  testWidgets('a %1RM batch applies one percentage to every set in the batch', (
     tester,
   ) async {
     List<ParsedSet>? added;
@@ -82,8 +83,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Add sets (%)'));
-    await tester.pumpAndSettle();
+    await openSetsSheet(tester, load: 'percentage');
 
     // Growing from 1 to 3 sets must not add a stepper per set — the dialog
     // stays a fixed height.
@@ -93,7 +93,8 @@ void main() {
       icon: Icons.add,
       times: 2,
     );
-    expect(find.text('%1RM'), findsOneWidget);
+    // The load picker's %1RM segment, and one shared %1RM field.
+    expect(find.text('%1RM'), findsNWidgets(2));
     expect(find.text('Set 1 %1RM'), findsNothing);
     expect(find.text('Set 2 %1RM'), findsNothing);
 
@@ -133,8 +134,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Add sets (%)'));
-      await tester.pumpAndSettle();
+      await openSetsSheet(tester, load: 'percentage');
 
       expect(find.byKey(const Key('set_editor_basis')), findsOneWidget);
 
@@ -152,7 +152,7 @@ void main() {
   );
 
   testWidgets(
-    'Add sets (weight) collects sets/reps/weight and converts lbs to kg',
+    'a weight batch collects sets/reps/weight and converts lbs to kg',
     (tester) async {
       int? capturedSets;
       int? capturedReps;
@@ -177,8 +177,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Add sets (weight)'));
-      await tester.pumpAndSettle();
+      await openSetsSheet(tester, load: 'weight');
 
       await _tapStepper(tester, label: 'Sets', icon: Icons.add);
       await _tapStepper(
@@ -203,7 +202,7 @@ void main() {
   );
 
   testWidgets(
-    'Add sets (weight) shows a static unit chip, not a toggle, when the '
+    'a weight batch shows a static unit chip, not a toggle, when the '
     'profile preference is fixed to lbs',
     (tester) async {
       await _pump(
@@ -221,8 +220,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Add sets (weight)'));
-      await tester.pumpAndSettle();
+      await openSetsSheet(tester, load: 'weight');
 
       expect(find.text('Weight (lbs)'), findsOneWidget);
       // No 'kg' segment to switch to — nothing to choose when the preference
@@ -232,7 +230,7 @@ void main() {
   );
 
   testWidgets(
-    'Add sets (weight) unit toggle lets weight be entered in either unit '
+    'a weight batch unit toggle lets weight be entered in either unit '
     "when the profile preference is 'both'",
     (tester) async {
       double? capturedWeightKg;
@@ -252,8 +250,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Add sets (weight)'));
-      await tester.pumpAndSettle();
+      await openSetsSheet(tester, load: 'weight');
 
       // Defaults to kg when the preference is 'both'.
       expect(find.text('Weight (kg)'), findsOneWidget);
@@ -308,8 +305,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Add sets (weight)'));
-    await tester.pumpAndSettle();
+    await openSetsSheet(tester, load: 'weight');
 
     await tester.enterText(find.widgetWithText(TextField, '0'), '102.5');
     // Move focus to another field (e.g. tabbing away) without submitting via
@@ -319,9 +315,11 @@ void main() {
       of: find.text('Reps'),
       matching: find.byType(Row),
     );
-    await tester.tap(
-      find.descendant(of: repsRow, matching: find.byType(TextField)),
-    );
+    final repsField = find.descendant(of: repsRow, matching: find.byType(TextField));
+    // Reps sits above the load now, scrolled out of the dialog's view.
+    await tester.ensureVisible(repsField);
+    await tester.pump();
+    await tester.tap(repsField);
     await tester.pump();
 
     await tester.tap(find.byKey(const Key('set_editor_add')));
@@ -346,8 +344,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Add sets (weight)'));
-    await tester.pumpAndSettle();
+    await openSetsSheet(tester, load: 'weight');
 
     final row = find.ancestor(
       of: find.text('Sets'),
@@ -393,13 +390,12 @@ void main() {
     expect(find.text('85% of Front Squat'), findsOneWidget);
   });
 
-  group('Add sets (%) shows the 1RM the percentages resolve against', () {
+  group('a %1RM batch shows the 1RM the percentages resolve against', () {
     testWidgets('a measured single renders plainly', (tester) async {
       await _pump(tester, _editor(), oneRepMaxes: const {'e1': OneRepMax.measured(165)});
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Add sets (%)'));
-      await tester.pumpAndSettle();
+      await openSetsSheet(tester, load: 'percentage');
 
       expect(find.text('1RM 165 kg'), findsOneWidget);
     });
@@ -408,8 +404,7 @@ void main() {
       await _pump(tester, _editor(), oneRepMaxes: const {'e1': OneRepMax.estimated(112.5)});
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Add sets (%)'));
-      await tester.pumpAndSettle();
+      await openSetsSheet(tester, load: 'percentage');
 
       expect(find.text('Est. 1RM 112.5 kg'), findsOneWidget);
     });
@@ -418,8 +413,7 @@ void main() {
       await _pump(tester, _editor());
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Add sets (%)'));
-      await tester.pumpAndSettle();
+      await openSetsSheet(tester, load: 'percentage');
 
       expect(find.text('No 1RM recorded for this lift'), findsOneWidget);
     });
@@ -428,8 +422,7 @@ void main() {
       await _pump(tester, _editor());
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Add sets (%)'));
-      await tester.pumpAndSettle();
+      await openSetsSheet(tester, load: 'percentage');
 
       expect(find.byKey(const Key('set_editor_basis_set_pr')), findsOneWidget);
     });
@@ -438,8 +431,7 @@ void main() {
       await _pump(tester, _editor(), oneRepMaxes: const {'e1': OneRepMax.measured(165)});
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Add sets (%)'));
-      await tester.pumpAndSettle();
+      await openSetsSheet(tester, load: 'percentage');
 
       expect(find.byKey(const Key('set_editor_basis_set_pr')), findsNothing);
     });
@@ -457,8 +449,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Add sets (%)'));
-      await tester.pumpAndSettle();
+      await openSetsSheet(tester, load: 'percentage');
       expect(find.text('1RM 165 kg'), findsOneWidget);
 
       // "Based on" -> Front Squat (e2), a different lift's 1RM.
@@ -592,5 +583,111 @@ void main() {
     await tester.pumpAndSettle();
     expect(replaced.single.$1, ['s1', 's2', 's3']);
     expect(replaced.single.$2, 0);
+  });
+
+  group('one Add sets button', () {
+    SetEditor editor({
+      List<EditableSetRow> sets = const [],
+      void Function(List<ParsedSet>)? onPct,
+      void Function(AbsoluteSetBatch)? onAbs,
+      void Function(List<String>, int, Map<String, Object?>)? onReplace,
+    }) =>
+        SetEditor(
+          sets: sets,
+          unit: 'kg',
+          currentExerciseId: 'e1',
+          currentExerciseName: 'Back Squat',
+          onAddPercentageSets: (p) async => onPct?.call(p),
+          onAddAbsoluteSets: (b) async => onAbs?.call(b),
+          onReplaceGroup: (ids, count, rx) async => onReplace?.call(ids, count, rx),
+          onReorderSets: (_) async {},
+        );
+
+    testWidgets('is the only way to add sets', (tester) async {
+      await _pump(tester, editor());
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('set_editor_add_sets')), findsOneWidget);
+      expect(find.text('Add sets (%)'), findsNothing);
+      expect(find.text('Add sets (weight)'), findsNothing);
+    });
+
+    testWidgets('a lift with a 1RM opens on %1RM and adds a %1RM batch', (tester) async {
+      List<ParsedSet>? added;
+      await _pump(tester, editor(onPct: (p) => added = p),
+          oneRepMaxes: const {'e1': OneRepMax.measured(100)});
+      await tester.pumpAndSettle();
+
+      await openSetsSheet(tester);
+      expect(find.byKey(const Key('set_editor_basis')), findsOneWidget);
+      expect(find.byKey(const Key('set_editor_pct')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('set_editor_add')));
+      await tester.pumpAndSettle();
+      expect(added!.single.percentage, 70);
+    });
+
+    testWidgets('a lift without one opens on a weight, with no basis or %1RM', (tester) async {
+      AbsoluteSetBatch? added;
+      await _pump(tester, editor(onAbs: (b) => added = b));
+      await tester.pumpAndSettle();
+
+      await openSetsSheet(tester);
+      expect(find.byKey(const Key('set_editor_basis')), findsNothing);
+      expect(find.byKey(const Key('set_editor_pct')), findsNothing);
+      await tester.tap(find.byKey(const Key('set_editor_add')));
+      await tester.pumpAndSettle();
+      expect(added!.weightKg, 0);
+      expect(added!.noLoad, isFalse);
+    });
+
+    testWidgets("switching loads keeps each one's value", (tester) async {
+      List<ParsedSet>? added;
+      await _pump(tester, editor(onPct: (p) => added = p));
+      await tester.pumpAndSettle();
+
+      await openSetsSheet(tester, load: 'percentage');
+      await _tapStepper(tester, label: '%1RM', icon: Icons.add);
+      await tester.pumpAndSettle();
+      await chooseLoad(tester, 'none');
+      await chooseLoad(tester, 'percentage');
+      await tester.tap(find.byKey(const Key('set_editor_add')));
+      await tester.pumpAndSettle();
+      expect(added!.single.percentage, 75);
+    });
+
+    testWidgets('editing a %1RM group can switch it to a fixed weight', (tester) async {
+      Map<String, Object?>? rx;
+      await _pump(
+        tester,
+        editor(
+          sets: const [
+            EditableSetRow(id: 's1', weightMode: 'percentage', targetReps: 5, percentage: 80, basisExerciseId: 'e2'),
+            EditableSetRow(id: 's2', weightMode: 'percentage', targetReps: 5, percentage: 80, basisExerciseId: 'e2'),
+          ],
+          onReplace: (_, _, r) => rx = r,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('set_group_s1')));
+      await tester.pumpAndSettle();
+      await chooseLoad(tester, 'weight');
+      await tester.tap(find.byKey(const Key('set_editor_add')));
+      await tester.pumpAndSettle();
+      expect(rx!['weight_mode'], 'absolute');
+      expect(rx!['percentage'], isNull);
+      expect(rx!['basis_exercise_id'], isNull);
+    });
+
+    testWidgets('the four loads fit a phone', (tester) async {
+      tester.view.physicalSize = const Size(360, 780);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await _pump(tester, editor());
+      await tester.pumpAndSettle();
+
+      await openSetsSheet(tester);
+      expect(find.byKey(const Key('set_editor_load')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
   });
 }

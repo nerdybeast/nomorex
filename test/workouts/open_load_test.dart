@@ -17,6 +17,7 @@ import 'package:nomorex/features/workouts/utils/set_resolver.dart';
 import 'package:nomorex/features/workouts/widgets/set_editor.dart';
 import 'package:nomorex/shared/models/editable_set_row.dart';
 import 'package:nomorex/shared/widgets/set_pr_link.dart';
+import '../support/sets_sheet.dart';
 
 // Open-load sets (#66): weight_mode = 'open', no prescribed load, the lifter
 // picks it on the day.
@@ -176,8 +177,7 @@ void main() {
       AbsoluteSetBatch? batch;
       await _pump(tester, _editor(onAbs: (b) => batch = b));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Add sets (weight)'));
-      await tester.pumpAndSettle();
+      await openSetsSheet(tester, load: 'weight');
 
       expect(find.text('Weight (kg)'), findsOneWidget);
       await _tapKey(tester, 'set_editor_load_open');
@@ -198,8 +198,7 @@ void main() {
       AbsoluteSetBatch? batch;
       await _pump(tester, _editor(unit: 'lbs', onAbs: (b) => batch = b));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Add sets (weight)'));
-      await tester.pumpAndSettle();
+      await openSetsSheet(tester, load: 'weight');
 
       await _tapKey(tester, 'set_editor_load_open');
       await _tapKey(tester, 'set_editor_load_weight');

@@ -10,6 +10,7 @@ import 'package:nomorex/features/workouts/providers/one_rep_max_provider.dart';
 import 'package:nomorex/features/workouts/utils/parsed_set.dart';
 import 'package:nomorex/features/workouts/widgets/set_editor.dart';
 import 'package:nomorex/shared/models/editable_set_row.dart';
+import '../support/sets_sheet.dart';
 
 class _StubExercisesNotifier extends ExercisesNotifier {
   @override
@@ -115,13 +116,12 @@ void main() {
   });
 
   group('SetEditor rep range', () {
-    testWidgets('Add sets (%) passes the range top on every set in the batch', (tester) async {
+    testWidgets('a %1RM batch passes the range top on every set in the batch', (tester) async {
       List<ParsedSet>? added;
       await _pump(tester, _editor(onPct: (p) => added = p));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Add sets (%)'));
-      await tester.pumpAndSettle();
+      await openSetsSheet(tester, load: 'percentage');
 
       expect(find.byKey(const Key('set_editor_reps_max')), findsNothing);
       await tester.ensureVisible(find.byKey(const Key('set_editor_rep_range_switch')));
@@ -155,8 +155,7 @@ void main() {
     testWidgets('raising the minimum past the top drags the top along', (tester) async {
       await _pump(tester, _editor());
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Add sets (%)'));
-      await tester.pumpAndSettle();
+      await openSetsSheet(tester, load: 'percentage');
       await tester.ensureVisible(find.byKey(const Key('set_editor_rep_range_switch')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('set_editor_rep_range_switch')));
@@ -171,8 +170,7 @@ void main() {
       List<ParsedSet>? added;
       await _pump(tester, _editor(onPct: (p) => added = p));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Add sets (%)'));
-      await tester.pumpAndSettle();
+      await openSetsSheet(tester, load: 'percentage');
       await tester.ensureVisible(find.byKey(const Key('set_editor_rep_range_switch')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('set_editor_rep_range_switch')));
@@ -185,18 +183,16 @@ void main() {
       expect(added!.single.targetRepsMax, isNull);
     });
 
-    testWidgets('Add sets (weight) passes the range top, and null with the range off', (tester) async {
+    testWidgets('a weight batch passes the range top, and null with the range off', (tester) async {
       final calls = <int?>[];
       await _pump(tester, _editor(onAbs: (b) => calls.add(b.repsMax)));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Add sets (weight)'));
-      await tester.pumpAndSettle();
+      await openSetsSheet(tester, load: 'weight');
       await tester.tap(find.byKey(const Key('set_editor_add')));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Add sets (weight)'));
-      await tester.pumpAndSettle();
+      await openSetsSheet(tester, load: 'weight');
       await tester.ensureVisible(find.byKey(const Key('set_editor_rep_range_switch')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('set_editor_rep_range_switch')));

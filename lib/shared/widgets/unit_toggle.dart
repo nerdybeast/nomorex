@@ -8,16 +8,31 @@ import '../../core/theme/app_theme.dart';
 /// *this* value is being entered/shown in — that choice is local to the
 /// caller and is never persisted as the user's saved preference (only the
 /// Profile screen does that).
+///
+/// [UnitToggle.choice] is the same pill for any pair of units, such as a
+/// distance's m | km, so every unit switch in the app looks and works alike.
 class UnitToggle extends StatelessWidget {
   const UnitToggle({
     super.key,
     required this.preference,
     required this.value,
     required this.onChanged,
-  });
+  }) : options = _weightUnits;
+
+  /// Always a choice between [options]: each unit and what a screen reader
+  /// calls it ("m", "Meters").
+  const UnitToggle.choice({
+    super.key,
+    required this.value,
+    required this.options,
+    required this.onChanged,
+  }) : preference = 'both';
+
+  static const _weightUnits = [('kg', 'Kilograms'), ('lbs', 'Pounds')];
 
   final String preference;
   final String value;
+  final List<(String, String)> options;
   final ValueChanged<String> onChanged;
 
   @override
@@ -39,7 +54,7 @@ class UnitToggle extends StatelessWidget {
     }
 
     // The track stays small beside a weight, but each segment's tap area is
-    // a full touch target tall: this sits in the weight dialog and Add PR,
+    // a full touch target tall: this sits in the Add sets sheet and Add PR,
     // used mid-session. The border is painted behind the taller row.
     return Stack(
       children: [
@@ -61,7 +76,7 @@ class UnitToggle extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              for (final u in const ['kg', 'lbs']) _segment(palette, labelStyle, u),
+              for (final (u, name) in options) _segment(palette, labelStyle, u, name),
             ],
           ),
         ),
@@ -71,13 +86,13 @@ class UnitToggle extends StatelessWidget {
 
   static const _segmentHeight = 22.0;
 
-  Widget _segment(NomorexPalette palette, TextStyle labelStyle, String u) {
+  Widget _segment(NomorexPalette palette, TextStyle labelStyle, String u, String name) {
     final selected = u == value;
     final onTap = selected ? null : () => onChanged(u);
     return Semantics(
       button: true,
       selected: selected,
-      label: u == 'kg' ? 'Kilograms' : 'Pounds',
+      label: name,
       onTap: onTap,
       excludeSemantics: true,
       child: InkWell(

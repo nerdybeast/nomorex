@@ -15,7 +15,7 @@
 // Flutter paints to a canvas, but this script turns on Flutter's accessibility
 // tree, which mirrors the widgets as ARIA-labelled DOM nodes. Prefer driving a
 // flow through it with Playwright's role locators:
-//   await page.getByRole('button', { name: 'Add sets (%)' }).click();
+//   await page.getByRole('button', { name: 'Add sets' }).click();
 //   await page.getByRole('switch', { name: 'Rep range' }).click();
 //   await page.getByRole('button', { name: 'Increase Reps' }).click();
 // Names are the visible label, a widget's tooltip/semantics label, or for a

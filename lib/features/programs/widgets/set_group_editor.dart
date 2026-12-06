@@ -68,28 +68,42 @@ class _SetGroupEditorState extends ConsumerState<SetGroupEditor> {
     final first = group.first;
     final ids = lastOnly ? [group.sets.last.id] : [for (final s in group.sets) s.id];
     final initial = SetsSheetInitial.fromRow(first.toEditableRow(), sets: lastOnly ? 1 : group.count);
-    if (first.weightMode == 'percentage') {
-      final exercises = ref.read(exercisesProvider).asData?.value ?? const <Exercise>[];
-      await showPercentageSetsSheet(
-        context,
-        exercises: exercises,
-        currentExerciseId: _exercise.exerciseId,
-        currentExerciseName: _exercise.exerciseName,
-        unit: widget.unit,
-        distanceUnit: _distanceUnit,
-        initial: initial,
-        onSubmit: (sets) => _replace(ids, sets.length, sets.first.prescription(note: first.note)),
-      );
-    } else {
-      await showAbsoluteSetsSheet(
-        context,
-        currentExerciseName: _exercise.exerciseName,
-        unit: widget.unit,
-        distanceUnit: _distanceUnit,
-        initial: initial,
-        onSubmit: (batch) => _replace(ids, batch.sets, batch.prescription(note: first.note)),
-      );
-    }
+    await showSetsSheet(
+      context,
+      exercises: ref.read(exercisesProvider).asData?.value ?? const <Exercise>[],
+      currentExerciseId: _exercise.exerciseId,
+      currentExerciseName: _exercise.exerciseName,
+      unit: widget.unit,
+      distanceUnit: _distanceUnit,
+      initial: initial,
+      onAddPercentage: (sets) => _replace(ids, sets.length, sets.first.prescription(note: first.note)),
+      onAddAbsolute: (batch) => _replace(ids, batch.sets, batch.prescription(note: first.note)),
+    );
+  }
+
+  /// Opens the sheet for a new batch, starting from the last group, or with
+  /// none from [exercise]'s defaults.
+  Future<void> _add(Exercise? exercise) async {
+    final sets = _editableSets;
+    final prefill = addSheetPrefill(
+      sets,
+      exercise: exercise,
+      hasOneRepMax: sets.isEmpty && await hasOneRepMaxFor(ref, _exercise.exerciseId, _exercise.exerciseName),
+    );
+    if (!mounted) return;
+    await showSetsSheet(
+      context,
+      exercises: ref.read(exercisesProvider).asData?.value ?? const <Exercise>[],
+      currentExerciseId: _exercise.exerciseId,
+      currentExerciseName: _exercise.exerciseName,
+      unit: widget.unit,
+      distanceUnit: _distanceUnit,
+      prefill: prefill,
+      onAddPercentage: (parsed) => _notifier.addPercentageSets(_exercise.id, parsed).catchError((_) => _failed()),
+      onAddAbsolute: (batch) => _notifier.addAbsoluteSets(_exercise.id, batch).catchError((_) => _failed()),
+      defaults: exercise?.defaults,
+      onRememberDefaults: rememberDefaultsFor(ref, exercise),
+    );
   }
 
   Future<void> _delete(SetGroup group) async {
@@ -208,49 +222,12 @@ class _SetGroupEditorState extends ConsumerState<SetGroupEditor> {
             ),
           ),
         const SizedBox(height: 12),
-        // Side by side: two equal actions, and the sheet stays short.
-        Row(
-          children: [
-            Expanded(
-              child: FilledButton.icon(
-                key: const Key('set_groups_add_pct'),
-                style: tokens.secondaryButtonStyle,
-                onPressed: () => showPercentageSetsSheet(
-                  context,
-                  exercises: exercises,
-                  currentExerciseId: _exercise.exerciseId,
-                  currentExerciseName: _exercise.exerciseName,
-                  unit: widget.unit,
-                  distanceUnit: _distanceUnit,
-                  prefill: addSheetPrefill(_editableSets, percentage: true, exercise: thisExercise),
-                  onSubmit: (parsed) => _notifier
-                      .addPercentageSets(_exercise.id, parsed)
-                      .catchError((_) => _failed()),
-                ),
-                icon: const Icon(Icons.percent, size: 18),
-                label: const Text('Add % sets'),
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: FilledButton.icon(
-                key: const Key('set_groups_add_weight'),
-                style: tokens.secondaryButtonStyle,
-                onPressed: () => showAbsoluteSetsSheet(
-                  context,
-                  currentExerciseName: _exercise.exerciseName,
-                  unit: widget.unit,
-                  distanceUnit: _distanceUnit,
-                  prefill: addSheetPrefill(_editableSets, percentage: false, exercise: thisExercise),
-                  onSubmit: (batch) => _notifier.addAbsoluteSets(_exercise.id, batch).catchError((_) => _failed()),
-                  defaults: thisExercise?.defaults,
-                  onRememberDefaults: rememberDefaultsFor(ref, thisExercise),
-                ),
-                icon: const Icon(Icons.fitness_center, size: 18),
-                label: const Text('Add weight sets'),
-              ),
-            ),
-          ],
+        FilledButton.icon(
+          key: const Key('set_groups_add'),
+          style: tokens.secondaryButtonStyle,
+          onPressed: () => _add(thisExercise),
+          icon: const Icon(Icons.add, size: 18),
+          label: const Text('Add sets'),
         ),
       ],
     );

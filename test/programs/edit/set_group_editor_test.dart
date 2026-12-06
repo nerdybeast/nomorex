@@ -265,10 +265,17 @@ void main() {
       expect((rx['measure'], rx['target_amount'], rx['target_reps'], rx['weight_mode']), ('calories', 15.0, null, 'none'));
     });
 
+    testWidgets('one Add sets button, no separate % and weight buttons', (tester) async {
+      await _pump(tester, sets: const []);
+      expect(find.byKey(const Key('set_groups_add')), findsOneWidget);
+      expect(find.byKey(const Key('set_groups_add_pct')), findsNothing);
+      expect(find.byKey(const Key('set_groups_add_weight')), findsNothing);
+    });
+
     testWidgets('a distance for time with no load fits the phone sheet and adds', (tester) async {
       final calls = await _pump(tester, sets: const []);
 
-      await tester.tap(find.byKey(const Key('set_groups_add_weight')));
+      await tester.tap(find.byKey(const Key('set_groups_add')));
       await tester.pumpAndSettle();
       for (final key in ['set_editor_measure_distance', 'set_editor_score_switch', 'set_editor_load_none']) {
         await tester.ensureVisible(find.byKey(Key(key)));
