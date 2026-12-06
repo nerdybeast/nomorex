@@ -56,6 +56,12 @@ export interface ImportSet {
   measure?: Exclude<SetMeasure, 'reps'>;
   amount?: number;
   amountMax?: number;
+  /**
+   * The system a distance was printed in ("1 Mile": imperial), so the set
+   * reads as written rather than in the lifter's unit. Absent when the
+   * printed unit names neither (and on every non-distance set).
+   */
+  distanceUnit?: 'metric' | 'imperial';
   /** A second measure the set records ("500 m for time"); never [measure] itself. */
   score?: SetMeasure;
   percent?: number;
@@ -194,6 +200,31 @@ function normalizeMeasure(v: unknown): SetMeasure | undefined {
   if (t === 'cal' || t === 'cals') return 'calories';
   return (MEASURES as readonly string[]).includes(t) ? t as SetMeasure : undefined;
 }
+
+/** The system each printed distance unit belongs to. */
+const DISTANCE_SYSTEMS: Record<string, 'metric' | 'imperial'> = {
+  m: 'metric',
+  meter: 'metric',
+  meters: 'metric',
+  metre: 'metric',
+  metres: 'metric',
+  km: 'metric',
+  kilometer: 'metric',
+  kilometers: 'metric',
+  kilometre: 'metric',
+  kilometres: 'metric',
+  k: 'metric',
+  mi: 'imperial',
+  mile: 'imperial',
+  miles: 'imperial',
+  yd: 'imperial',
+  yds: 'imperial',
+  yard: 'imperial',
+  yards: 'imperial',
+  ft: 'imperial',
+  foot: 'imperial',
+  feet: 'imperial',
+};
 
 /** Stored amount per printed unit: seconds, meters, calories. */
 const AMOUNT_UNITS: Record<Exclude<SetMeasure, 'reps'>, Record<string, number>> = {
@@ -417,6 +448,10 @@ function normalizeSet(raw: Raw, location: string, ctx: Context): ImportSet | nul
     set.measure = measure as Exclude<SetMeasure, 'reps'>;
     set.amount = amount;
     if (amountMax !== undefined) set.amountMax = amountMax;
+    if (measure === 'distance') {
+      const system = DISTANCE_SYSTEMS[(asText(raw.amountUnit) ?? '').toLowerCase().replace(/\.$/, '')];
+      if (system) set.distanceUnit = system;
+    }
   }
 
   const repsValue = parseValue(raw.reps);

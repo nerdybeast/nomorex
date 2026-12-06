@@ -67,6 +67,7 @@ WorkoutSet _set({
   double? actualDurationS,
   double? actualDistanceM,
   double? actualCalories,
+  DistanceUnit? distanceUnit,
 }) =>
     WorkoutSet(
       id: id,
@@ -79,6 +80,7 @@ WorkoutSet _set({
       targetAmount: measure.isReps ? null : amount,
       targetAmountMax: amountMax,
       scoreMeasure: score,
+      distanceUnit: distanceUnit,
       status: status,
       loggedAt: status != SetStatus.pending && logged ? DateTime(2026, 12, 5, 9, 10) : null,
       actualReps: actualReps,
@@ -335,6 +337,28 @@ void main() {
       expect(t.calories, 45);
       expect((t.done, t.total), (3, 4));
       expect(t.distanceUnit, DistanceUnit.metric);
+    });
+
+    test("totals read in the sets' own unit when they agree, else the lifter's", () {
+      final miles = workoutTotals(_workout([
+        _set(measure: SetMeasure.distance, amount: 1609.344, distanceUnit: DistanceUnit.imperial),
+        _set(id: 's2', measure: SetMeasure.distance, amount: 1609.344, distanceUnit: DistanceUnit.imperial),
+      ]));
+      expect(miles.distanceUnit, DistanceUnit.imperial, reason: 'a run written in miles totals in miles');
+
+      final mixed = workoutTotals(_workout([
+        _set(measure: SetMeasure.distance, amount: 1609.344, distanceUnit: DistanceUnit.imperial),
+        _set(id: 's2', measure: SetMeasure.distance, amount: 600),
+      ]));
+      expect(mixed.distanceUnit, isNull);
+    });
+
+    testWidgets('a set written in miles reads in miles on the finish summary', (tester) async {
+      await pumpSummary(tester, _workout([
+        _set(measure: SetMeasure.distance, amount: 1609.344, distanceUnit: DistanceUnit.imperial),
+      ]));
+      expect(find.text('1 mi'), findsOneWidget);
+      expect(find.textContaining('km'), findsNothing);
     });
 
     test('scoreMissing: only a named score with nothing in it', () {

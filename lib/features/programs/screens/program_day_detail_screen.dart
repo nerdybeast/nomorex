@@ -724,7 +724,7 @@ String _setsSummary(List<SetGroup> groups, DistanceUnit distanceUnit) {
         targetRepsMax: s.targetRepsMax,
         targetAmount: s.targetAmount,
         targetAmountMax: s.targetAmountMax,
-        distanceUnit: distanceUnit,
+        distanceUnit: s.distanceUnit ?? distanceUnit,
       );
   final first = target(all.first);
   final uniform = all.every((s) => s.measure == all.first.measure && target(s) == first);

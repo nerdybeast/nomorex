@@ -588,7 +588,7 @@ class _SetTile extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final canLog = interactive && onLog != null;
     final prescribedKg = prescribedWeightKg(set, oneRepMax);
-    final distanceUnit = distanceUnitFor(exerciseDistanceUnit, ref.watch(distanceUnitProvider));
+    final distanceUnit = distanceUnitFor(exerciseDistanceUnit, ref.watch(distanceUnitProvider), setUnit: set.distanceUnit);
     final showChip = canLog || loggedSummary(set, unit, prescribedKg, distanceUnit: distanceUnit) != null;
     // No checkbox: a set nobody logs is saved as prescribed when the
     // workout finishes, so the log chip is the only control. It sits beside

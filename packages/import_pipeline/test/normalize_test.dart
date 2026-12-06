@@ -255,7 +255,8 @@ void main() {
     final r = ok(workout([
       {'sets': 4, 'measure': 'distance', 'amount': 500, 'amountUnit': 'm', 'score': 'time', 'noLoad': true},
     ]));
-    expect(firstSet(r), {'sets': 4, 'measure': 'distance', 'amount': 500, 'score': 'time', 'noLoad': true});
+    expect(firstSet(r),
+        {'sets': 4, 'measure': 'distance', 'amount': 500, 'distanceUnit': 'metric', 'score': 'time', 'noLoad': true});
   });
 
   test('printed units are converted to seconds and meters', () {
@@ -271,6 +272,17 @@ void main() {
       {'measure': 'calories', 'amount': 20, 'noLoad': true},
     ]));
     expect([for (final s in setsOf(firstExercise(r))) s['amount']], [1609.344, 91.44, 2000, 9.144, 120, 45, 90, 3720, 20]);
+  });
+
+  test('a distance keeps the system it was printed in, so "1 Mile" reads in miles', () {
+    final r = ok(workout([
+      {'measure': 'distance', 'amount': 1, 'amountUnit': 'Mile', 'noLoad': true},
+      {'measure': 'distance', 'amount': 100, 'amountUnit': 'yds.', 'noLoad': true},
+      {'measure': 'distance', 'amount': 600, 'amountUnit': 'Meters', 'noLoad': true},
+      {'measure': 'distance', 'amount': 5, 'amountUnit': 'k', 'noLoad': true},
+      {'measure': 'time', 'amount': 2, 'amountUnit': 'min', 'noLoad': true},
+    ]));
+    expect([for (final s in setsOf(firstExercise(r))) s['distanceUnit']], ['imperial', 'imperial', 'metric', 'metric', null]);
   });
 
   test('an amount range keeps its top, and a range written in one field is split', () {
@@ -328,8 +340,8 @@ void main() {
       {'sets': 4, 'measure': 'distance', 'amount': 40, 'amountUnit': 'm', 'weight': 32, 'unit': 'kg', 'noLoad': true},
       {'sets': 4, 'measure': 'distance', 'amount': 40, 'amountUnit': 'm'},
     ]))));
-    expect(sets[0], {'sets': 4, 'measure': 'distance', 'amount': 40, 'weight': 32, 'unit': 'kg'});
-    expect(sets[1], {'sets': 4, 'measure': 'distance', 'amount': 40, 'openLoad': true});
+    expect(sets[0], {'sets': 4, 'measure': 'distance', 'amount': 40, 'distanceUnit': 'metric', 'weight': 32, 'unit': 'kg'});
+    expect(sets[1], {'sets': 4, 'measure': 'distance', 'amount': 40, 'distanceUnit': 'metric', 'openLoad': true});
   });
 
   test('a name already in the catalog is an exact match, ignoring case and spaces', () {

@@ -66,7 +66,7 @@ String _target(EditableSetRow s, DistanceUnit distanceUnit) => setTarget(
       targetRepsMax: s.targetRepsMax,
       targetAmount: s.targetAmount,
       targetAmountMax: s.targetAmountMax,
-      distanceUnit: distanceUnit,
+      distanceUnit: s.distanceUnit ?? distanceUnit,
     );
 
 /// "4 × 3" (or "4 × 500 m") when every working set asks for the same, else

@@ -1,3 +1,4 @@
+import '../../../core/utils/distance_converter.dart';
 import '../../../shared/models/editable_set_row.dart';
 import '../../../shared/models/set_measure.dart';
 import '../../../shared/models/set_type.dart';
@@ -16,6 +17,7 @@ class WorkoutSet {
     this.targetAmount,
     this.targetAmountMax,
     this.scoreMeasure,
+    this.distanceUnit,
     this.targetReps,
     this.targetRepsMax,
     this.percentage,
@@ -58,6 +60,11 @@ class WorkoutSet {
   /// The second metric the lifter records as the outcome ("500 m for
   /// time"); null when the set asks for none.
   final SetMeasure? scoreMeasure;
+
+  /// The system a distance set was written in ("1 mi": imperial), so it
+  /// reads as written; null follows the exercise, then the lifter
+  /// ([distanceUnitFor]).
+  final DistanceUnit? distanceUnit;
   final int? targetReps;
   /// Top of a rep range; null means a single rep count ([targetReps]).
   final int? targetRepsMax;
@@ -118,6 +125,7 @@ class WorkoutSet {
       targetAmount: (json['target_amount'] as num?)?.toDouble(),
       targetAmountMax: (json['target_amount_max'] as num?)?.toDouble(),
       scoreMeasure: SetMeasure.tryFromDb(json['score_measure']),
+      distanceUnit: DistanceUnit.tryFromDb(json['distance_unit']),
       targetReps: json['target_reps'] as int?,
       targetRepsMax: json['target_reps_max'] as int?,
       percentage: (json['percentage'] as num?)?.toDouble(),
@@ -152,6 +160,7 @@ class WorkoutSet {
         targetAmount: targetAmount,
         targetAmountMax: targetAmountMax,
         scoreMeasure: scoreMeasure,
+        distanceUnit: distanceUnit,
         percentage: percentage,
         percentageMax: percentageMax,
         rpeMin: rpeMin,

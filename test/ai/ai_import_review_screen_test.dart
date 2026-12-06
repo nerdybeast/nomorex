@@ -197,7 +197,33 @@ void main() {
 
       await tapKey(tester, 'ai_import_review_accept');
       final row = (server.accepted.single['weeks'][0]['days'][0]['sessions'][0]['exercises'] as List)[1];
-      expect(row['sets'][0], {'sets': 4, 'measure': 'distance', 'amount': 2000.0, 'score': 'time', 'noLoad': true});
+      expect(row['sets'][0],
+          {'sets': 4, 'measure': 'distance', 'amount': 2000.0, 'distanceUnit': 'metric', 'score': 'time', 'noLoad': true});
+    });
+
+    testWidgets('a distance printed in miles reads "1 mi" for a metric lifter, and stays in miles', (tester) async {
+      final result = conditioningResult();
+      final row = result['weeks'][0]['days'][0]['sessions'][0]['exercises'][1] as Map<String, dynamic>;
+      row['sets'] = [
+        {'sets': 1, 'measure': 'distance', 'amount': 1609.344, 'distanceUnit': 'imperial', 'noLoad': true},
+      ];
+      await pump(tester, readyReview(result));
+      expect(find.textContaining('1 × 1 mi · no load'), findsOneWidget);
+      expect(find.textContaining('km'), findsNothing);
+
+      // Fixing it opens in miles; saving keeps the mile and its unit.
+      await tapKey(tester, 'import_fix_set_0.0.0.1.0');
+      expect(tester.widget<TextField>(find.byKey(const Key('import_fix_amount'))).controller!.text, '1');
+      await tester.enterText(find.byKey(const Key('import_fix_amount')), '2');
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('import_fix_save')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('1 × 2 mi · no load'), findsOneWidget);
+
+      await tapKey(tester, 'ai_import_review_accept');
+      final saved = (server.accepted.single['weeks'][0]['days'][0]['sessions'][0]['exercises'] as List)[1];
+      expect(saved['sets'][0]['distanceUnit'], 'imperial');
+      expect(saved['sets'][0]['amount'] as double, closeTo(3218.688, 1e-6));
     });
 
     testWidgets('an amount the database refuses keeps Save off', (tester) async {

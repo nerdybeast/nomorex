@@ -249,7 +249,7 @@ class _SummaryRow extends ConsumerWidget {
     // A time, distance or calories set reads as its amount (what was logged,
     // else the prescription's bottom) and any score recorded with it:
     // "500 m · 1:42". A reps set reads as before.
-    final distanceUnit = distanceUnitFor(line.exercise.distanceUnit, ref.watch(distanceUnitProvider));
+    final distanceUnit = distanceUnitFor(line.exercise.distanceUnit, ref.watch(distanceUnitProvider), setUnit: set.distanceUnit);
     String? amount;
     if (!set.measure.isReps) {
       amount = r.amount == null ? '?' : measuresLine(set, distanceUnit, amount: r.amount);

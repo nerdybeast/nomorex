@@ -75,7 +75,7 @@ class SetPrescriptionLines extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final distanceUnit = distanceUnitFor(exerciseDistanceUnit, ref.watch(distanceUnitProvider));
+    final distanceUnit = distanceUnitFor(exerciseDistanceUnit, ref.watch(distanceUnitProvider), setUnit: set.distanceUnit);
     final tokens = NomorexTokens.of(context);
     final palette = tokens.palette;
     final repsStyle = tokens.stat.copyWith(color: skipped ? palette.fg3 : (done ? palette.fg2 : palette.fg1));
