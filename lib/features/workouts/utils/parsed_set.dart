@@ -37,8 +37,8 @@ Map<String, Object?> targetColumns(SetMeasureTarget target, int reps, int? repsM
   };
 }
 
-/// One percentage-mode set staged for insert by [SetEditor]'s "Add sets (%)"
-/// dialog, before `WorkoutDetailNotifier.addPercentageSets` writes it.
+/// One percentage-mode set staged for insert by the "Add sets" sheet's %1RM
+/// load, before `WorkoutDetailNotifier.addPercentageSets` writes it.
 /// Every optional field is null for "not prescribed" / "a single value".
 class ParsedSet {
   const ParsedSet(
@@ -83,11 +83,12 @@ class ParsedSet {
       };
 }
 
-/// One "Add sets (weight)" batch, before `addAbsoluteSets` writes it as
-/// [sets] identical rows. [weightKg] is already converted from the dialog's
-/// display unit, and is null for an open-load batch (`weight_mode = 'open'`:
-/// no prescribed load, the lifter picks it) and a [noLoad] one (`'none'`: no
-/// load at all, an Assault Bike or a plank).
+/// One "Add sets" batch with a fixed, open or no load, before
+/// `addAbsoluteSets` writes it as [sets] identical rows. [weightKg] is
+/// already converted from the sheet's display unit, and is null for an
+/// open-load batch (`weight_mode = 'open'`: no prescribed load, the lifter
+/// picks it) and a [noLoad] one (`'none'`: no load at all, an Assault Bike or
+/// a plank).
 class AbsoluteSetBatch {
   const AbsoluteSetBatch({
     required this.sets,

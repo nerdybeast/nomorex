@@ -9,6 +9,7 @@ import 'package:nomorex/features/workouts/widgets/set_editor.dart';
 import 'package:nomorex/shared/models/editable_set_row.dart';
 import 'package:nomorex/shared/models/one_rep_max.dart';
 import 'package:nomorex/shared/models/set_type.dart';
+import '../support/sets_sheet.dart';
 
 class _StubExercisesNotifier extends ExercisesNotifier {
   @override
@@ -67,8 +68,7 @@ void main() {
     AbsoluteSetBatch? batch;
     await _pump(tester, _editor(onAbs: (b) => batch = b));
 
-    await tester.tap(find.text('Add sets (weight)'));
-    await tester.pumpAndSettle();
+    await openSetsSheet(tester, load: 'weight');
     final segments = tester.widget<SegmentedButton<SetType>>(find.byKey(const Key('set_editor_set_type')));
     expect(segments.selected, {SetType.working});
 
@@ -81,8 +81,7 @@ void main() {
     AbsoluteSetBatch? batch;
     await _pump(tester, _editor(onAbs: (b) => batch = b));
 
-    await tester.tap(find.text('Add sets (weight)'));
-    await tester.pumpAndSettle();
+    await openSetsSheet(tester, load: 'weight');
     await tester.tap(find.byKey(const Key('set_editor_set_type_warmup')));
     await tester.pumpAndSettle();
 
@@ -100,8 +99,7 @@ void main() {
     List<ParsedSet>? added;
     await _pump(tester, _editor(onPct: (p) => added = p));
 
-    await tester.tap(find.text('Add sets (%)'));
-    await tester.pumpAndSettle();
+    await openSetsSheet(tester, load: 'percentage');
     await tester.tap(find.byKey(const Key('set_editor_set_type_cooldown')));
     await tester.pumpAndSettle();
     await tester.tap(find.bySemanticsLabel('Increase Sets'));

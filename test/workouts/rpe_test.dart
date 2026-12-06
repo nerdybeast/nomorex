@@ -11,6 +11,7 @@ import 'package:nomorex/features/workouts/utils/parsed_set.dart';
 import 'package:nomorex/features/workouts/widgets/set_editor.dart';
 import 'package:nomorex/shared/models/editable_set_row.dart';
 import 'package:nomorex/shared/widgets/number_stepper_field.dart';
+import '../support/sets_sheet.dart';
 
 // ---------------------------------------------------------------------------
 // Harnesses
@@ -147,8 +148,7 @@ void main() {
       List<ParsedSet>? added;
       await _pump(tester, _editor(onPct: (p) => added = p));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Add sets (%)'));
-      await tester.pumpAndSettle();
+      await openSetsSheet(tester, load: 'percentage');
 
       expect(find.byKey(const Key('set_editor_rpe')), findsNothing);
       await tester.tap(find.byKey(const Key('set_editor_add')));
@@ -157,12 +157,11 @@ void main() {
       expect(added!.single.rpeMax, isNull);
     });
 
-    testWidgets('Add sets (%): RPE starts at 7, a range starts one above', (tester) async {
+    testWidgets('a %1RM batch: RPE starts at 7, a range starts one above', (tester) async {
       List<ParsedSet>? added;
       await _pump(tester, _editor(onPct: (p) => added = p));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Add sets (%)'));
-      await tester.pumpAndSettle();
+      await openSetsSheet(tester, load: 'percentage');
 
       await _tapKey(tester, 'set_editor_rpe_switch');
       expect(_stepperText(tester, 'set_editor_rpe'), '7');
@@ -177,12 +176,11 @@ void main() {
       expect(added!.single.rpeMax, 7.5);
     });
 
-    testWidgets('Add sets (weight) passes the RPE in its batch', (tester) async {
+    testWidgets('a weight batch passes the RPE in its batch', (tester) async {
       AbsoluteSetBatch? batch;
       await _pump(tester, _editor(onAbs: (b) => batch = b));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Add sets (weight)'));
-      await tester.pumpAndSettle();
+      await openSetsSheet(tester, load: 'weight');
 
       await _tapKey(tester, 'set_editor_rpe_switch');
       await _tapIn(tester, 'set_editor_rpe', Icons.add, times: 2); // 8
@@ -196,8 +194,7 @@ void main() {
       List<ParsedSet>? added;
       await _pump(tester, _editor(onPct: (p) => added = p));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Add sets (%)'));
-      await tester.pumpAndSettle();
+      await openSetsSheet(tester, load: 'percentage');
 
       await _tapKey(tester, 'set_editor_rpe_switch');
       await _tapIn(tester, 'set_editor_rpe', Icons.add, times: 5); // 9.5

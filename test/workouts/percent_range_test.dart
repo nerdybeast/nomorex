@@ -12,6 +12,7 @@ import 'package:nomorex/features/workouts/utils/parsed_set.dart';
 import 'package:nomorex/features/workouts/utils/set_resolver.dart';
 import 'package:nomorex/features/workouts/widgets/set_editor.dart';
 import 'package:nomorex/shared/models/editable_set_row.dart';
+import '../support/sets_sheet.dart';
 
 class _StubExercisesNotifier extends ExercisesNotifier {
   @override
@@ -57,8 +58,7 @@ String _stepperText(WidgetTester tester, String key) =>
     tester.widget<TextField>(_field(key)).controller!.text;
 
 Future<void> _openPctDialogWithRange(WidgetTester tester) async {
-  await tester.tap(find.text('Add sets (%)'));
-  await tester.pumpAndSettle();
+  await openSetsSheet(tester, load: 'percentage');
   await tester.ensureVisible(find.byKey(const Key('set_editor_pct_range_switch')));
   await tester.tap(find.byKey(const Key('set_editor_pct_range_switch')));
   await tester.pumpAndSettle();

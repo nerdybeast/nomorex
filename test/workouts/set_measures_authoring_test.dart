@@ -12,6 +12,7 @@ import 'package:nomorex/features/workouts/widgets/set_editor.dart';
 import 'package:nomorex/shared/models/editable_set_row.dart';
 import 'package:nomorex/shared/models/one_rep_max.dart';
 import 'package:nomorex/shared/models/set_measure.dart';
+import '../support/sets_sheet.dart';
 
 // Authoring sets measured by time, distance or calories (#215, stage 3
 // #217): both Add sets sheets pick the measure, an optional score and, in
@@ -124,7 +125,7 @@ void main() {
   testWidgets('calories with no load: picked, read back and added', (tester) async {
     AbsoluteSetBatch? batch;
     await _pump(tester, onAbs: (b) => batch = b);
-    await _tap(tester, find.text('Add sets (weight)'));
+    await openSetsSheet(tester);
 
     await _tapKey(tester, 'set_editor_measure_calories');
     await _tapKey(tester, 'set_editor_load_none');
@@ -146,10 +147,12 @@ void main() {
   testWidgets('a distance for time, typed in yards, is stored in meters', (tester) async {
     AbsoluteSetBatch? batch;
     await _pump(tester, distanceUnit: DistanceUnit.imperial, onAbs: (b) => batch = b);
-    await _tap(tester, find.text('Add sets (weight)'));
+    await openSetsSheet(tester);
 
     await _tapKey(tester, 'set_editor_measure_distance');
-    expect(find.text('yd · switch to mi'), findsOneWidget);
+    // An imperial lifter's distance switches between yards and miles.
+    expect(find.bySemanticsLabel('Yards'), findsOneWidget);
+    expect(find.bySemanticsLabel('Miles'), findsOneWidget);
     await _tapKey(tester, 'set_editor_score_switch');
     await _tapKey(tester, 'set_editor_load_none');
     expect(_preview(tester), '1 × 500 yd · for time');
@@ -164,7 +167,7 @@ void main() {
   testWidgets('a time is typed as a clock and read back', (tester) async {
     AbsoluteSetBatch? batch;
     await _pump(tester, onAbs: (b) => batch = b);
-    await _tap(tester, find.text('Add sets (weight)'));
+    await openSetsSheet(tester);
 
     await _tapKey(tester, 'set_editor_measure_time');
     await _tapKey(tester, 'set_editor_load_none');
@@ -180,7 +183,7 @@ void main() {
 
   testWidgets('switching to the score\'s own measure drops the score', (tester) async {
     await _pump(tester);
-    await _tap(tester, find.text('Add sets (weight)'));
+    await openSetsSheet(tester);
 
     await _tapKey(tester, 'set_editor_measure_distance');
     await _tapKey(tester, 'set_editor_score_switch'); // for time
@@ -193,7 +196,7 @@ void main() {
   testWidgets('the % sheet takes a measure too: "40 m @ 50%"', (tester) async {
     List<ParsedSet>? sets;
     await _pump(tester, onPct: (p) => sets = p);
-    await _tap(tester, find.text('Add sets (%)'));
+    await openSetsSheet(tester, load: 'percentage');
 
     await _tapKey(tester, 'set_editor_measure_distance');
     expect(_preview(tester), startsWith('1 × 500 m @ 70%'));
@@ -207,7 +210,7 @@ void main() {
     await _pump(tester, exercises: const [
       Exercise(id: 'e1', name: 'Assault Bike', isPredefined: true, defaultMeasure: SetMeasure.calories, defaultLoad: 'none'),
     ]);
-    await _tap(tester, find.text('Add sets (weight)'));
+    await openSetsSheet(tester);
 
     expect(_preview(tester), '1 × 10 cal');
     expect(find.text('Weight (kg)'), findsNothing);
@@ -225,7 +228,7 @@ void main() {
 
     testWidgets('Assault Bike opens on calories with no load', (tester) async {
       await _pump(tester, exercises: const [assaultBike]);
-      await _tap(tester, find.text('Add sets (weight)'));
+      await openSetsSheet(tester);
       expect(_preview(tester), '1 × 10 cal');
       expect(find.text('Weight (kg)'), findsNothing);
     });
@@ -238,7 +241,7 @@ void main() {
           distanceUnit: DistanceUnit.imperial,
           exerciseDistanceUnit: rowErg.distanceUnit,
           onAbs: (b) => batch = b);
-      await _tap(tester, find.text('Add sets (weight)'));
+      await openSetsSheet(tester);
       expect(_preview(tester), '1 × 500 m · for time');
       expect(find.text('Weight (kg)'), findsNothing);
       await tester.tap(find.byKey(const Key('set_editor_add')));
@@ -248,7 +251,7 @@ void main() {
 
     testWidgets('Plank opens on time with no load', (tester) async {
       await _pump(tester, exercises: const [plank]);
-      await _tap(tester, find.text('Add sets (weight)'));
+      await openSetsSheet(tester);
       expect(find.byKey(const Key('set_editor_amount')), findsOneWidget);
       expect(_preview(tester), isNot(contains('reps')));
       expect(find.text('Weight (kg)'), findsNothing);
@@ -256,14 +259,14 @@ void main() {
 
     testWidgets('a carry opens on distance and keeps its load', (tester) async {
       await _pump(tester, exercises: const [carry]);
-      await _tap(tester, find.text('Add sets (weight)'));
+      await openSetsSheet(tester);
       expect(_preview(tester), startsWith('1 × 500 m @'));
       expect(find.text('Weight (kg)'), findsOneWidget);
     });
 
     testWidgets("an official exercise never offers to remember the lifter's choice", (tester) async {
       await _pump(tester, exercises: const [assaultBike]);
-      await _tap(tester, find.text('Add sets (weight)'));
+      await openSetsSheet(tester);
       await _tapKey(tester, 'set_editor_measure_time');
       expect(find.byKey(const Key('set_editor_remember_defaults')), findsNothing);
     });
@@ -276,7 +279,7 @@ void main() {
       final remembered = <(String, ExerciseDefaults)>[];
       AbsoluteSetBatch? batch;
       await _pump(tester, exercises: const [mine], remembered: remembered, onAbs: (b) => batch = b);
-      await _tap(tester, find.text('Add sets (weight)'));
+      await openSetsSheet(tester);
       expect(find.byKey(const Key('set_editor_remember_defaults')), findsNothing, reason: 'reps × weight is the default');
 
       await _tapKey(tester, 'set_editor_measure_distance');
@@ -297,7 +300,7 @@ void main() {
     testWidgets('left off, nothing is saved', (tester) async {
       final remembered = <(String, ExerciseDefaults)>[];
       await _pump(tester, exercises: const [mine], remembered: remembered);
-      await _tap(tester, find.text('Add sets (weight)'));
+      await openSetsSheet(tester);
       await _tapKey(tester, 'set_editor_measure_calories');
       expect(find.byKey(const Key('set_editor_remember_defaults')), findsOneWidget);
       await tester.tap(find.byKey(const Key('set_editor_add')));
@@ -310,7 +313,7 @@ void main() {
       await _pump(tester, remembered: remembered, exercises: const [
         Exercise(id: 'e1', name: 'Hill Sprint', isPredefined: false, defaultMeasure: SetMeasure.time, defaultLoad: 'none'),
       ]);
-      await _tap(tester, find.text('Add sets (weight)'));
+      await openSetsSheet(tester);
       expect(find.byKey(const Key('set_editor_remember_defaults')), findsNothing, reason: 'it opened on its defaults');
       await _tapKey(tester, 'set_editor_measure_reps');
       await _tapKey(tester, 'set_editor_load_weight');
@@ -386,10 +389,14 @@ void main() {
         onReplace: replaced.add,
       );
       await _tapKey(tester, 'set_group_s0');
-      expect(find.text('km · switch to m'), findsOneWidget);
-      await _tapKey(tester, 'set_editor_distance_unit');
-      expect(find.text('m · switch to km'), findsOneWidget);
+      // The unit toggle opens on km, the unit the distance reads best in;
+      // switching changes what's typed, never the distance.
+      expect(find.text('2'), findsOneWidget);
+      await _tap(tester, find.bySemanticsLabel('Meters'));
+      expect(find.text('2000'), findsOneWidget);
       expect(_preview(tester), '1 × 2 km');
+      await _tap(tester, find.bySemanticsLabel('Kilometers'));
+      expect(find.text('2'), findsOneWidget);
 
       await tester.tap(find.byKey(const Key('set_editor_add')));
       await tester.pumpAndSettle();
