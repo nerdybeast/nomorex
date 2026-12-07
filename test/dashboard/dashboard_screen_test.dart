@@ -742,7 +742,7 @@ void main() {
       final primary = find.byKey(const Key('get_started_primary'));
       expect(find.descendant(of: primary, matching: find.text('Import a program')), findsOneWidget);
       expect(find.text('No program started'), findsNothing);
-      expect(find.text('RECENT PRS'), findsNothing);
+      expect(find.text('RECENT MAXES'), findsNothing);
 
       await tapKey(tester, 'get_started_primary');
       expect(find.text('import-screen'), findsOneWidget);
@@ -851,7 +851,7 @@ void main() {
     expect(find.text('CURRENT PROGRAMS'), findsOneWidget);
   });
 
-  testWidgets('tapping the Recent PRs empty-state CTA opens Add PR', (
+  testWidgets('tapping the Recent maxes empty-state CTA opens Add PR', (
     tester,
   ) async {
     final router = GoRouter(
@@ -1229,7 +1229,7 @@ void main() {
       expect(find.byKey(const Key('dashboard_load_failure')), findsOneWidget);
       expect(find.text("Couldn't load PRs"), findsNothing);
       expect(find.text("Couldn't load recent workouts"), findsNothing);
-      expect(find.text('RECENT PRS'), findsNothing);
+      expect(find.text('RECENT MAXES'), findsNothing);
       expect(find.text('Try again'), findsOneWidget);
       expect(find.text('Strong Like Bull'), findsOneWidget);
     });
@@ -1267,7 +1267,7 @@ void main() {
       await pump(tester);
       await tester.pumpAndSettle();
 
-      expect(tester.getSemantics(find.text('RECENT PRS')), isSemantics(isHeader: true));
+      expect(tester.getSemantics(find.text('RECENT MAXES')), isSemantics(isHeader: true));
       handle.dispose();
     });
 

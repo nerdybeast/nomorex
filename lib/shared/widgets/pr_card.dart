@@ -18,6 +18,10 @@ import 'list_group.dart';
 /// [allTimeBest] adds an "ALL-TIME BEST" pill under the date. Only PR history
 /// sets it; the caller decides which entry qualifies (see `allTimeBest()`).
 ///
+/// [kindLabel] names what the entry is under its date ("Record", "Current
+/// max", "From a workout"), and [trophy] marks a real record (#231). Lift
+/// history sets both; elsewhere they're left off.
+///
 /// [footer] renders full-width as the card's last line, below any notes.
 /// My PRs uses it for the lift's progression trend.
 class PrCard extends StatelessWidget {
@@ -31,6 +35,8 @@ class PrCard extends StatelessWidget {
     this.notesMaxLines,
     this.estimatedOneRepMaxDisplay,
     this.allTimeBest = false,
+    this.kindLabel,
+    this.trophy = false,
     this.footer,
     this.onTap,
     this.onDelete,
@@ -44,6 +50,8 @@ class PrCard extends StatelessWidget {
   final int? notesMaxLines;
   final String? estimatedOneRepMaxDisplay;
   final bool allTimeBest;
+  final String? kindLabel;
+  final bool trophy;
   final Widget? footer;
   final VoidCallback? onTap;
   final VoidCallback? onDelete;
@@ -72,6 +80,28 @@ class PrCard extends StatelessWidget {
                       dateDisplay,
                       style: theme.textTheme.bodySmall?.copyWith(color: palette.fg3),
                     ),
+                    if (kindLabel != null)
+                      Row(
+                        children: [
+                          if (trophy) ...[
+                            Icon(
+                              Icons.emoji_events_outlined,
+                              key: const Key('pr_card_trophy'),
+                              size: 14,
+                              color: palette.primaryText,
+                            ),
+                            const SizedBox(width: 4),
+                          ],
+                          Flexible(
+                            child: Text(
+                              kindLabel!,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: trophy ? palette.primaryText : palette.fg3,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                   ],
                 ),
               ),

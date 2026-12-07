@@ -36,7 +36,8 @@ class AppConstants {
   static String routeAiImportReview(String jobId) => '/ai-import/review/$jobId';
   static const String routeShell = '/shell';
   static const String routeHome = '/shell/home';
-  // Training: one shell tab whose switcher shows programs, workouts or PRs,
+  // Training: one shell tab whose switcher shows programs, workouts or maxes
+  // (the view was "PRs" before #231; its path stays /prs so links keep working),
   // each at its own path so links and back land on the right view. The bare
   // path reopens the view used last (TrainingViewNotifier).
   static const String routeTraining = '/shell/training';

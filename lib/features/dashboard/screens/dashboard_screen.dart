@@ -252,7 +252,7 @@ class DashboardScreen extends ConsumerWidget {
               const SizedBox(height: 24),
             ],
             if (shows(prsAsync)) ...[
-              const _SectionLabel('Recent PRs'),
+              const _SectionLabel('Recent maxes'),
               const SizedBox(height: 8),
               prsAsync.whenLoaded(
                 loading: () => const Center(child: CircularProgressIndicator()),
@@ -264,7 +264,7 @@ class DashboardScreen extends ConsumerWidget {
                   if (prs.isEmpty) {
                     return _EmptySection(
                       key: const Key('dashboard_empty_prs'),
-                      message: 'No PRs yet',
+                      message: 'No maxes yet',
                       actionLabel: 'Add a PR',
                       onTap: () => context.push(AppConstants.routeAddPr),
                     );

@@ -7,7 +7,8 @@ import 'package:nomorex/features/personal_bests/models/personal_best.dart';
 import 'package:nomorex/features/personal_bests/providers/personal_bests_provider.dart';
 import 'package:nomorex/features/personal_bests/screens/prs_view.dart';
 import 'package:nomorex/shared/widgets/dashboard_empty_state_card.dart';
-import 'package:nomorex/shared/widgets/pr_card.dart';
+import 'package:nomorex/features/personal_bests/widgets/max_card.dart';
+import 'package:nomorex/features/profile/providers/profile_provider.dart';
 
 import '../support/call_counter.dart';
 
@@ -68,7 +69,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text("Couldn't load your PRs"), findsOneWidget);
+    expect(find.text("Couldn't load your maxes"), findsOneWidget);
     expect(find.textContaining('PostgrestException'), findsNothing);
 
     await tester.tap(find.text('Try again'));
@@ -76,7 +77,7 @@ void main() {
     expect(_FailingPersonalBestsNotifier.builds, 2);
   });
 
-  testWidgets('no PRs shows an empty-state card with a log-first-PR action', (tester) async {
+  testWidgets('no maxes shows an empty-state card', (tester) async {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
@@ -88,7 +89,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(DashboardEmptyStateCard), findsOneWidget);
-    expect(find.text('No PRs yet'), findsOneWidget);
+    expect(find.text('No maxes yet'), findsOneWidget);
     // Wide, New PR beside search is the one way to log.
     expect(find.byKey(const Key('prs_new')), findsOneWidget);
     expect(find.text('Log your first PR'), findsNothing);
@@ -113,7 +114,7 @@ void main() {
 
     await tester.tap(find.byKey(const Key('prs_no_results_clear')));
     await tester.pumpAndSettle();
-    expect(find.byType(PrCard), findsOneWidget);
+    expect(find.byType(MaxCard), findsOneWidget);
   });
 
   testWidgets('tapping the refresh icon calls refresh on the notifier', (tester) async {
@@ -155,63 +156,171 @@ void main() {
     expect(find.byIcon(Icons.refresh), findsOneWidget);
   });
 
-  testWidgets('shows the PR note, clipped to two lines', (tester) async {
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          personalBestsProvider.overrideWith(
-            () => _RecordingPersonalBestsNotifier(() {}),
-          ),
-        ],
-        child: const MaterialApp(home: Scaffold(body: PrsView())),
-      ),
-    );
+  PersonalBest pb(
+    String id,
+    double kg,
+    DateTime date, {
+    int reps = 1,
+    MaxKind kind = MaxKind.record,
+    String exerciseId = 'e1',
+    String name = 'Back Squat',
+  }) =>
+      PersonalBest(
+        id: id,
+        userId: 'u1',
+        exerciseId: exerciseId,
+        exerciseName: name,
+        weightKg: kg,
+        reps: reps,
+        date: date,
+        updatedAt: date,
+        kind: kind,
+      );
+
+  final today = DateTime.now();
+
+  testWidgets('shows the current max large and the best beneath it', (tester) async {
+    await pumpView(tester, _StubPersonalBestsNotifier([
+          pb('1', 140, DateTime(2024, 3, 12)),
+          pb('2', 120, today, kind: MaxKind.current),
+        ]));
     await tester.pumpAndSettle();
 
-    final noteFinder = find.text('Felt strong, belt only.');
-    expect(noteFinder, findsOneWidget);
-    expect(tester.widget<Text>(noteFinder).maxLines, 2);
+    expect(find.text('120 kg'), findsOneWidget);
+    expect(find.textContaining('Current max · as of'), findsOneWidget);
+    expect(find.byKey(const Key('max_card_best')), findsOneWidget);
+    expect(find.textContaining('140 kg', findRichText: true), findsOneWidget);
+    expect(find.byKey(const Key('max_card_stale')), findsNothing);
   });
 
-  testWidgets('shows a trend for lifts with three updates and a hint otherwise',
-      (tester) async {
-    PersonalBest pr(String id, String exerciseId, String name, double kg, DateTime date) =>
-        PersonalBest(
-          id: id,
-          userId: 'u1',
-          exerciseId: exerciseId,
-          exerciseName: name,
-          weightKg: kg,
-          reps: 1,
-          date: date,
-          updatedAt: date,
-        );
-
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          personalBestsProvider.overrideWith(
-            () => _StubPersonalBestsNotifier([
-              pr('1', 'e1', 'Back Squat', 100, DateTime(2026, 1, 1)),
-              pr('2', 'e1', 'Back Squat', 105, DateTime(2026, 2, 1)),
-              pr('3', 'e1', 'Back Squat', 110, DateTime(2026, 3, 1)),
-              pr('4', 'e2', 'Deadlift', 140, DateTime(2026, 1, 1)),
-            ]),
-          ),
-        ],
-        child: const MaterialApp(home: Scaffold(body: PrsView())),
-      ),
-    );
+  testWidgets('a multi-rep current max is estimated and says what it is from', (tester) async {
+    await pumpView(tester, _StubPersonalBestsNotifier([
+          pb('1', 100, today, reps: 5),
+        ]));
     await tester.pumpAndSettle();
 
-    Finder inCard(String name, Key key) => find.descendant(
-          of: find.ancestor(of: find.text(name), matching: find.byType(PrCard)),
-          matching: find.byKey(key),
-        );
+    // Brzycki: 100 × 36 / 32 = 112.5.
+    expect(find.text('112.5 kg (est.)'), findsOneWidget);
+    expect(find.textContaining('From 100 kg × 5'), findsOneWidget);
+    // One entry: nothing to compare against.
+    expect(find.byKey(const Key('max_card_also_best')), findsNothing);
+  });
 
-    expect(inCard('Back Squat', const Key('pr_progression_chart')), findsOneWidget);
-    expect(inCard('Back Squat', const Key('pr_progression_hint')), findsNothing);
-    expect(inCard('Deadlift', const Key('pr_progression_hint')), findsOneWidget);
-    expect(inCard('Deadlift', const Key('pr_progression_chart')), findsNothing);
+  testWidgets('a current max that is also the best says so', (tester) async {
+    await pumpView(tester, _StubPersonalBestsNotifier([
+          pb('1', 100, today.subtract(const Duration(days: 30))),
+          pb('2', 110, today),
+        ]));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('max_card_also_best')), findsOneWidget);
+    expect(find.byKey(const Key('max_card_best')), findsNothing);
+  });
+
+  testWidgets('a max older than 12 weeks asks whether it still holds', (tester) async {
+    await pumpView(tester, _StubPersonalBestsNotifier([
+          pb('1', 100, today.subtract(const Duration(days: 85))),
+          pb('2', 90, today, exerciseId: 'e2', name: 'Snatch'),
+        ]));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('max_card_stale')), findsOneWidget);
+    expect(find.text('Set 2 months ago. Still right?'), findsOneWidget);
+  });
+
+  testWidgets('Yes keeps the max as today\'s current max, with Undo', (tester) async {
+    final notifier = _SavingPersonalBestsNotifier([pb('1', 100, DateTime(2025, 1, 1))]);
+    await pumpView(tester, notifier);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('max_card_keep')));
+    await tester.pumpAndSettle();
+
+    expect(notifier.saved.single.kind, MaxKind.current);
+    expect(notifier.saved.single.weightKg, 100);
+    expect(find.byKey(const Key('max_card_stale')), findsNothing);
+    expect(find.text('Kept as your current max for Back Squat'), findsOneWidget);
+
+    await tester.tap(find.text('Undo'));
+    await tester.pumpAndSettle();
+    expect(notifier.deleted, ['new-1']);
+    expect(find.byKey(const Key('max_card_stale')), findsOneWidget);
+  });
+
+  testWidgets('Update opens the sheet, which saves a current max', (tester) async {
+    final notifier = _SavingPersonalBestsNotifier([pb('1', 140, DateTime(2024, 3, 12))]);
+    await pumpView(tester, notifier);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('max_card_update')));
+    await tester.pumpAndSettle();
+    expect(find.text('Update current max'), findsOneWidget);
+    // Starts from the current max; the preview shows what 80% becomes.
+    expect(find.textContaining('112 kg', findRichText: true), findsOneWidget);
+
+    await tester.enterText(find.descendant(of: find.byKey(const Key('update_max_weight')), matching: find.byType(TextField)), '120');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('update_max_save')));
+    await tester.pumpAndSettle();
+
+    expect(notifier.saved.single.kind, MaxKind.current);
+    expect(notifier.saved.single.weightKg, 120);
+    expect(find.text('Update current max'), findsNothing);
+    expect(find.text('120 kg'), findsOneWidget);
+    expect(find.byKey(const Key('max_card_best')), findsOneWidget);
   });
 }
+
+/// Keeps what it's asked to save in memory, so the view shows it.
+class _SavingPersonalBestsNotifier extends PersonalBestsNotifier {
+  _SavingPersonalBestsNotifier(this._items);
+  final List<PersonalBest> _items;
+  final saved = <PersonalBest>[];
+  final deleted = <String>[];
+
+  @override
+  Future<List<PersonalBest>> build() async => [..._items];
+
+  @override
+  Future<String?> addPr({
+    required String exerciseId,
+    required double weightKg,
+    required int reps,
+    required DateTime date,
+    String? notes,
+    MaxKind kind = MaxKind.record,
+  }) async {
+    final pr = PersonalBest(
+      id: 'new-${saved.length + 1}',
+      userId: 'u1',
+      exerciseId: exerciseId,
+      exerciseName: _items.first.exerciseName,
+      weightKg: weightKg,
+      reps: reps,
+      date: date,
+      updatedAt: DateTime.now(),
+      kind: kind,
+    );
+    saved.add(pr);
+    _items.add(pr);
+    state = AsyncData([..._items]);
+    return pr.id;
+  }
+
+  @override
+  Future<void> deletePr(String id) async {
+    deleted.add(id);
+    _items.removeWhere((p) => p.id == id);
+    state = AsyncData([..._items]);
+  }
+}
+
+Future<void> pumpView(WidgetTester tester, PersonalBestsNotifier notifier) => tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          personalBestsProvider.overrideWith(() => notifier),
+          unitPreferenceProvider.overrideWithValue('kg'),
+        ],
+        child: const MaterialApp(home: Scaffold(body: PrsView())),
+      ),
+    );

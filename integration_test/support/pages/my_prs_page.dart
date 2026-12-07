@@ -1,10 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nomorex/shared/widgets/pr_card.dart';
+import 'package:nomorex/features/personal_bests/widgets/max_card.dart';
 
 import '../harness.dart';
 
-/// Training's PRs view at `/shell/training/prs`.
+/// Training's Maxes view at `/shell/training/prs`.
 class MyPrsPage {
   MyPrsPage(this.tester);
 
@@ -24,13 +24,13 @@ class MyPrsPage {
   Future<void> expectLoadedWithoutError() async {
     await waitUntilLoaded();
 
-    final empty = find.text('No PRs yet');
-    final cards = find.byType(PrCard);
+    final empty = find.text('No maxes yet');
+    final cards = find.byType(MaxCard);
     final deadline = DateTime.now().add(const Duration(seconds: 30));
     while (DateTime.now().isBefore(deadline)) {
       await tester.pump(const Duration(milliseconds: 100));
       if (empty.evaluate().isNotEmpty || cards.evaluate().isNotEmpty) {
-        expect(find.text("Couldn't load your PRs"), findsNothing);
+        expect(find.text("Couldn't load your maxes"), findsNothing);
         return;
       }
     }
@@ -42,7 +42,7 @@ class MyPrsPage {
   /// Presence, not count — the suite must stay green on a second run against a
   /// stack that was not freshly reset.
   Future<void> expectPrCard(String exerciseName) async {
-    final card = find.widgetWithText(PrCard, exerciseName);
+    final card = find.widgetWithText(MaxCard, exerciseName);
     await waitFor(tester, card);
     expect(card, findsWidgets);
   }

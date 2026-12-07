@@ -8,7 +8,10 @@ import '../../../shared/widgets/confirm_dialog.dart';
 import '../../../shared/widgets/page_action.dart';
 import '../../../shared/widgets/pr_card.dart';
 import '../utils/all_time_best.dart';
+import '../utils/current_max.dart';
 import '../utils/estimated_pr_label.dart';
+import '../widgets/pr_progression.dart';
+import '../widgets/update_max_sheet.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/utils/one_rep_max_formula.dart';
@@ -21,7 +24,7 @@ import '../../shell/widgets/breadcrumb_title.dart';
 Future<void> _deletePr(BuildContext context, WidgetRef ref, PersonalBest pr, String unit) async {
   final confirmed = await showConfirmDialog(
     context,
-    title: 'Delete personal best?',
+    title: 'Delete this entry?',
     message: 'This removes the ${formatWeightForPreference(pr.weightKg, unit)} × '
         '${pr.reps == 1 ? '1 rep' : '${pr.reps} reps'} entry from ${formatDate(pr.date)}.',
     confirmLabel: 'Delete',
@@ -41,15 +44,17 @@ class PrHistoryScreen extends ConsumerWidget {
     final formula = ref.watch(oneRepMaxFormulaProvider);
     final theme = Theme.of(context);
     final best = allTimeBest(history, formula);
+    final maxes = liftMaxes(history, formula);
+    final current = maxes?.entry ?? (history.isEmpty ? null : history.first);
 
     return Scaffold(
-      appBar: AppBar(title: const BreadcrumbTitle(title: 'PR history')),
+      appBar: AppBar(title: const BreadcrumbTitle(title: 'Max history')),
       body: history.isEmpty
           ? ListView(
               padding: contentPadding(context),
               children: [
                 const SizedBox(height: 24),
-                const Text('No PR history found.', textAlign: TextAlign.center),
+                const Text('No maxes for this lift yet.', textAlign: TextAlign.center),
                 const SizedBox(height: 16),
                 _LogNewPrAction(exerciseId: exerciseId, latest: null, unit: unit),
               ],
@@ -66,18 +71,18 @@ class PrHistoryScreen extends ConsumerWidget {
                     Expanded(
                       child: _BestSummary(
                         key: const Key('pr_history_current_best'),
-                        label: 'CURRENT BEST',
-                        pr: history.first,
+                        label: 'CURRENT MAX',
+                        pr: current!,
                         unit: unit,
                         formula: formula,
                       ),
                     ),
-                    if (best != null) ...[
+                    if (best != null && maxes?.best != null) ...[
                       const SizedBox(width: 16),
                       Expanded(
                         child: _BestSummary(
                           key: const Key('pr_history_all_time_best'),
-                          label: 'ALL-TIME BEST',
+                          label: 'BEST',
                           pr: best,
                           unit: unit,
                           formula: formula,
@@ -87,8 +92,30 @@ class PrHistoryScreen extends ConsumerWidget {
                   ],
                 ),
                 const SizedBox(height: 20),
-                _LogNewPrAction(exerciseId: exerciseId, latest: history.first, unit: unit),
+                PageAction(
+                  buttonKey: const Key('pr_history_update_max'),
+                  icon: Icons.edit_outlined,
+                  label: 'Update current max',
+                  hint: 'What you can lift today. Your percentages follow it.',
+                  onPressed: () => showUpdateMaxSheet(
+                    context,
+                    exerciseId: exerciseId,
+                    exerciseName: history.first.exerciseName,
+                    from: current,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                _LogNewPrAction(
+                  exerciseId: exerciseId,
+                  // A new PR starts from the latest record, not a current max.
+                  latest: history.where((pr) => pr.kind == MaxKind.record).firstOrNull,
+                  unit: unit,
+                ),
                 const SizedBox(height: 24),
+                if (history.length > 1) ...[
+                  PrProgression(entries: history, formula: formula, unitPreference: unit),
+                  const SizedBox(height: 24),
+                ],
                 for (final pr in history)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 8),
@@ -101,6 +128,12 @@ class PrHistoryScreen extends ConsumerWidget {
                       estimatedOneRepMaxDisplay:
                           estimatedOneRepMaxLabel(pr, formula, unit),
                       allTimeBest: pr.id == best?.id,
+                      trophy: pr.kind == MaxKind.record,
+                      kindLabel: switch (pr.kind) {
+                        MaxKind.record => 'Record',
+                        MaxKind.current => 'Current max',
+                        MaxKind.fromWorkout => 'From a workout',
+                      },
                       onDelete: () => _deletePr(context, ref, pr, unit),
                     ),
                   ),
@@ -110,7 +143,8 @@ class PrHistoryScreen extends ConsumerWidget {
   }
 }
 
-/// The screen's one main action: log a new PR for this exercise without
+/// Logging a real record (a [MaxKind.record] entry), beside Update current
+/// max: log a new PR for this exercise without
 /// leaving it. The form opens with the exercise chosen and the latest
 /// entry's weight and reps filled in, since a new PR is usually a small step
 /// from the last one; the hint says which numbers it starts from.
@@ -127,11 +161,12 @@ class _LogNewPrAction extends StatelessWidget {
     return PageAction(
       buttonKey: const Key('pr_history_add'),
       hintKey: const Key('pr_history_add_hint'),
-      icon: Icons.add,
-      label: 'Log new PR',
+      icon: Icons.emoji_events_outlined,
+      label: 'Add PR',
+      style: NomorexTokens.of(context).secondaryButtonStyle,
       hint: from == null
           ? null
-          : 'Starts from your latest: ${formatWeightForPreference(from.weightKg, unit)} × '
+          : 'Starts from your latest PR: ${formatWeightForPreference(from.weightKg, unit)} × '
               '${from.reps == 1 ? '1 rep' : '${from.reps} reps'}',
       onPressed: () => context.push(
         AppConstants.routeAddPrForExercise(exerciseId, weightKg: from?.weightKg, reps: from?.reps),
