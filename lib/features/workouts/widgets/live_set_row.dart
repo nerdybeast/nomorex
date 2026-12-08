@@ -4,6 +4,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/distance_converter.dart';
 import '../../../core/utils/percent_range.dart';
 import '../../../core/utils/rpe.dart';
+import '../../../shared/widgets/rpe_info_sheet.dart';
 import '../../../core/utils/set_time_format.dart';
 import '../../../shared/models/set_measure.dart';
 import '../../../core/utils/weight_converter.dart';
@@ -517,7 +518,16 @@ Future<LoggedSet?> showLogSetSheet(
 
   final startKg = noLoad ? null : (set.actualWeightKg ?? (open ? null : prescribedKg));
   double? weight = startKg == null ? (open ? 0 : null) : round1(toDisplay(startKg));
+  // The logged RPE, kept exactly (an 8.5 from an older log stays 8.5)
+  // until the lifter picks an answer to the effort question.
   double? rpe = set.actualRpe;
+  // Whether the lifter has answered (or cleared) the effort question here.
+  var effortTouched = false;
+  // Fewer reps than prescribed: the question starts at None.
+  bool missed() => measure.isReps && set.targetReps != null && reps < set.targetReps!;
+  int? repsLeft() => repsLeftForRpe(rpe) ?? (!effortTouched && missed() ? 0 : null);
+  // What Save stores: the answer, else the miss's None (RPE 10).
+  double? rpeToSave() => rpe ?? (!effortTouched && missed() ? rpeForRepsLeft(0) : null);
   final hasLog = set.status != SetStatus.pending;
 
   // The exact kg behind the weight shown while it's the starting value or
@@ -843,37 +853,15 @@ Future<LoggedSet?> showLogSetSheet(
                       ],
                     ),
                   ),
-                const SizedBox(height: 16),
-                if (rpe == null)
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: TextButton.icon(
-                      key: const Key('log_set_add_rpe'),
-                      onPressed: () => setState(() => rpe = set.rpeMin ?? 7),
-                      icon: const Icon(Icons.add, size: 18),
-                      label: const Text('Add RPE'),
-                    ),
-                  )
-                else
-                  // The remove ✕ sits beside the label, not after the
-                  // stepper, so the RPE stepper lines up with the Reps one.
-                  stepper(
-                    key: const Key('log_set_rpe'),
-                    label: 'RPE',
-                    value: rpe!,
-                    min: kRpeMin,
-                    max: kRpeMax,
-                    step: kRpeStep,
-                    decimals: 1,
-                    onChanged: (v) => setState(() => rpe = v),
-                    labelAction: IconButton(
-                      key: const Key('log_set_remove_rpe'),
-                      tooltip: 'Remove RPE',
-                      visualDensity: VisualDensity.compact,
-                      icon: Icon(Icons.close, size: 18, color: palette.fg3),
-                      onPressed: () => setState(() => rpe = null),
-                    ),
-                  ),
+                const SizedBox(height: 20),
+                _EffortQuestion(
+                  repsLeft: repsLeft(),
+                  missed: effortTouched ? false : (rpe == null && missed()),
+                  onChanged: (left) => setState(() {
+                    effortTouched = true;
+                    rpe = left == null ? null : rpeForRepsLeft(left);
+                  }),
+                ),
               ],
             ),
           ),
@@ -910,7 +898,7 @@ Future<LoggedSet?> showLogSetSheet(
                         ctx,
                         LoggedSet(
                           reps: !showReps ? null : (measure.isReps || reps > 0 ? reps.round() : null),
-                          rpe: rpe,
+                          rpe: rpeToSave(),
                           weightKg: weightKg(),
                           durationS: kept(SetMeasure.time, amounts[SetMeasure.time]!),
                           distanceM: kept(SetMeasure.distance, distance.meters),
@@ -965,3 +953,87 @@ Future<void> applyLoggedSet(WorkoutDetailNotifier notifier, String setId, Logged
       LogAction.skip => notifier.skipSet(setId),
       LogAction.clear => notifier.clearSetLog(setId),
     };
+
+/// "How many more could you have done?" (#233): None · 1 · 2 · 3+, optional,
+/// with an info icon that opens [showRpeInfoSheet]. The question is in plain
+/// words; the line beneath names the RPE each answer stands for, so lifters
+/// learn the scale. [missed] says the None shown came from logging fewer
+/// reps than prescribed rather than from the lifter.
+class _EffortQuestion extends StatelessWidget {
+  const _EffortQuestion({required this.repsLeft, required this.missed, required this.onChanged});
+
+  final int? repsLeft;
+  final bool missed;
+
+  /// The reps left chosen, or null when cleared.
+  final ValueChanged<int?> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = NomorexTokens.of(context);
+    final palette = tokens.palette;
+    final theme = Theme.of(context);
+    final left = repsLeft;
+    final line = left == null
+        ? "Optional. Leave it blank if you'd rather not say."
+        : missed && left == 0
+            ? 'You got fewer reps than prescribed, so this starts at None · RPE 10'
+            : repsLeftLine(left);
+    return Column(
+      key: const Key('log_set_effort'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Flexible(child: Text('How many more could you have done?', style: theme.textTheme.titleSmall)),
+            IconButton(
+              key: const Key('log_set_rpe_info'),
+              tooltip: 'What is RPE?',
+              visualDensity: VisualDensity.compact,
+              icon: Icon(Icons.info_outline, size: 18, color: palette.fg2),
+              onPressed: () => showRpeInfoSheet(context),
+            ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        SegmentedButton<int>(
+          key: const Key('log_set_effort_choices'),
+          showSelectedIcon: false,
+          emptySelectionAllowed: true,
+          segments: [
+            for (final n in kRepsLeftChoices)
+              ButtonSegment(
+                value: n,
+                label: Text(repsLeftChoiceLabel(n), key: Key('log_set_effort_$n')),
+                tooltip: repsLeftLine(n),
+              ),
+          ],
+          selected: left == null ? const <int>{} : {left},
+          // Tapping the chosen answer again keeps it; Clear removes it.
+          onSelectionChanged: (s) => onChanged(s.isEmpty ? left : s.single),
+        ),
+        const SizedBox(height: 6),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text(line, key: const Key('log_set_effort_line'), style: tokens.bodySmall.copyWith(color: palette.fg2)),
+              ),
+            ),
+            // Beside the line rather than the question, which keeps the
+            // question on one line on a phone.
+            if (left != null)
+              TextButton(
+                key: const Key('log_set_effort_clear'),
+                style: TextButton.styleFrom(minimumSize: const Size(0, 32), padding: const EdgeInsets.symmetric(horizontal: 8)),
+                onPressed: () => onChanged(null),
+                child: const Text('Clear'),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+}

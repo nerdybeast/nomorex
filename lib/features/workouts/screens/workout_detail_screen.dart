@@ -5,6 +5,7 @@ import '../../../core/utils/weight_converter.dart';
 import '../utils/one_rep_max_change.dart';
 import 'package:intl/intl.dart';
 import 'package:go_router/go_router.dart';
+import '../../../shared/widgets/rpe_info_sheet.dart';
 import '../../../shared/widgets/set_type_header.dart';
 import '../../../shared/models/set_type.dart';
 import '../../../core/constants/app_constants.dart';
@@ -315,14 +316,27 @@ class _StatusActions extends StatelessWidget {
     );
     // A phone splits the width between them; beside the sidebar each fits
     // its label (PageAction's rule), lined up with the content's left edge.
-    if (!isMobile(context)) {
-      return Row(children: [pause, const SizedBox(width: 12), finish]);
-    }
-    return Row(
+    final buttons = !isMobile(context)
+        ? Row(children: [pause, const SizedBox(width: 12), finish])
+        : Row(
+            children: [
+              Expanded(child: pause),
+              const SizedBox(width: 12),
+              Expanded(child: finish),
+            ],
+          );
+    return Column(
+      crossAxisAlignment: isMobile(context) ? CrossAxisAlignment.center : CrossAxisAlignment.start,
       children: [
-        Expanded(child: pause),
-        const SizedBox(width: 12),
-        Expanded(child: finish),
+        // Logged sets read back as RPE (#233); this explains the numbers.
+        TextButton.icon(
+          key: const Key('workout_rpe_info'),
+          onPressed: () => showRpeInfoSheet(context),
+          icon: const Icon(Icons.info_outline, size: 18),
+          label: const Text('What do RPE numbers mean?'),
+        ),
+        const SizedBox(height: 8),
+        buttons,
       ],
     );
   }
