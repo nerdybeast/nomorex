@@ -78,6 +78,40 @@ class PersonalBestsNotifier extends _$PersonalBestsNotifier {
         kind: MaxKind.current,
       );
 
+  /// Uses a suggested current max (#234): saves [weightKg] as a single,
+  /// dated today, as a [MaxKind.fromWorkout] entry pointing at the logged set
+  /// that pointed to it ([sourceWorkoutSetId]). Returns the new row's id, for
+  /// Undo ([deletePr]).
+  Future<String?> acceptSuggestedMax({
+    required String exerciseId,
+    required double weightKg,
+    required String sourceWorkoutSetId,
+  }) async {
+    final userId = Supabase.instance.client.auth.currentUser?.id;
+    if (userId == null) return null;
+
+    final row = await Supabase.instance.client
+        .from('personal_bests')
+        .insert({
+          'user_id': userId,
+          'exercise_id': exerciseId,
+          'weight_kg': weightKg,
+          'reps': 1,
+          'date': DateTime.now().toIso8601String().split('T').first,
+          'kind': MaxKind.fromWorkout.dbValue,
+          'source_workout_set_id': sourceWorkoutSetId,
+        })
+        .select('id')
+        .single();
+    ref.read(analyticsProvider).logEvent(AnalyticsEvents.currentMaxSet, {'reps': 1});
+
+    ref.invalidateSelf();
+    ref.invalidate(oneRepMaxProvider);
+    ref.invalidate(oneRepMaxByNameProvider);
+    await future;
+    return row['id'] as String?;
+  }
+
   Future<void> deletePr(String id) async {
     await Supabase.instance.client.from('personal_bests').delete().eq('id', id);
     ref.invalidateSelf();

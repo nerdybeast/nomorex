@@ -16,6 +16,9 @@ import '../../profile/providers/profile_provider.dart';
 import '../../../core/utils/date_formatter.dart';
 import '../../../shared/models/one_rep_max.dart';
 import '../../../shared/widgets/load_failure.dart';
+import '../../personal_bests/providers/max_suggestion_keeps_provider.dart';
+import '../../personal_bests/widgets/finish_max_suggestions.dart';
+import '../../personal_bests/providers/personal_bests_provider.dart';
 
 // By the time this screen is reached, WorkoutDetailScreen has already paused
 // the workout (via the Finish button), freezing the clock server-side — so
@@ -34,10 +37,36 @@ class _FinishWorkoutScreenState extends ConsumerState<FinishWorkoutScreen> {
   bool _initializedNotes = false;
   bool _busy = false;
 
+  /// Suggested maxes answered here, done once the workout is saved.
+  List<FinishMaxAnswer> _maxAnswers = const [];
+
   @override
   void dispose() {
     _notesController.dispose();
     super.dispose();
+  }
+
+  /// Saves the suggested maxes answered here (#234), after the workout:
+  /// saved first, a new max would change the loads the save resolves this
+  /// session's unlogged percentage sets from. Each answered lift is then
+  /// marked answered, dated after the workout finished, so the Maxes view
+  /// doesn't ask about the same sets again. The workout is already saved,
+  /// so a failure here only says so.
+  Future<void> _applyMaxAnswers() async {
+    if (_maxAnswers.isEmpty) return;
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final notifier = ref.read(personalBestsProvider.notifier);
+      final keeps = ref.read(maxSuggestionKeepsProvider.notifier);
+      for (final answer in _maxAnswers) {
+        await answer.save?.call(notifier);
+        await keeps.keep(answer.exerciseId, DateTime.now());
+      }
+    } catch (_) {
+      messenger.showSnackBar(
+        const SnackBar(content: Text("Workout saved, but your new max wasn't. Update it from Maxes.")),
+      );
+    }
   }
 
   Future<void> _save() async {
@@ -55,6 +84,7 @@ class _FinishWorkoutScreenState extends ConsumerState<FinishWorkoutScreen> {
         sessionNotes: notes.isEmpty ? null : notes,
         resolved: resolvedPercentageLoads(workout.exercises, byExerciseId: byId, byExerciseName: byName),
       );
+      await _applyMaxAnswers();
       // pop, not go(routeWorkoutDetail(...)): this screen is always reached
       // by pushing on top of WorkoutDetailScreen, which go() would discard
       // from the stack — leaving the AppBar with no back button and no
@@ -205,6 +235,10 @@ class _FinishWorkoutScreenState extends ConsumerState<FinishWorkoutScreen> {
                         oneRepMaxes: maxes,
                         oneRepMaxesByName: maxesByName,
                         onLog: _busy ? null : (set, label, prescribedKg) => _logFromSummary(set, label, prescribedKg, unit),
+                      ),
+                      FinishMaxSuggestions(
+                        workout: workout,
+                        onAnswered: (answers) => _maxAnswers = answers,
                       ),
                       const SizedBox(height: 20),
                       TextField(
