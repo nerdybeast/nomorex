@@ -28,31 +28,55 @@ class PersonalBestsNotifier extends _$PersonalBestsNotifier {
         .toList();
   }
 
-  Future<void> addPr({
+  /// Saves an entry. [kind] is [MaxKind.record] for a real personal best
+  /// (Add PR) and [MaxKind.current] for "what I can lift now" (Update current
+  /// max). Returns the new row's id.
+  Future<String?> addPr({
     required String exerciseId,
     required double weightKg,
     required int reps,
     required DateTime date,
     String? notes,
+    MaxKind kind = MaxKind.record,
   }) async {
     final userId = Supabase.instance.client.auth.currentUser?.id;
-    if (userId == null) return;
+    if (userId == null) return null;
 
-    await Supabase.instance.client.from('personal_bests').insert({
-      'user_id': userId,
-      'exercise_id': exerciseId,
-      'weight_kg': weightKg,
-      'reps': reps,
-      'date': date.toIso8601String().split('T').first, // date only
-      if (notes != null && notes.isNotEmpty) 'notes': notes,
-    });
-    ref.read(analyticsProvider).logEvent(AnalyticsEvents.prLogged, {'reps': reps});
+    final row = await Supabase.instance.client
+        .from('personal_bests')
+        .insert({
+          'user_id': userId,
+          'exercise_id': exerciseId,
+          'weight_kg': weightKg,
+          'reps': reps,
+          'date': date.toIso8601String().split('T').first, // date only
+          'kind': kind.dbValue,
+          if (notes != null && notes.isNotEmpty) 'notes': notes,
+        })
+        .select('id')
+        .single();
+    ref.read(analyticsProvider).logEvent(
+      kind == MaxKind.record ? AnalyticsEvents.prLogged : AnalyticsEvents.currentMaxSet,
+      {'reps': reps},
+    );
 
     ref.invalidateSelf();
     ref.invalidate(oneRepMaxProvider);
     ref.invalidate(oneRepMaxByNameProvider);
     await future;
+    return row['id'] as String?;
   }
+
+  /// "Still right?" → Yes: records [entry]'s numbers again as today's
+  /// current max, so the lift stops reading as stale. Returns the new row's
+  /// id, for Undo ([deletePr]).
+  Future<String?> confirmCurrentMax(PersonalBest entry) => addPr(
+        exerciseId: entry.exerciseId,
+        weightKg: entry.weightKg,
+        reps: entry.reps,
+        date: DateTime.now(),
+        kind: MaxKind.current,
+      );
 
   Future<void> deletePr(String id) async {
     await Supabase.instance.client.from('personal_bests').delete().eq('id', id);

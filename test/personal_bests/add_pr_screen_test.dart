@@ -52,14 +52,16 @@ class _RecordingPersonalBestsNotifier extends PersonalBestsNotifier {
   Future<List<PersonalBest>> build() async => const [];
 
   @override
-  Future<void> addPr({
+  Future<String?> addPr({
     required String exerciseId,
     required double weightKg,
     required int reps,
     required DateTime date,
     String? notes,
+    MaxKind kind = MaxKind.record,
   }) async {
     onAddPr(weightKg);
+    return null;
   }
 }
 
@@ -71,14 +73,16 @@ class _ExerciseCapturingPersonalBestsNotifier extends PersonalBestsNotifier {
   Future<List<PersonalBest>> build() async => const [];
 
   @override
-  Future<void> addPr({
+  Future<String?> addPr({
     required String exerciseId,
     required double weightKg,
     required int reps,
     required DateTime date,
     String? notes,
+    MaxKind kind = MaxKind.record,
   }) async {
     onAddPr(exerciseId);
+    return null;
   }
 }
 

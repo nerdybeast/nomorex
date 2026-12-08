@@ -78,7 +78,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('PR history'), findsOneWidget);
+    expect(find.text('Max history'), findsOneWidget);
     expect(find.text('Back Squat'), findsWidgets);
     expect(find.text('Bench Press'), findsNothing);
   });
@@ -138,7 +138,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('No PR history found.'), findsOneWidget);
+    expect(find.text('No maxes for this lift yet.'), findsOneWidget);
   });
 
   testWidgets('tapping the add button opens the add-PR form pre-filled from the most recent PR',
@@ -194,8 +194,8 @@ void main() {
     // The screen's main action, in the page and named, with the numbers it
     // starts from; not an unlabelled icon in the app bar.
     expect(find.descendant(of: find.byType(AppBar), matching: find.byKey(const Key('pr_history_add'))), findsNothing);
-    expect(find.text('Log new PR'), findsOneWidget);
-    expect(find.textContaining('Starts from your latest: '), findsOneWidget);
+    expect(find.text('Add PR'), findsOneWidget);
+    expect(find.textContaining('Starts from your latest PR: '), findsOneWidget);
     expect(find.textContaining('152 kg × 5 reps'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('pr_history_add')));
@@ -263,7 +263,7 @@ void main() {
     await tester.tap(find.byIcon(Icons.delete_outline));
     await tester.pumpAndSettle();
 
-    expect(find.text('Delete personal best?'), findsOneWidget);
+    expect(find.text('Delete this entry?'), findsOneWidget);
   });
 
   testWidgets('canceling delete leaves deletePr uncalled', (tester) async {
@@ -399,14 +399,15 @@ void main() {
       expect(badgeIn('100 kg'), findsNothing);
     });
 
-    testWidgets('badges the latest entry when it is the best', (tester) async {
+    testWidgets('badges the latest entry when it is the best, with no separate Best column',
+        (tester) async {
       await pumpHistory(tester, [
         pr('latest', 130, 1, DateTime(2026, 3, 1)),
         pr('older', 120, 1, DateTime(2026, 1, 1)),
       ]);
 
-      final allTime = find.byKey(const Key('pr_history_all_time_best'));
-      expect(find.descendant(of: allTime, matching: find.text('130 kg')), findsOneWidget);
+      // The current max is the best, so the summary shows it once.
+      expect(find.byKey(const Key('pr_history_all_time_best')), findsNothing);
       expect(badgeIn('130 kg'), findsOneWidget);
       expect(badgeIn('120 kg'), findsNothing);
     });
@@ -419,5 +420,68 @@ void main() {
       expect(find.byKey(const Key('pr_history_all_time_best')), findsNothing);
       expect(find.byKey(const Key('pr_card_all_time_best')), findsNothing);
     });
+  });
+
+  testWidgets('only records carry the trophy; other entries say what they are', (tester) async {
+    PersonalBest entry(String id, double kg, DateTime date, MaxKind kind) => PersonalBest(
+          id: id,
+          userId: 'u1',
+          exerciseId: 'e1',
+          exerciseName: 'Back Squat',
+          weightKg: kg,
+          reps: 1,
+          date: date,
+          updatedAt: date,
+          kind: kind,
+        );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          personalBestsProvider.overrideWith(() => _StubPersonalBestsNotifier([
+                entry('c', 120, DateTime(2026, 3, 1), MaxKind.current),
+                entry('w', 117, DateTime(2026, 2, 1), MaxKind.fromWorkout),
+                entry('r', 140, DateTime(2024, 3, 12), MaxKind.record),
+              ])),
+          unitPreferenceProvider.overrideWithValue('kg'),
+        ],
+        child: const MaterialApp(home: PrHistoryScreen(exerciseId: 'e1')),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final list = find.byType(ListView);
+    await tester.scrollUntilVisible(find.text('Record'), 200, scrollable: find.byType(Scrollable).first);
+    expect(find.descendant(of: list, matching: find.byKey(const Key('pr_card_trophy'))), findsOneWidget);
+    expect(find.text('Current max'), findsWidgets);
+    expect(find.text('From a workout'), findsOneWidget);
+  });
+
+  testWidgets('Update current max opens the sheet from the current max', (tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          personalBestsProvider.overrideWith(() => _StubPersonalBestsNotifier([
+                PersonalBest(
+                  id: '1',
+                  userId: 'u1',
+                  exerciseId: 'e1',
+                  exerciseName: 'Back Squat',
+                  weightKg: 140,
+                  reps: 1,
+                  date: DateTime(2024, 3, 12),
+                  updatedAt: DateTime(2024, 3, 12),
+                ),
+              ])),
+          unitPreferenceProvider.overrideWithValue('kg'),
+        ],
+        child: const MaterialApp(home: PrHistoryScreen(exerciseId: 'e1')),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('pr_history_update_max')));
+    await tester.pumpAndSettle();
+    expect(find.text('Save current max'), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const Key('update_max_weight')), matching: find.text('140')), findsOneWidget);
   });
 }

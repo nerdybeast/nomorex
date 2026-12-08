@@ -61,7 +61,7 @@ Future<void> _pump(WidgetTester tester, {
             ('/shell/home', 'Home'),
             ('/shell/training/programs', 'Programs'),
             ('/shell/training/workouts', 'Workouts'),
-            ('/shell/training/prs', 'PRs'),
+            ('/shell/training/prs', 'Maxes'),
             ('/shell/community', 'Community'),
             ('/admin', 'Admin'),
             ('/prs/add', 'Add PR'),

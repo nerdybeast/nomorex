@@ -34,7 +34,7 @@ final class PersonalBestsNotifierProvider
 }
 
 String _$personalBestsNotifierHash() =>
-    r'a74ebf008f413335eb887f9c0fc7ec7f86597d2c';
+    r'ac15a9844970a369e7bb2b29862a4fa912fb7e43';
 
 abstract class _$PersonalBestsNotifier
     extends $AsyncNotifier<List<PersonalBest>> {

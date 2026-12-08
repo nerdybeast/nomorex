@@ -30,7 +30,7 @@ enum NavSection {
 enum TrainingView {
   programs('Programs', 'programs', AppConstants.routePrograms),
   workouts('Workouts', 'workouts', AppConstants.routeWorkouts),
-  prs('PRs', 'prs', AppConstants.routePrs);
+  prs('Maxes', 'prs', AppConstants.routePrs);
 
   const TrainingView(this.label, this.segment, this.route);
 

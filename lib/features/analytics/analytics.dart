@@ -43,6 +43,10 @@ abstract final class AnalyticsEvents {
   /// Params: `reps`.
   static const prLogged = 'pr_logged';
 
+  /// A current max saved from the Maxes view, or confirmed as still right.
+  /// Params: `reps`.
+  static const currentMaxSet = 'current_max_set';
+
   /// Params: `method` = `own` | `community`.
   static const programStarted = 'program_started';
 
