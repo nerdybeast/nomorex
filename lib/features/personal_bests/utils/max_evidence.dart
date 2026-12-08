@@ -184,6 +184,15 @@ MaxSuggestion? suggestMax({required double currentKg, required List<MaxEvidence>
   return MaxSuggestion(kg: kg, lower: true, evidence: below, currentKg: currentKg);
 }
 
+/// Sets done at or before this say nothing about [maxes]: when the max was
+/// set (its date, or when it was saved if later, so a max entered today
+/// isn't argued with by this morning's sets), or when the lifter last kept
+/// it over a suggestion ([keptAt]) if later still.
+DateTime evidenceCutoff(LiftMaxes maxes, DateTime? keptAt) {
+  final setOn = maxes.entry.updatedAt.isAfter(maxes.entry.date) ? maxes.entry.updatedAt : maxes.entry.date;
+  return keptAt != null && keptAt.isAfter(setOn) ? keptAt : setOn;
+}
+
 /// The suggestion for one lift whose current max is [maxes], from the sets
 /// in [workouts] done since it was set and since the lifter last kept it
 /// ([keptAt]). [live] as for [liftEvidence].
@@ -197,10 +206,7 @@ MaxSuggestion? liftSuggestion({
   DateTime? keptAt,
   bool live = false,
 }) {
-  // When the max was set: its date, or when it was saved if later, so a max
-  // entered today isn't argued with by this morning's sets.
-  final setOn = maxes.entry.updatedAt.isAfter(maxes.entry.date) ? maxes.entry.updatedAt : maxes.entry.date;
-  final after = keptAt != null && keptAt.isAfter(setOn) ? keptAt : setOn;
+  final after = evidenceCutoff(maxes, keptAt);
   return suggestMax(
     currentKg: maxes.max.kg,
     evidence: liftEvidence(

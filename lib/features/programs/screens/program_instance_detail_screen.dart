@@ -16,6 +16,7 @@ import '../../../shared/widgets/list_group.dart';
 import '../utils/program_stats.dart';
 import '../widgets/program_day_card.dart';
 import '../widgets/program_stats_chips.dart';
+import '../widgets/run_max_change_notes.dart';
 import '../../../shared/widgets/responsive_layout.dart';
 import '../../shell/widgets/breadcrumb_title.dart';
 import '../../../shared/widgets/load_failure.dart';
@@ -125,6 +126,7 @@ class ProgramInstanceDetailScreen extends ConsumerWidget {
                   const SizedBox(height: 8),
                   Wrap(spacing: 12, runSpacing: 4, children: programStatsChips(stats)),
                 ],
+                RunMaxChangeNotes(instanceId: instanceId),
                 if (instance.isActive) ...[
                   const SizedBox(height: 12),
                   Row(
