@@ -5,13 +5,15 @@ import 'package:sentry_flutter/sentry_flutter.dart';
 import '../../../core/constants/app_constants.dart';
 import '../models/program.dart';
 import '../providers/program_instances_provider.dart';
+import '../widgets/max_check_in_sheet.dart';
 import '../widgets/start_program_dialog.dart';
 import 'program_stats.dart';
 
 /// How many workouts starting [program] puts on the calendar.
 int programWorkoutCount(Program program) => templateStats(program.weeks.map(StatsWeek.fromWeek).toList()).workouts;
 
-/// Starts a run of [program]: asks for the start date, calls `start_program`,
+/// Starts a run of [program]: asks for the start date, checks the lifter's
+/// maxes ([runMaxCheckIn]), calls `start_program`,
 /// and opens the new run. Shared by the program screen's Start program button
 /// ([replaceRoute], so back doesn't return to the template) and the Programs
 /// list's ⋯ menu. A failure says so in a snackbar with Retry; the raw error
@@ -28,6 +30,9 @@ Future<void> startProgramFlow(
     workoutCount: programWorkoutCount(program),
   );
   if (startDate == null || !context.mounted) return;
+  // Asks about stale or missing maxes first, so the run's loads follow them.
+  if (!await runMaxCheckIn(context, ref, program: program, startDate: startDate)) return;
+  if (!context.mounted) return;
 
   try {
     final instanceId = await ref.read(programInstancesProvider.notifier).startProgram(program.id, startDate);
