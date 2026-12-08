@@ -77,12 +77,27 @@ class CommunityPage {
     await waitFor(tester, find.text('Saved to your programs'));
   }
 
+  static final _skipMaxCheckIn = find.byKey(const Key('max_check_skip'));
+  static final _copiedBadge = find.byKey(const Key('copied_from_badge'));
+
   /// Starts the open program from today (the dialog's default date).
+  ///
+  /// A program whose percentage sets need a max the lifter doesn't have (or
+  /// has an old one for) first asks to check them (#232). Whether it does
+  /// depends on what earlier tests saved, so this waits for either the
+  /// check-in or the run, and skips the check-in when it shows.
   Future<void> startOpenProgram() async {
     await _tap(startProgram);
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, 'Start'));
     await tester.pump();
+    await waitFor(tester, find.byWidgetPredicate((_) => _skipMaxCheckIn.evaluate().isNotEmpty || _copiedBadge.evaluate().isNotEmpty));
+    if (_skipMaxCheckIn.evaluate().isNotEmpty) {
+      await tester.ensureVisible(_skipMaxCheckIn);
+      await tester.pumpAndSettle();
+      await tester.tap(_skipMaxCheckIn);
+      await tester.pump();
+    }
   }
 
   /// Taps the SnackBar's "View" action to open the copy just saved.
