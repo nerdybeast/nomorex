@@ -12,6 +12,11 @@ import '../../personal_bests/models/personal_best.dart';
 import '../../personal_bests/providers/personal_bests_provider.dart';
 import '../../personal_bests/utils/current_max.dart';
 import '../../personal_bests/widgets/update_max_sheet.dart';
+import '../../personal_bests/providers/max_suggestion_keeps_provider.dart';
+import '../../personal_bests/utils/max_evidence.dart';
+import '../../personal_bests/widgets/max_suggestion_card.dart';
+import '../../workouts/models/workout.dart';
+import '../../workouts/providers/finished_workouts_provider.dart';
 import '../../profile/providers/profile_provider.dart';
 import '../../workouts/providers/one_rep_max_provider.dart';
 import '../models/program.dart';
@@ -26,6 +31,10 @@ import '../utils/max_check_in.dart';
 /// to date) it shows nothing and returns true, and so does a failure to load
 /// the lifter's maxes: the check-in must never be what stops a program from
 /// starting.
+///
+/// A lift whose recent logged sets point away from its current max (#234)
+/// is asked about with that suggestion instead, even when the max isn't
+/// stale. A failure to load the history only leaves suggestions out.
 ///
 /// [foreign] is a program the lifter doesn't own (starting a Community
 /// program): its lifts are matched by name, and a max for a lift the lifter
@@ -44,12 +53,33 @@ Future<bool> runMaxCheckIn(
   try {
     final entries = await ref.read(personalBestsProvider.future);
     final byName = await ref.read(oneRepMaxByNameProvider.future);
+    final formula = ref.read(oneRepMaxFormulaProvider);
+    final now = DateTime.now();
+    List<Workout> workouts;
+    Map<String, DateTime> keeps;
+    try {
+      workouts = await ref.read(finishedWorkoutsProvider.future);
+      keeps = await ref.read(maxSuggestionKeepsProvider.future);
+    } catch (e, st) {
+      await Sentry.captureException(e, stackTrace: st);
+      workouts = const [];
+      keeps = const {};
+    }
     checkIn = maxCheckIn(
       lifts: lifts,
       entries: entries,
-      formula: ref.read(oneRepMaxFormulaProvider),
-      now: DateTime.now(),
+      formula: formula,
+      now: now,
       hasMaxByName: (name) => byName.containsKey(normalizeExerciseName(name)),
+      suggestionFor: (lift, maxes) => liftSuggestion(
+        maxes: maxes,
+        workouts: workouts,
+        exerciseId: maxes.entry.exerciseId,
+        exerciseName: maxes.entry.exerciseName,
+        formula: formula,
+        now: now,
+        keptAt: keeps[maxes.entry.exerciseId],
+      ),
     );
   } catch (e, st) {
     await Sentry.captureException(e, stackTrace: st);
@@ -118,6 +148,18 @@ class _MaxCheckInBodyState extends ConsumerState<MaxCheckInBody> {
       for (final item in _items) {
         final answer = _answers[item.lift.id];
         if (answer == null) continue;
+        if (item.suggestion != null && answer is MaxKeep) {
+          await ref.read(maxSuggestionKeepsProvider.notifier).keep(item.maxes!.entry.exerciseId, DateTime.now());
+        }
+        if (answer is MaxUseSuggested) {
+          await notifier.acceptSuggestedMax(
+            exerciseId: item.maxes!.entry.exerciseId,
+            weightKg: answer.weightKg,
+            sourceWorkoutSetId: answer.sourceSetId,
+          );
+          _answers.remove(item.lift.id);
+          continue;
+        }
         final save = maxToSave(item, answer);
         if (save == null) continue;
         final exerciseId = item.maxes?.entry.exerciseId ??
@@ -153,8 +195,12 @@ class _MaxCheckInBodyState extends ConsumerState<MaxCheckInBody> {
       title: item.hasMax ? "Today's max" : 'Enter max',
       subtitle: '${item.lift.name} · what you can lift today.',
       doneLabel: 'Use this max',
-      initialKg: previous is MaxEntered ? previous.weightKg : item.maxes?.entry.weightKg,
-      initialReps: previous is MaxEntered ? previous.reps : (item.maxes?.entry.reps ?? 1),
+      initialKg: previous is MaxEntered
+          ? previous.weightKg
+          : (item.suggestion != null
+              ? roundSuggestedMaxKg(item.suggestion!.kg, ref.read(unitPreferenceProvider))
+              : item.maxes?.entry.weightKg),
+      initialReps: previous is MaxEntered ? previous.reps : (item.suggestion != null ? 1 : (item.maxes?.entry.reps ?? 1)),
     );
     if (entered == null || !mounted) return;
     setState(() => _answers[item.lift.id] = MaxEntered(weightKg: entered.weightKg, reps: entered.reps));
@@ -195,7 +241,15 @@ class _MaxCheckInBodyState extends ConsumerState<MaxCheckInBody> {
               for (final item in _items)
                 GroupableTile(
                   key: ValueKey('max_check_${item.lift.id}'),
-                  child: item.hasMax
+                  child: item.suggestion != null
+                      ? _SuggestedLift(
+                          item: item,
+                          unit: unit,
+                          answer: _answers[item.lift.id],
+                          onAnswer: (a) => _answer(item, a),
+                          onEnter: () => _enter(item),
+                        )
+                      : item.hasMax
                       ? _StaleLift(
                           item: item,
                           unit: unit,
@@ -348,6 +402,83 @@ class _StaleLift extends StatelessWidget {
           const SizedBox(height: 8),
           KeyedSubtree(key: ValueKey('max_check_summary_$id'), child: summary),
         ],
+      ],
+    );
+  }
+}
+
+/// A lift whose logged sets point away from its current max (#234): the
+/// suggestion card, then once answered what will be saved, with Change.
+class _SuggestedLift extends StatelessWidget {
+  const _SuggestedLift({
+    required this.item,
+    required this.unit,
+    required this.answer,
+    required this.onAnswer,
+    required this.onEnter,
+  });
+
+  final MaxCheckItem item;
+  final String unit;
+  final MaxAnswer? answer;
+  final ValueChanged<MaxAnswer?> onAnswer;
+  final VoidCallback onEnter;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final tokens = NomorexTokens.of(context);
+    final suggestion = item.suggestion!;
+    final id = item.lift.id;
+    final current = formatWeightForPreference(suggestion.currentKg, unit);
+    final answer = this.answer;
+    if (answer == null) {
+      return MaxSuggestionCard(
+        exerciseName: item.lift.name,
+        suggestion: suggestion,
+        unit: unit,
+        place: SuggestionPlace.checkIn,
+        onUse: () => onAnswer(MaxUseSuggested(
+          weightKg: roundSuggestedMaxKg(suggestion.kg, unit),
+          sourceSetId: suggestion.sourceSetId,
+        )),
+        onEnterOwn: onEnter,
+        onKeep: () => onAnswer(const MaxKeep()),
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.baseline,
+          textBaseline: TextBaseline.alphabetic,
+          children: [
+            Expanded(child: Text(item.lift.name, style: theme.textTheme.titleSmall)),
+            Text(current, style: tokens.weightSm.copyWith(color: tokens.palette.fg1)),
+          ],
+        ),
+        const SizedBox(height: 4),
+        KeyedSubtree(
+          key: ValueKey('max_check_summary_$id'),
+          child: switch (answer) {
+            MaxEntered(:final weightKg, :final reps) =>
+              _Entered(weightKg: weightKg, reps: reps, unit: unit, onChange: onEnter),
+            _ => Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      switch (answer) {
+                        MaxUseSuggested(:final weightKg) => 'Use ${formatWeightForPreference(weightKg, unit)}',
+                        _ => 'Keeping $current',
+                      },
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ),
+                  TextButton(onPressed: () => onAnswer(null), child: const Text('Change')),
+                ],
+              ),
+          },
+        ),
       ],
     );
   }

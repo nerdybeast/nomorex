@@ -7,3 +7,8 @@ String formatDate(DateTime date) {
 String formatTime(DateTime dateTime) {
   return DateFormat.jm().format(dateTime.toLocal());
 }
+
+/// A date without its year ("Nov 28"), for dates the reader knows are recent.
+String formatShortDate(DateTime date) {
+  return DateFormat.MMMd().format(date);
+}

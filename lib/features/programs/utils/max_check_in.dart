@@ -2,6 +2,7 @@ import '../../../core/utils/exercise_name.dart';
 import '../../../core/utils/one_rep_max_formula.dart';
 import '../../personal_bests/models/personal_best.dart';
 import '../../personal_bests/utils/current_max.dart';
+import '../../personal_bests/utils/max_evidence.dart';
 import '../models/program.dart';
 
 /// A lift some of a program's percentage sets are figured from: the set's
@@ -35,12 +36,19 @@ List<BasisLift> programBasisLifts(Program program) {
 /// One basis lift the check-in asks about: with no [maxes] it has no max
 /// yet; with them, its current max is older than [kCurrentMaxStaleAfter].
 class MaxCheckItem {
-  const MaxCheckItem({required this.lift, this.maxes});
+  const MaxCheckItem({required this.lift, this.maxes, this.suggestion, this.stale = false});
 
   final BasisLift lift;
   final LiftMaxes? maxes;
 
   bool get hasMax => maxes != null;
+
+  /// What the lifter's logged sets say instead of [maxes] (#234). Asked
+  /// about in place of "Still right?" when there is one.
+  final MaxSuggestion? suggestion;
+
+  /// Whether [maxes] is older than [kCurrentMaxStaleAfter].
+  final bool stale;
 }
 
 /// What the check-in found for a program: the lifts to ask about, and the
@@ -69,6 +77,7 @@ MaxCheckIn maxCheckIn({
   required OneRepMaxFormula formula,
   required DateTime now,
   bool Function(String name)? hasMaxByName,
+  MaxSuggestion? Function(BasisLift lift, LiftMaxes maxes)? suggestionFor,
 }) {
   final byId = <String, List<PersonalBest>>{};
   final byName = <String, List<PersonalBest>>{};
@@ -88,8 +97,9 @@ MaxCheckIn maxCheckIn({
       } else {
         items.add(MaxCheckItem(lift: lift));
       }
-    } else if (isCurrentMaxStale(maxes.entry.date, now)) {
-      items.add(MaxCheckItem(lift: lift, maxes: maxes));
+    } else if ((suggestionFor?.call(lift, maxes), isCurrentMaxStale(maxes.entry.date, now)) case (final suggestion, final stale)
+        when suggestion != null || stale) {
+      items.add(MaxCheckItem(lift: lift, maxes: maxes, suggestion: suggestion, stale: stale));
     } else {
       upToDate.add(lift.name);
     }
@@ -128,10 +138,23 @@ class MaxLater extends MaxAnswer {
   const MaxLater();
 }
 
+/// A suggestion's Use: its max, rounded as shown, saved as taken from the
+/// set behind it.
+class MaxUseSuggested extends MaxAnswer {
+  const MaxUseSuggested({required this.weightKg, required this.sourceSetId});
+  final double weightKg;
+  final String sourceSetId;
+}
+
 /// What [answer] saves for [item], as weight × reps, or null when it saves
 /// nothing.
 ({double weightKg, int reps})? maxToSave(MaxCheckItem item, MaxAnswer answer) => switch (answer) {
-      MaxKeep() => item.maxes == null ? null : (weightKg: item.maxes!.entry.weightKg, reps: item.maxes!.entry.reps),
+      // Keeping over a suggestion saves nothing new unless the max was stale
+      // too, when keeping it is also saying it's still right.
+      MaxKeep() => item.maxes == null || (item.suggestion != null && !item.stale)
+          ? null
+          : (weightKg: item.maxes!.entry.weightKg, reps: item.maxes!.entry.reps),
+      MaxUseSuggested(:final weightKg) => (weightKg: weightKg, reps: 1),
       MaxNotSure() => item.maxes == null ? null : (weightKg: item.maxes!.max.kg * kNotSureShare, reps: 1),
       MaxEntered(:final weightKg, :final reps) => (weightKg: weightKg, reps: reps),
       MaxLater() => null,
