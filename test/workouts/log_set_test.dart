@@ -141,6 +141,13 @@ Future<void> _tapIn(WidgetTester tester, String key, IconData icon, {int times =
   }
 }
 
+Future<void> _tapEffort(WidgetTester tester, int repsLeft) async {
+  final choice = find.byKey(Key('log_set_effort_$repsLeft'));
+  await tester.ensureVisible(choice);
+  await tester.tap(choice);
+  await tester.pump();
+}
+
 Future<void> _save(WidgetTester tester) async {
   await tester.ensureVisible(find.byKey(const Key('log_set_save')));
   await tester.tap(find.byKey(const Key('log_set_save')));
@@ -262,28 +269,87 @@ void main() {
     expect(logged.single.weightKg, isNull);
   });
 
-  testWidgets('RPE is added on demand, starting at the target', (tester) async {
+  testWidgets('the effort question saves its answer as RPE, never prefilled from the target', (tester) async {
     final logged = await _pumpDetail(tester, _workout(status: 'paused', sets: [_set('s1', rpeMin: 6)]));
 
     await _openLog(tester, 's1');
-    expect(find.byKey(const Key('log_set_rpe')), findsNothing);
-    await tester.ensureVisible(find.byKey(const Key('log_set_add_rpe')));
-    await tester.tap(find.byKey(const Key('log_set_add_rpe')));
-    await tester.pump();
-    expect(_stepperText(tester, 'log_set_rpe'), '6');
-    await _tapIn(tester, 'log_set_rpe', Icons.add);
+    expect(find.text('How many more could you have done?'), findsOneWidget);
+    expect(find.text("Optional. Leave it blank if you'd rather not say."), findsOneWidget);
+
+    await _tapEffort(tester, 1);
+    expect(find.text('1 more · RPE 9'), findsOneWidget);
     await _save(tester);
-    expect(logged.single.rpe, 6.5);
+    expect(logged.single.rpe, 9);
     expect(logged.single.reps, 5);
   });
 
-  testWidgets('with no target RPE, Add RPE starts at a neutral 7', (tester) async {
-    await _pumpDetail(tester, _workout(status: 'paused', sets: [_set('s1')]));
+  for (final (left, rpe) in [(0, 10.0), (2, 8.0), (3, 7.0)]) {
+    testWidgets('answer $left saves RPE ${rpe.round()}', (tester) async {
+      final logged = await _pumpDetail(tester, _workout(status: 'paused', sets: [_set('s1')]));
+      await _openLog(tester, 's1');
+      await _tapEffort(tester, left);
+      await _save(tester);
+      expect(logged.single.rpe, rpe);
+    });
+  }
+
+  testWidgets('Clear leaves the effort unsaid', (tester) async {
+    final logged = await _pumpDetail(tester, _workout(status: 'paused', sets: [_set('s1')]));
     await _openLog(tester, 's1');
-    await tester.ensureVisible(find.byKey(const Key('log_set_add_rpe')));
-    await tester.tap(find.byKey(const Key('log_set_add_rpe')));
+    await _tapEffort(tester, 2);
+    await tester.tap(find.byKey(const Key('log_set_effort_clear')));
     await tester.pump();
-    expect(_stepperText(tester, 'log_set_rpe'), '7');
+    await _save(tester);
+    expect(logged.single.rpe, isNull);
+  });
+
+  testWidgets('fewer reps than prescribed starts at None', (tester) async {
+    final logged = await _pumpDetail(tester, _workout(status: 'paused', sets: [_set('s1')]));
+    await _openLog(tester, 's1');
+    await _tapIn(tester, 'log_set_reps', Icons.remove);
+    expect(find.text('You got fewer reps than prescribed, so this starts at None · RPE 10'), findsOneWidget);
+    await _save(tester);
+    expect(logged.single, (action: 'save', setId: 's1', reps: 4, rpe: 10.0, weightKg: 100.0));
+  });
+
+  testWidgets('after a miss the lifter can change None', (tester) async {
+    final logged = await _pumpDetail(tester, _workout(status: 'paused', sets: [_set('s1')]));
+    await _openLog(tester, 's1');
+    await _tapIn(tester, 'log_set_reps', Icons.remove);
+    await _tapEffort(tester, 1);
+    await _save(tester);
+    expect(logged.single.rpe, 9);
+  });
+
+  testWidgets('an older RPE with no exact choice shows the nearest and saves unchanged', (tester) async {
+    final logged = await _pumpDetail(
+      tester,
+      _workout(status: 'paused', sets: [_set('s1', actualReps: 5, actualRpe: 8.5, actualWeightKg: 100, status: SetStatus.done)]),
+    );
+    await _openLog(tester, 's1');
+    expect(find.text('1 more · RPE 9'), findsOneWidget);
+    await _save(tester);
+    expect(logged.single.rpe, 8.5);
+  });
+
+  testWidgets('the info icon and the live workout link both explain RPE', (tester) async {
+    await _pumpDetail(tester, _workout(status: 'paused', sets: [_set('s1')]));
+
+    await tester.ensureVisible(find.byKey(const Key('workout_rpe_info')));
+    await tester.tap(find.byKey(const Key('workout_rpe_info')));
+    await _settle(tester);
+    expect(find.text('What is RPE?'), findsOneWidget);
+    expect(find.text('The rule: 10 minus the reps you had left.'), findsOneWidget);
+    await tester.ensureVisible(find.byKey(const Key('rpe_info_done')));
+    await tester.tap(find.byKey(const Key('rpe_info_done')));
+    await _settle(tester);
+    expect(find.byKey(const Key('rpe_info')), findsNothing);
+
+    await _openLog(tester, 's1');
+    await tester.ensureVisible(find.byKey(const Key('log_set_rpe_info')));
+    await tester.tap(find.byKey(const Key('log_set_rpe_info')));
+    await _settle(tester);
+    expect(find.byKey(const Key('rpe_info')), findsOneWidget);
   });
 
   testWidgets('closing the sheet logs nothing', (tester) async {
@@ -337,7 +403,7 @@ void main() {
     expect(find.text('5 × 90 kg'), findsOneWidget);
     await _openLog(tester, 's1');
     expect(_stepperText(tester, 'log_set_reps'), '4');
-    expect(_stepperText(tester, 'log_set_rpe'), '8');
+    expect(find.text('2 more · RPE 8'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('log_set_clear')));
     await _settle(tester);
@@ -452,25 +518,4 @@ void main() {
     expect(chip.dx, greaterThan(main.dx));
   });
 
-  testWidgets('with RPE added, its stepper lines up with the Reps stepper and its ✕ sits by the label',
-      (tester) async {
-    tester.view.physicalSize = const Size(390, 844);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    await _pumpDetail(tester, _workout(status: 'paused', sets: [_set('s1')]));
-    await _openLog(tester, 's1');
-    await tester.tap(find.byKey(const Key('log_set_add_rpe')));
-    await tester.pump();
-
-    Rect plus(String key) =>
-        tester.getRect(find.descendant(of: find.byKey(Key(key)), matching: find.byIcon(Icons.add)));
-    expect(plus('log_set_rpe').right, plus('log_set_reps').right);
-    expect(tester.getRect(find.byKey(const Key('log_set_remove_rpe'))).right,
-        lessThan(tester.getRect(find.descendant(of: find.byKey(const Key('log_set_rpe')), matching: find.byIcon(Icons.remove))).left));
-
-    await tester.tap(find.byKey(const Key('log_set_remove_rpe')));
-    await tester.pump();
-    expect(find.byKey(const Key('log_set_rpe')), findsNothing);
-    expect(find.byKey(const Key('log_set_add_rpe')), findsOneWidget);
-  });
 }
