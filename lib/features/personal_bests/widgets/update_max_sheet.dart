@@ -23,34 +23,86 @@ Future<bool> showUpdateMaxSheet(
   required String exerciseName,
   PersonalBest? from,
 }) async {
-  final body = _UpdateMaxBody(exerciseId: exerciseId, exerciseName: exerciseName, from: from);
-  final saved = isMobile(context)
-      ? await showModalBottomSheet<bool>(
-          context: context,
-          isScrollControlled: true,
-          useSafeArea: true,
-          showDragHandle: true,
-          builder: (ctx) => Padding(
-            padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
-            child: body,
+  final saved = await _showMaxSheet(
+    context,
+    _UpdateMaxBody(
+      title: 'Update current max',
+      subtitle: '$exerciseName · what you can lift today. Your best stays as it is.',
+      saveLabel: 'Save current max',
+      initialKg: from?.weightKg,
+      initialReps: from?.reps ?? 1,
+      persist: (ref, kg, reps) => ref.read(personalBestsProvider.notifier).addPr(
+            exerciseId: exerciseId,
+            weightKg: kg,
+            reps: reps,
+            date: DateTime.now(),
+            kind: MaxKind.current,
           ),
-        )
-      : await showDialog<bool>(
-          context: context,
-          builder: (ctx) => Dialog(
-            clipBehavior: Clip.antiAlias,
-            child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 420), child: body),
-          ),
-        );
-  return saved ?? false;
+    ),
+  );
+  return saved != null;
 }
 
-class _UpdateMaxBody extends ConsumerStatefulWidget {
-  const _UpdateMaxBody({required this.exerciseId, required this.exerciseName, this.from});
+/// The same sheet, returning the weight × reps entered instead of saving them,
+/// for a caller that saves later (the program-start check-in, #232). Null when
+/// dismissed.
+Future<({double weightKg, int reps})?> showMaxEntrySheet(
+  BuildContext context, {
+  required String title,
+  required String subtitle,
+  required String doneLabel,
+  double? initialKg,
+  int initialReps = 1,
+}) =>
+    _showMaxSheet(
+      context,
+      _UpdateMaxBody(
+        title: title,
+        subtitle: subtitle,
+        saveLabel: doneLabel,
+        initialKg: initialKg,
+        initialReps: initialReps,
+      ),
+    );
 
-  final String exerciseId;
-  final String exerciseName;
-  final PersonalBest? from;
+Future<({double weightKg, int reps})?> _showMaxSheet(BuildContext context, Widget body) => isMobile(context)
+    ? showModalBottomSheet<({double weightKg, int reps})>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        showDragHandle: true,
+        builder: (ctx) => Padding(
+          padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
+          child: body,
+        ),
+      )
+    : showDialog<({double weightKg, int reps})>(
+        context: context,
+        builder: (ctx) => Dialog(
+          clipBehavior: Clip.antiAlias,
+          child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 420), child: body),
+        ),
+      );
+
+class _UpdateMaxBody extends ConsumerStatefulWidget {
+  const _UpdateMaxBody({
+    required this.title,
+    required this.subtitle,
+    required this.saveLabel,
+    this.initialKg,
+    this.initialReps = 1,
+    this.persist,
+  });
+
+  final String title;
+  final String subtitle;
+  final String saveLabel;
+  final double? initialKg;
+  final int initialReps;
+
+  /// Saves the entry before the sheet closes; a failure stays in the sheet.
+  /// Without it the sheet just returns what was entered.
+  final Future<void> Function(WidgetRef ref, double kg, int reps)? persist;
 
   @override
   ConsumerState<_UpdateMaxBody> createState() => _UpdateMaxBodyState();
@@ -71,11 +123,10 @@ class _UpdateMaxBodyState extends ConsumerState<_UpdateMaxBody> {
     super.initState();
     final preference = ref.read(unitPreferenceProvider);
     _unit = preference == 'both' ? 'kg' : preference;
-    final from = widget.from;
-    if (from != null) {
-      _exactKg = from.weightKg;
-      _weight = _toDisplay(from.weightKg);
-      _reps = from.reps;
+    _reps = widget.initialReps;
+    if (widget.initialKg case final kg?) {
+      _exactKg = kg;
+      _weight = _toDisplay(kg);
     }
   }
 
@@ -91,15 +142,10 @@ class _UpdateMaxBodyState extends ConsumerState<_UpdateMaxBody> {
       _saving = true;
       _error = null;
     });
+    final kg = _weightKg;
     try {
-      await ref.read(personalBestsProvider.notifier).addPr(
-            exerciseId: widget.exerciseId,
-            weightKg: _weightKg,
-            reps: _reps,
-            date: DateTime.now(),
-            kind: MaxKind.current,
-          );
-      if (mounted) Navigator.pop(context, true);
+      await widget.persist?.call(ref, kg, _reps);
+      if (mounted) Navigator.pop(context, (weightKg: kg, reps: _reps));
     } catch (_) {
       if (mounted) {
         setState(() {
@@ -129,10 +175,10 @@ class _UpdateMaxBodyState extends ConsumerState<_UpdateMaxBody> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text('Update current max', style: theme.textTheme.titleLarge),
+          Text(widget.title, style: theme.textTheme.titleLarge),
           const SizedBox(height: 4),
           Text(
-            '${widget.exerciseName} · what you can lift today. Your best stays as it is.',
+            widget.subtitle,
             style: theme.textTheme.bodySmall?.copyWith(color: palette.fg2),
           ),
           const SizedBox(height: 20),
@@ -233,7 +279,7 @@ class _UpdateMaxBodyState extends ConsumerState<_UpdateMaxBody> {
             onPressed: _saving || _weight <= 0 ? null : _save,
             child: _saving
                 ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(strokeWidth: 2))
-                : const Text('Save current max'),
+                : Text(widget.saveLabel),
           ),
         ],
       ),

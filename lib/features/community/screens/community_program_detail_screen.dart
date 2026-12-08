@@ -6,12 +6,14 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/copy_errors.dart';
 import '../../../core/utils/owner_name.dart';
 import '../../auth/providers/auth_provider.dart';
+import '../../programs/models/program.dart';
 import '../../programs/models/program_week.dart';
 import '../../programs/providers/program_copy_count_provider.dart';
 import '../../programs/providers/programs_provider.dart';
 import '../../programs/utils/program_day_summary.dart';
 import '../../../shared/widgets/list_group.dart';
 import '../../programs/widgets/program_day_card.dart';
+import '../../programs/widgets/max_check_in_sheet.dart';
 import '../../programs/widgets/start_program_dialog.dart';
 import '../providers/community_program_detail_provider.dart';
 import '../../../shared/widgets/responsive_layout.dart';
@@ -72,8 +74,7 @@ class CommunityProgramDetailScreen extends ConsumerWidget {
               if (viewerId != null && program.userId != viewerId) ...[
                 const SizedBox(height: 16),
                 _CopyActions(
-                  programId: program.id,
-                  lastDayOffset: program.lastDayOffset,
+                  program: program,
                   // Each session of a training day becomes one workout.
                   workoutCount: program.weeks
                       .expand((w) => w.days)
@@ -97,10 +98,11 @@ class CommunityProgramDetailScreen extends ConsumerWidget {
 /// "Start program" / "Save to my programs". Both make a private copy in the
 /// viewer's own programs; Start also begins a dated run of that copy.
 class _CopyActions extends ConsumerStatefulWidget {
-  const _CopyActions({required this.programId, required this.lastDayOffset, required this.workoutCount});
-  final String programId;
-  final int? lastDayOffset;
+  const _CopyActions({required this.program, required this.workoutCount});
+  final Program program;
   final int workoutCount;
+
+  String get programId => program.id;
 
   @override
   ConsumerState<_CopyActions> createState() => _CopyActionsState();
@@ -140,10 +142,13 @@ class _CopyActionsState extends ConsumerState<_CopyActions> with AutomaticKeepAl
   Future<void> _start() async {
     final startDate = await showStartProgramDialog(
       context,
-      lastDayOffset: widget.lastDayOffset,
+      lastDayOffset: widget.program.lastDayOffset,
       workoutCount: widget.workoutCount,
     );
     if (startDate == null || !mounted) return;
+    // The copy's percentage sets resolve against the viewer's own maxes.
+    if (!await runMaxCheckIn(context, ref, program: widget.program, startDate: startDate, foreign: true)) return;
+    if (!mounted) return;
     await _copy(startDate: startDate);
   }
 

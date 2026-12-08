@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:nomorex/core/utils/copy_errors.dart';
@@ -11,7 +12,12 @@ import 'package:nomorex/features/community/providers/community_program_detail_pr
 import 'package:nomorex/features/community/screens/community_program_detail_screen.dart';
 import 'package:nomorex/features/programs/models/program.dart';
 import 'package:nomorex/features/programs/models/program_day.dart';
+import 'package:nomorex/features/personal_bests/models/personal_best.dart';
+import 'package:nomorex/features/personal_bests/providers/personal_bests_provider.dart';
+import 'package:nomorex/features/profile/providers/profile_provider.dart';
 import 'package:nomorex/features/programs/models/program_exercise.dart';
+import 'package:nomorex/features/programs/models/program_set.dart';
+import 'package:nomorex/features/workouts/providers/one_rep_max_provider.dart';
 import 'package:nomorex/features/programs/models/program_week.dart';
 import 'package:nomorex/features/programs/providers/program_copy_count_provider.dart';
 import 'package:nomorex/features/programs/providers/programs_provider.dart';
@@ -43,6 +49,11 @@ class _RecordingProgramsNotifier extends ProgramsNotifier {
     if (onSave != null) return onSave!(startDate);
     return (programId: 'copy-1', instanceId: startDate == null ? null : 'run-1');
   }
+}
+
+class _NoMaxesNotifier extends PersonalBestsNotifier {
+  @override
+  Future<List<PersonalBest>> build() async => const [];
 }
 
 User _user(String id) => User(
@@ -106,6 +117,7 @@ Future<void> _pump(
   int copyCount = 0,
   _RecordingProgramsNotifier? programsNotifier,
   GoRouter? router,
+  List<Override> extraOverrides = const [],
 }) async {
   await tester.pumpWidget(
     ProviderScope(
@@ -115,6 +127,7 @@ Future<void> _pump(
         currentAuthUserProvider.overrideWithValue(_user(viewerId)),
         programCopyCountProvider('p1').overrideWith((ref) async => copyCount),
         programsProvider.overrideWith(() => programsNotifier ?? _RecordingProgramsNotifier()),
+        ...extraOverrides,
       ],
       // Always under a GoRouter, as in the app: the save/start actions
       // capture it up front for their SnackBar actions.
@@ -291,6 +304,85 @@ void main() {
       expect(find.textContaining('1 workout, ends around'), findsOneWidget);
 
       await tester.tap(find.widgetWithText(FilledButton, 'Start'));
+      await tester.pumpAndSettle();
+
+      expect(notifier.calls.single.startDate, isNotNull);
+      expect(find.text('run:run-1'), findsOneWidget);
+    });
+
+    testWidgets('a program with percentage sets checks the viewer\'s maxes before copying', (tester) async {
+      final notifier = _RecordingProgramsNotifier();
+      final source = _program(owner: 'BeastModeB');
+      final day = source.weeks.first.days.first;
+      final squat = day.exercises.single;
+      final program = Program(
+        id: source.id,
+        userId: source.userId,
+        name: source.name,
+        createdAt: source.createdAt,
+        updatedAt: source.updatedAt,
+        isPublic: true,
+        weeks: [
+          ProgramWeek(
+            id: 'wk1',
+            programId: 'p1',
+            weekNumber: 1,
+            position: 0,
+            days: [
+              ProgramDay(
+                id: 'd1',
+                programWeekId: 'wk1',
+                dayNumber: 1,
+                title: 'Day 1',
+                position: 0,
+                sessions: soloSession('d1', [
+                  ProgramExercise(
+                    id: squat.id,
+                    programDayId: 'd1',
+                    exerciseId: squat.exerciseId,
+                    exerciseName: squat.exerciseName,
+                    position: 0,
+                    sets: const [
+                      ProgramSet(
+                        id: 's1',
+                        programExerciseId: 'pe1',
+                        position: 0,
+                        weightMode: 'percentage',
+                        percentage: 80,
+                      ),
+                    ],
+                  ),
+                ]),
+              ),
+            ],
+          ),
+        ],
+      );
+      await _pump(
+        tester,
+        program,
+        programsNotifier: notifier,
+        router: _routerWithDestinations(),
+        extraOverrides: [
+          personalBestsProvider.overrideWith(() => _NoMaxesNotifier()),
+          oneRepMaxByNameProvider.overrideWith((ref) async => {}),
+          unitPreferenceProvider.overrideWithValue('kg'),
+        ],
+      );
+
+      await tester.ensureVisible(find.byKey(const Key('community_program_start')));
+      await tester.tap(find.byKey(const Key('community_program_start')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Start'));
+      await tester.pumpAndSettle();
+
+      // The viewer has no squat max, so the check-in asks before any copy.
+      expect(find.text('Check your maxes'), findsOneWidget);
+      expect(notifier.calls, isEmpty);
+
+      await tester.tap(find.byKey(const ValueKey('max_check_later_e1')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('max_check_start')));
       await tester.pumpAndSettle();
 
       expect(notifier.calls.single.startDate, isNotNull);
