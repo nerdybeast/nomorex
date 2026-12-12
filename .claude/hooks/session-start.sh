@@ -100,6 +100,16 @@ persist_env "export PATH=\"\$PATH:$FLUTTER_DIR/bin\""
 flutter pub get   # *.g.dart are committed, so no build_runner here
 note "Flutter $FLUTTER_VERSION ready; dependencies fetched"
 
+# node_modules/ lives in the checkout, so the Playwright package for
+# scripts/web-shot.mjs is installed per session (seconds); its Chromium is in
+# the cached home directory, so that part is normally a no-op (a snapshot from
+# before package.json downloads the pinned revision here once). Not fatal.
+if run_step "Playwright setup" "$CLAUDE_PROJECT_DIR/scripts/playwright-setup.sh"; then
+  note "Playwright ready (node scripts/web-shot.mjs)"
+else
+  note "WARNING: Playwright setup failed (details above) — web screenshots NOT possible; the Chromium download needs the Playwright CDN hosts, see docs/build.md"
+fi
+
 # Whatever provisioning recorded, surfaced so a failed stage isn't silent.
 SETUP_STATUS="/var/lib/nomorex-cloud-setup.status"
 if [ -f "$SETUP_STATUS" ]; then

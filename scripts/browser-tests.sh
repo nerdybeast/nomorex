@@ -24,9 +24,15 @@ case "${1:-}" in
   *) echo "unknown flag: $1" >&2; exit 2 ;;
 esac
 
-# Newest Playwright Chromium, on Linux or macOS.
+# The Chromium the repo's pinned Playwright drives (./scripts/playwright-setup.sh),
+# else the newest Playwright Chromium in the cache, on Linux or macOS.
 playwright_chromium() {
-  local dir
+  local dir pinned
+  pinned="$(node -e "console.log(require('./node_modules/playwright').chromium.executablePath())" 2>/dev/null || true)"
+  if [[ -n "$pinned" && -x "$pinned" ]]; then
+    echo "$pinned"
+    return
+  fi
   for dir in "$HOME/.cache/ms-playwright" "$HOME/Library/Caches/ms-playwright"; do
     [[ -d "$dir" ]] || continue
     find "$dir" -maxdepth 6 -path '*/chromium-[0-9]*' \( \

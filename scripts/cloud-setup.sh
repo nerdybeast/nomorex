@@ -109,10 +109,12 @@ chain_apt_playwright() {
   # Headless Chromium for rendering checks (claude-in-chrome isn't available in
   # cloud sessions). Used by scripts/web-shot.mjs. Needs hosts outside the
   # Trusted network list; see docs/build.md.
-  if ! command -v npx >/dev/null 2>&1; then
-    record 3-playwright WARNING "npx not found — web screenshots NOT possible"
-  elif run_step "Playwright install" npx --yes "playwright@$PLAYWRIGHT_VERSION" install --with-deps chromium; then
-    record 3-playwright ok "Playwright $PLAYWRIGHT_VERSION Chromium installed (web screenshots available)"
+  # The version is the one pinned in package.json; the per-session hook reruns
+  # the same script, because node_modules/ lives in the checkout.
+  if ! command -v npm >/dev/null 2>&1; then
+    record 3-playwright WARNING "npm not found — web screenshots NOT possible"
+  elif run_step "Playwright install" "$REPO_ROOT/scripts/playwright-setup.sh" --with-deps; then
+    record 3-playwright ok "Playwright and its Chromium installed (web screenshots available)"
   else
     record 3-playwright WARNING "Playwright/Chromium install failed — web screenshots NOT possible"
   fi
