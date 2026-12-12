@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # Proves a change the way CI does, in the same order: generated files, analyze, widget tests,
-# migrations (reset + lint + pgTAP tests), E2E, web build. Built for Claude Code on the web,
+# browser tests on Wasm, migrations (reset + lint + pgTAP tests), E2E, web build. Built for Claude Code on the web,
 # where the SessionStart hook has already installed the toolchain, but it runs
 # anywhere those tools exist.
 #
@@ -55,6 +55,21 @@ need_docker() { docker info >/dev/null 2>&1; }
 stage "generated files up to date" ./scripts/check-generated.sh
 stage "flutter analyze" flutter analyze
 stage "flutter test" flutter test
+# @TestOn('browser') files, which `flutter test` skips, in Chrome on Wasm.
+# Exit 3 means no Chrome here, which is unproven rather than failed.
+browser_tests() {
+  ./scripts/browser-tests.sh
+  local rc=$?
+  if [[ $rc -eq 3 ]]; then
+    skip "browser tests (Chrome, Wasm)" "no Chrome or Chromium found — NOT proven"
+    return 0
+  fi
+  [[ $rc -eq 0 ]] && results+=("PASS  browser tests (Chrome, Wasm)") || { results+=("FAIL  browser tests (Chrome, Wasm)"); failed=true; }
+  return 0
+}
+echo ""
+echo "=== browser tests (Chrome, Wasm)"
+browser_tests
 stage "import_pipeline package (dart test)" bash -c 'cd packages/import_pipeline && dart pub get >/dev/null && dart analyze --fatal-infos && dart test'
 stage "genkit_apple_intelligence package (flutter test)" bash -c 'cd packages/genkit_apple_intelligence && flutter pub get >/dev/null && flutter analyze --fatal-infos && flutter test'
 stage "genkit_mlkit_genai package (flutter test)" bash -c 'cd packages/genkit_mlkit_genai && flutter pub get >/dev/null && flutter analyze --fatal-infos && flutter test'

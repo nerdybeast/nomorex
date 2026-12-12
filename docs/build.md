@@ -150,7 +150,7 @@ rather than assuming a path. It always exits 0, because a non-zero exit stops
 the session from starting; a green "Ran setup script" check therefore does not
 mean it worked, so read its output.
 
-Run `./scripts/verify.sh` to prove a change: analyze, widget tests, `db reset`
+Run `./scripts/verify.sh` to prove a change: analyze, widget tests, browser tests on Wasm (`scripts/browser-tests.sh`, with Playwright's Chromium), `db reset`
 + `db lint` + `test db` (pgTAP), E2E under xvfb, and a web build. `--no-e2e`, `--no-db` and
 `--no-web` skip stages. Anything it could not run is printed as `SKIP`, never
 as a pass.
@@ -282,12 +282,14 @@ Flutter leaves them off its default `wasmAllowList`.
   flags, so a dependency that can't compile to Wasm (one importing
   `dart:html`, `dart:js`, `dart:js_util` or `package:js`) fails the PR. Code
   that touches the browser through `dart:js_interop` gets a test marked
-  `@TestOn('browser')`: `flutter test` skips those, and the `checks` job runs
-  them in Chrome compiled to Wasm (`flutter test --platform chrome --wasm
-  <files>`). Wasm handles some JS values differently (`is`/`as` on JS types,
-  caught JS errors), which only a test in the browser catches.
-  `test/ai/core/chrome_ai_web_test.dart` is the example. Drop `--wasm` to run
-  one under the JavaScript compiler instead.
+  `@TestOn('browser')`: `flutter test` skips those, and
+  `./scripts/browser-tests.sh` runs them in headless Chrome compiled to Wasm
+  (the `checks` job and `verify.sh` both call it; `--js` uses the JavaScript
+  compiler instead). Wasm handles some JS values differently (`is`/`as` on JS
+  types, caught JS errors), which only a test in the browser catches.
+  `test/ai/core/chrome_ai_web_test.dart` is the example. The script uses any
+  installed Chrome, else Playwright's Chromium, which cloud sessions have; with
+  neither, `verify.sh` reports the stage as `SKIP`.
 - `flutter run -d chrome` still runs the JavaScript build; add `--wasm` to try
   the other one locally.
 

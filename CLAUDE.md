@@ -19,6 +19,7 @@ flutter analyze                    # lints (flutter_lints + riverpod_lint, an an
 flutter test                       # full suite
 flutter test test/workouts/set_editor_test.dart                  # one file
 flutter test --plain-name 'add-exercise picker shows options'    # one test
+./scripts/browser-tests.sh        # @TestOn('browser') files in headless Chrome on Wasm (flutter test skips them; --js for JS)
 
 ./scripts/gen.sh                   # regenerate *.g.dart (cleans the build cache first)
 dart run build_runner watch

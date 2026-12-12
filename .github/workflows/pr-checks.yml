@@ -82,9 +82,10 @@ jobs:
         run: flutter test --coverage --branch-coverage
 
       # Files marked @TestOn('browser') are skipped by the run above. Run them
-      # in Chrome compiled to Wasm, which is what Chromium users load.
+      # in Chrome compiled to Wasm, which is what Chromium users load. The same
+      # script runs them in verify.sh.
       - name: Test browser-only code on Wasm
-        run: flutter test --platform chrome --wasm $(grep -rl "^@TestOn('browser')" test)
+        run: ./scripts/browser-tests.sh
 
       # Pure Dart, so the root `flutter test` doesn't run it.
       - name: Test the import pipeline package
