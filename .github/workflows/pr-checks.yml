@@ -81,6 +81,11 @@ jobs:
       - name: Test
         run: flutter test --coverage --branch-coverage
 
+      # Files marked @TestOn('browser') are skipped by the run above. Run them
+      # in Chrome compiled to Wasm, which is what Chromium users load.
+      - name: Test browser-only code on Wasm
+        run: flutter test --platform chrome --wasm $(grep -rl "^@TestOn('browser')" test)
+
       # Pure Dart, so the root `flutter test` doesn't run it.
       - name: Test the import pipeline package
         working-directory: packages/import_pipeline
@@ -127,10 +132,11 @@ jobs:
 
       # Deploy builds a release web bundle (see deploy.yml); this proves the
       # target still compiles in every build mode, so the values just need
-      # to be well-formed, not real.
+      # to be well-formed, not real. Release also builds Wasm with the same
+      # flags as the deploy, so a dependency that breaks Wasm fails here.
       - name: Build web (${{ matrix.mode }})
         run: |
-          flutter build web --${{ matrix.mode }} \
+          flutter build web --${{ matrix.mode }} ${{ matrix.mode == 'release' && '--wasm --no-strip-wasm' || '' }} \
             --build-name="${{ needs.version.outputs.build-name }}" \
             --build-number="${{ needs.version.outputs.build-number }}" \
             --dart-define=SUPABASE_URL=https://placeholder.supabase.co \
