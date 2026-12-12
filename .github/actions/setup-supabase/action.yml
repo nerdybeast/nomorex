@@ -10,4 +10,4 @@ runs:
         # local stack ships has broken db-validate and e2e on unrelated
         # changes. scripts/lib/cloud.sh (`read_pins`) reads this line for the
         # cloud sessions, so keep the key and format.
-        version: 3.2.0
+        version: 3.6.0
