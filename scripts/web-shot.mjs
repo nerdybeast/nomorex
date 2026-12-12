@@ -4,6 +4,7 @@
 // Code on the web where claude-in-chrome isn't available.
 //
 // Usage:
+//   ./scripts/playwright-setup.sh          # once per machine; installs the pinned Playwright
 //   flutter build web --debug --dart-define-from-file=.env.local.json
 //   node scripts/web-shot.mjs [route] [out.png] [--flow scripts/web-flows/x.mjs]
 //   node scripts/web-shot.mjs /shell/home /tmp/home.png
@@ -31,22 +32,29 @@
 // `page.goto(`${base}/#/route`)`.
 
 import { createServer } from 'node:http';
-import { execSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { dirname, extname, join, normalize, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-// Playwright is installed globally in cloud sessions, and ES module imports
-// ignore NODE_PATH, so fall back to the global root when a bare import fails.
-async function loadPlaywright() {
-  try {
-    return await import('playwright');
-  } catch {
-    const globalRoot = execSync('npm root -g').toString().trim();
-    return await import(pathToFileURL(join(globalRoot, 'playwright', 'index.mjs')));
-  }
+const SETUP_HINT = 'Run ./scripts/playwright-setup.sh (installs the Playwright version pinned in package.json and its Chromium).';
+
+function fail(message) {
+  console.error(`web-shot: ${message}`);
+  process.exit(1);
 }
-const { chromium } = await loadPlaywright();
+
+// Playwright comes from the repo's package.json (node_modules/), never a
+// global install, so every machine runs the same version.
+let chromium;
+try {
+  ({ chromium } = await import('playwright'));
+} catch {
+  fail(`the playwright package isn't installed in this repo. ${SETUP_HINT}`);
+}
+if (!existsSync(chromium.executablePath())) {
+  fail(`Playwright's Chromium isn't downloaded. ${SETUP_HINT}`);
+}
 
 const args = process.argv.slice(2);
 const flowIdx = args.indexOf('--flow');
@@ -54,6 +62,9 @@ const flowPath = flowIdx >= 0 ? args.splice(flowIdx, 2)[1] : null;
 const route = args[0] ?? '/shell/home';
 const out = args[1] ?? 'web-shot.png';
 const root = join(process.cwd(), 'build', 'web');
+if (!existsSync(join(root, 'index.html'))) {
+  fail('no web build at build/web. Run: flutter build web --debug --dart-define-from-file=.env.local.json');
+}
 
 const types = {
   '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript',
@@ -89,27 +100,35 @@ async function enableSemantics(page) {
   return found;
 }
 
+// Signs in through the real login form, found by role and label. Waits for the
+// app to leave /login, and says why when it doesn't, rather than carrying on and
+// screenshotting the login page.
+async function signIn(page) {
+  await page.goto(`${base}/#/login`);
+  await page.locator('flt-semantics-placeholder').waitFor({ state: 'attached', timeout: 60_000 });
+  if (!(await enableSemantics(page))) fail('could not turn on Flutter\'s accessibility tree on /login');
+  // A text field's DOM input only exists once it's focused, and keystrokes sent
+  // before it appears are lost, hence the pause and the per-key delay.
+  for (const [name, text] of [['Email', 'a@a.com'], ['Password', '123456']]) {
+    await page.getByRole('textbox', { name }).click();
+    await page.waitForTimeout(300);
+    await page.keyboard.type(text, { delay: 40 });
+  }
+  await page.getByRole('button', { name: 'Log in' }).click();
+  for (let i = 0; i < 60; i++) {
+    if (!page.url().includes('#/login')) return;
+    await page.waitForTimeout(500);
+  }
+  await page.screenshot({ path: out });
+  fail(`sign-in as a@a.com failed (login screen saved to ${out}). Check that the local stack is up ` +
+    '(supabase start; seeded by supabase db reset) and that build/web was built with ' +
+    '--dart-define-from-file=.env.local.json: a build without it has no Supabase URL and never sends the request.');
+}
+
 const browser = await chromium.launch();
 try {
   const page = await browser.newPage({ viewport: { width: 420, height: 900 } });
-  await page.goto(base);
-
-  // The app opens on the landing page; the login form lives at /login. Its
-  // fields are canvas-drawn (a DOM input only exists while focused), so click
-  // at the centre column: email, password, then the submit button.
-  const { width } = page.viewportSize();
-  const x = width / 2;
-  await page.goto(`${base}/#/login`);
-  await page.waitForTimeout(8_000);
-  await page.mouse.click(x, 128);
-  await page.keyboard.type('a@a.com');
-  await page.mouse.click(x, 196);
-  await page.keyboard.type('123456');
-  await page.mouse.click(x, 262);
-  await page.waitForTimeout(4_000);
-  if (!(await enableSemantics(page))) {
-    console.warn('web-shot: accessibility tree not enabled; role locators will not find anything');
-  }
+  await signIn(page);
 
   const shot = async (name) => {
     const file = join(dirname(resolve(out)), `${name}.png`);

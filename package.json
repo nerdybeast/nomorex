@@ -1,0 +1,15 @@
+{
+  "name": "nomorex-web-tools",
+  "private": true,
+  "description": "Node tooling for driving the built web app (scripts/web-shot.mjs). Not part of the app.",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "setup:playwright": "./scripts/playwright-setup.sh",
+    "web-shot": "node scripts/web-shot.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.66.0"
+  }
+}
