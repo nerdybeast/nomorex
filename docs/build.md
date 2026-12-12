@@ -150,7 +150,7 @@ rather than assuming a path. It always exits 0, because a non-zero exit stops
 the session from starting; a green "Ran setup script" check therefore does not
 mean it worked, so read its output.
 
-Run `./scripts/verify.sh` to prove a change: analyze, widget tests, `db reset`
+Run `./scripts/verify.sh` to prove a change: analyze, widget tests, browser tests on Wasm (`scripts/browser-tests.sh`, with Playwright's Chromium), `db reset`
 + `db lint` + `test db` (pgTAP), E2E under xvfb, and a web build. `--no-e2e`, `--no-db` and
 `--no-web` skip stages. Anything it could not run is printed as `SKIP`, never
 as a pass.
@@ -259,6 +259,40 @@ real, so it builds as `local` and leaves `SENTRY_DSN` unset; an empty DSN just
 disables the Sentry SDK for that build, same as an unset Supabase value leaves
 it unable to connect.
 
+### Web build (WebAssembly)
+
+The deployed web app is built with `--wasm`, which produces two builds side by
+side: a WebAssembly one and the usual JavaScript one. `flutter_bootstrap.js`
+picks per browser at load time. Chromium browsers (Chrome, Edge, Brave, Opera)
+load the Wasm build; Safari and Firefox load the JavaScript build, because
+Flutter leaves them off its default `wasmAllowList`.
+
+- **Single-threaded on GitHub Pages.** The Wasm renderer runs multi-threaded
+  only when the server sends `Cross-Origin-Opener-Policy` and
+  `Cross-Origin-Embedder-Policy` headers, and Pages can't send any. It works
+  single-threaded, so `web/flutter_bootstrap.js` (our copy of Flutter's
+  default, which keeps the `{{flutter_js}}`/`{{flutter_build_config}}` tokens)
+  sets `suppressMultithreadingWarning: true` to keep the console quiet.
+- **Function names stay in.** `sentry_dart_plugin` uploads source maps for the
+  JavaScript files only, so Sentry can't symbolicate Wasm frames. The deploy
+  builds with `--no-strip-wasm`, so a Chromium stack trace still names its Dart
+  functions (no line numbers). That makes the Wasm download about 2.45 MB
+  compressed rather than 1.83 MB (the JavaScript build is about 1.56 MB).
+- **Checked in CI.** `pr-checks.yml`'s release web build uses the deploy's
+  flags, so a dependency that can't compile to Wasm (one importing
+  `dart:html`, `dart:js`, `dart:js_util` or `package:js`) fails the PR. Code
+  that touches the browser through `dart:js_interop` gets a test marked
+  `@TestOn('browser')`: `flutter test` skips those, and
+  `./scripts/browser-tests.sh` runs them in headless Chrome compiled to Wasm
+  (the `checks` job and `verify.sh` both call it; `--js` uses the JavaScript
+  compiler instead). Wasm handles some JS values differently (`is`/`as` on JS
+  types, caught JS errors), which only a test in the browser catches.
+  `test/ai/core/chrome_ai_web_test.dart` is the example. The script uses any
+  installed Chrome, else Playwright's Chromium, which cloud sessions have; with
+  neither, `verify.sh` reports the stage as `SKIP`.
+- `flutter run -d chrome` still runs the JavaScript build; add `--wasm` to try
+  the other one locally.
+
 ### Sentry environments, releases and symbols
 
 Local development and deployed apps are kept apart by environment, inside
@@ -286,7 +320,8 @@ To make stack traces readable, the deploy workflows run `sentry_dart_plugin`
 - `deploy.yml` builds with `--source-maps`, then uploads the web source maps
   *before* publishing. The plugin injects debug IDs into the JS, so it has to
   run first. The `.map` files are deleted afterwards so Pages doesn't serve
-  them.
+  them. This covers the JavaScript build only; the Wasm build's traces rely on
+  `--no-strip-wasm` (see "Web build (WebAssembly)" above).
 - `deploy-ios.yml` archives into `build/ios/archive` and uploads the dSYMs
   (debug symbols) from there after the TestFlight upload. Apple still gets its
   own copy through `uploadSymbols` in `ios/ExportOptions.plist`.

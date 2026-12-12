@@ -124,8 +124,9 @@ class BrowserChromeAi implements ChromeAiApi {
       _languageModel ?? (throw const ChromeAiException('NotSupportedError', 'This browser has no Prompt API'));
 
   /// Turns a rejected promise's DOMException into a [ChromeAiException].
-  /// Its `toString()` is "Name: message" with both web compilers, which an
-  /// `is JSObject` check on the caught value isn't.
+  /// Its `toString()` is "Name: message" with every web compiler, Wasm
+  /// included (`chrome_ai_web_test.dart` checks both), which an `is JSObject`
+  /// check on the caught value isn't.
   static Future<T> _guard<T>(Future<T> Function() call) async {
     try {
       return await call();

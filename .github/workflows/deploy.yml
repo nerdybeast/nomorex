@@ -86,6 +86,10 @@ jobs:
 
       # --source-maps plus the SENTRY_* defines let Sentry show readable
       # stack traces tagged with this release (see the upload step below).
+      # --wasm adds a WebAssembly build that Chromium browsers load; the rest
+      # get the JavaScript build, which is still built alongside it. Sentry
+      # can't symbolicate Wasm, so --no-strip-wasm keeps Dart function names
+      # in those stack traces (a larger download; see docs/build.md, "Web build (WebAssembly)").
       - name: Build web
         env:
           SUPABASE_URL: ${{ vars.SUPABASE_URL }}
@@ -94,7 +98,7 @@ jobs:
           SENTRY_RELEASE: nomorex@${{ needs.determine-version.outputs.build-name }}+${{ needs.determine-version.outputs.build-number }}
           SENTRY_DIST: ${{ needs.determine-version.outputs.build-number }}
         run: |
-          flutter build web --release --source-maps \
+          flutter build web --release --wasm --no-strip-wasm --source-maps \
             --build-name="${{ needs.determine-version.outputs.build-name }}" \
             --build-number="${{ needs.determine-version.outputs.build-number }}" \
             --base-href="/${GITHUB_REPOSITORY#*/}/" \
