@@ -206,5 +206,5 @@ custom_lint.log
 # Playwright MCP browser logs and page snapshots
 .playwright-mcp/
 
-# Playwright MCP screenshots and console logs from local web checks
-.playwright-mcp/
+# Node tooling for scripts/web-shot.mjs (package.json); ./scripts/playwright-setup.sh installs it
+/node_modules/

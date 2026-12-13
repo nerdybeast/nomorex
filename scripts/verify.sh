@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 #
 # Proves a change the way CI does, in the same order: generated files, analyze, widget tests,
-# browser tests on Wasm, migrations (reset + lint + pgTAP tests), E2E, web build. Built for Claude Code on the web,
+# browser tests on Wasm, migrations (reset + lint + pgTAP tests), E2E, web build, and a
+# signed-in Playwright screenshot of that build (scripts/web-shot.mjs). Built for Claude Code on the web,
 # where the SessionStart hook has already installed the toolchain, but it runs
 # anywhere those tools exist.
 #
@@ -133,8 +134,21 @@ if [[ "$RUN_WEB" == true ]]; then
       --dart-define=SUPABASE_URL=https://placeholder.supabase.co \
       --dart-define=SUPABASE_PUBLISHABLE_KEY=sb_publishable_placeholder
   fi
+  # Proves scripts/web-shot.mjs still works: Playwright installed, sign-in as
+  # a@a.com through the real form, a screenshot of Home. Needs the local stack
+  # (the build above points at it), so only with .env.local.json and Docker.
+  if [[ ! -f "$ENV_FILE" ]]; then
+    skip "web-shot (Playwright)" "no .env.local.json, so the build can't sign in — NOT proven"
+  elif ! need_docker; then
+    skip "web-shot (Playwright)" "Docker unavailable — NOT proven"
+  elif [[ ! -d node_modules/playwright ]]; then
+    skip "web-shot (Playwright)" "Playwright not installed; run ./scripts/playwright-setup.sh — NOT proven"
+  else
+    stage "web-shot (Playwright)" node scripts/web-shot.mjs /shell/home "$(mktemp -d)/home.png"
+  fi
 else
   skip "web build" "--no-web"
+  skip "web-shot (Playwright)" "--no-web"
 fi
 
 echo ""

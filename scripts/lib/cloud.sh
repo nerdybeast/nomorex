@@ -7,7 +7,7 @@ SUDO=""
 if [ "$(id -u)" -ne 0 ]; then SUDO="sudo"; fi
 
 FLUTTER_DIR="/opt/flutter"
-PLAYWRIGHT_VERSION="1.55.0"
+# Playwright is pinned in package.json, not here (scripts/playwright-setup.sh).
 
 # Pins live in CI so there is one place to bump them: one composite action per
 # tool under .github/actions/, which every workflow uses. Floating versions have

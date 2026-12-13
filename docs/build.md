@@ -99,6 +99,33 @@ The local keys are fixed demo credentials — identical on every machine and not
 secret. Run `supabase status` to print the current values. Note that Android
 emulators reach the host at `10.0.2.2`, not `127.0.0.1`.
 
+### Screenshots and flows with Playwright
+
+`scripts/web-shot.mjs` serves `build/web`, signs in as `a@a.com` through the
+login form, optionally runs a flow from `scripts/web-flows/`, and screenshots a
+route. It works the same on a Mac and in a cloud session:
+
+```bash
+./scripts/playwright-setup.sh        # once per machine, and after a Playwright bump
+supabase start                       # the seeded local stack
+flutter build web --debug --dart-define-from-file=.env.local.json
+node scripts/web-shot.mjs /shell/home /tmp/home.png
+node scripts/web-shot.mjs /shell/prs /tmp/prs.png --flow scripts/web-flows/add-pr.mjs
+```
+
+Playwright is a dev dependency in the root `package.json`, pinned to one
+version in `package-lock.json` and installed into `node_modules/`.
+`playwright-setup.sh` runs `npm ci` when that version isn't installed, then
+downloads the Chromium revision it drives; run again with everything in place,
+it takes under a second. Don't rely on a global `playwright` (or the separate
+`playwright-cli` tool): the script never looks for one. To upgrade, change the
+version in `package.json`, run `npm install`, and commit both files.
+
+When something is missing, the script says which step to run instead of failing
+with a stack trace. The usual one is a stale or define-less `build/web`: a build
+made without `--dart-define-from-file=.env.local.json` has no Supabase URL, so
+sign-in never sends a request and the script stops at the login screen.
+
 ### Claude Code on the web
 
 Cloud sessions run the same local stack CI does, so a change can be proven end
@@ -109,16 +136,20 @@ to end from a phone. Provisioning is split in two:
   `.github/actions/` (`setup-flutter`, `setup-supabase`, `setup-deno`; read from
   there, so bump them in one place), the Linux desktop build deps and
   xvfb the E2E job uses, the Supabase Docker images, and Playwright's Chromium
-  (for `scripts/web-shot.mjs`, which signs in, turns on Flutter's accessibility
+  with its system libraries (`scripts/playwright-setup.sh --with-deps`, for
+  `scripts/web-shot.mjs`, which signs in, turns on Flutter's accessibility
   tree and can run a flow from `scripts/web-flows/` that clicks widgets by role
-  and name). It also prebuilds the Dart MCP server (see "Dart MCP server for
+  and name). The Playwright version is the one pinned in the root
+  `package.json`; nothing installs it globally. It also prebuilds the Dart MCP server (see "Dart MCP server for
   Claude Code" below). Installs run in parallel to fit the ~5 minute cache budget, it
   always exits 0, and it writes per-stage results to
   `/var/lib/nomorex-cloud-setup.status`.
 - **`.claude/hooks/session-start.sh`** is the light, per-session half: `flutter
   pub get`, start Docker and `supabase start` (processes don't survive the
   environment snapshot), and write `.env.local.json` for that stack (never
-  overwritten if present; `APP_ENV` is `local` and `SENTRY_DSN` stays unset, so nothing is sent). If
+  overwritten if present; `APP_ENV` is `local` and `SENTRY_DSN` stays unset, so nothing is sent), and
+  `scripts/playwright-setup.sh`, because `node_modules/` lives in the checkout
+  rather than the snapshot (a few seconds; the browser is already cached). If
   the toolchain isn't on disk it runs `cloud-setup.sh` itself, so it works
   with no setup script configured, only slower. It also installs Deno on its
   own when that's the only thing missing (a snapshot from before Deno was
@@ -151,7 +182,9 @@ the session from starting; a green "Ran setup script" check therefore does not
 mean it worked, so read its output.
 
 Run `./scripts/verify.sh` to prove a change: analyze, widget tests, browser tests on Wasm (`scripts/browser-tests.sh`, with Playwright's Chromium), `db reset`
-+ `db lint` + `test db` (pgTAP), E2E under xvfb, and a web build. `--no-e2e`, `--no-db` and
++ `db lint` + `test db` (pgTAP), E2E under xvfb, a web build, and a signed-in
+screenshot of it with `scripts/web-shot.mjs` (skipped, not passed, without the
+local stack or Playwright). `--no-e2e`, `--no-db` and
 `--no-web` skip stages. Anything it could not run is printed as `SKIP`, never
 as a pass.
 
