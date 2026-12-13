@@ -11,6 +11,10 @@ String _seconds(double s) {
   return '$ss.${(frac * 10).round().clamp(1, 9)}';
 }
 
+/// The widest time a stepper keeps room for: up to 24 hours as "hh:mm:ss",
+/// so the field doesn't widen once a time passes an hour.
+const kSetTimeWidthSample = '00:00:00';
+
 /// [seconds] as "m:ss" under an hour, "h:mm:ss" from an hour.
 String formatSetTime(double seconds) {
   final total = seconds < 0 ? 0.0 : seconds;

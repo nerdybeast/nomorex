@@ -24,6 +24,7 @@ class NumberStepperField extends StatefulWidget {
     this.formatValue,
     this.parseValue,
     this.keyboardType,
+    this.widthSample,
   });
 
   final String label;
@@ -58,6 +59,12 @@ class NumberStepperField extends StatefulWidget {
 
   /// The keyboard for typing; a decimal number pad by default.
   final TextInputType? keyboardType;
+
+  /// The widest value the field should always have room for ("00:00:00" for
+  /// a time), so it doesn't change width as the value grows. Whatever it
+  /// shows still fits when it's wider than this: the field is never
+  /// narrower than its text, so "124.5" isn't cut to "124.!".
+  final String? widthSample;
 
   @override
   State<NumberStepperField> createState() => _NumberStepperFieldState();
@@ -144,9 +151,43 @@ class _NumberStepperFieldState extends State<NumberStepperField> {
     widget.onChanged(_clamp(next));
   }
 
+  /// The narrowest the value field gets: room for a few digits.
+  static const _minCompactWidth = 52.0;
+  static const _minWidth = 80.0;
+
+  /// Room past the text for the cursor and a little air.
+  static const _cursorRoom = 6.0;
+
+  /// The field's width: its minimum, or the text it shows (or
+  /// [NumberStepperField.widthSample]) measured in its own style, whichever
+  /// is wider.
+  double _fieldWidth(BuildContext context, InputDecoration decoration) {
+    final style = Theme.of(context).textTheme.bodyLarge?.merge(widget.valueTextStyle) ?? widget.valueTextStyle;
+    final scaler = MediaQuery.textScalerOf(context);
+    double measure(String text) {
+      final painter = TextPainter(
+        text: TextSpan(text: text, style: style),
+        textDirection: TextDirection.ltr,
+        textScaler: scaler,
+        maxLines: 1,
+      )..layout();
+      final width = painter.width;
+      painter.dispose();
+      return width;
+    }
+
+    final padding = decoration.contentPadding?.resolve(TextDirection.ltr).horizontal ?? 24;
+    final sample = widget.widthSample;
+    final text = [measure(_controller.text), if (sample != null) measure(sample)].reduce((a, b) => a > b ? a : b);
+    final min = widget.compact ? _minCompactWidth : _minWidth;
+    final needed = (text + padding + _cursorRoom).ceilToDouble();
+    return needed > min ? needed : min;
+  }
+
   @override
   Widget build(BuildContext context) {
     final compact = widget.compact;
+    final decoration = widget.valueDecoration ?? const InputDecoration();
     return Padding(
       padding: EdgeInsets.symmetric(vertical: compact ? 0 : 4),
       child: Row(
@@ -183,8 +224,10 @@ class _NumberStepperFieldState extends State<NumberStepperField> {
             ),
           ),
           SizedBox(width: compact ? 4 : 8),
-          SizedBox(
-            width: compact ? 52 : 80,
+          // Rebuilt on every keystroke so the field widens as it's typed in.
+          ValueListenableBuilder(
+            valueListenable: _controller,
+            builder: (context, _, child) => SizedBox(width: _fieldWidth(context, decoration), child: child),
             child: Semantics(
               label: compact ? widget.label : null,
               child: TextField(
@@ -192,7 +235,7 @@ class _NumberStepperFieldState extends State<NumberStepperField> {
                 focusNode: _focusNode,
                 textAlign: TextAlign.center,
                 style: widget.valueTextStyle,
-                decoration: widget.valueDecoration ?? const InputDecoration(),
+                decoration: decoration,
                 keyboardType: widget.keyboardType ?? const TextInputType.numberWithOptions(decimal: true),
                 onChanged: _onTyped,
                 onSubmitted: (_) => _commitTyped(),
