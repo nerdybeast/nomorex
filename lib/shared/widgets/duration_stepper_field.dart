@@ -53,5 +53,6 @@ class DurationStepperField extends StatelessWidget {
         parseValue: parseSetTime,
         // The colon isn't on every number pad.
         keyboardType: TextInputType.datetime,
+        widthSample: kSetTimeWidthSample,
       );
 }

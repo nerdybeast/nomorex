@@ -1317,6 +1317,7 @@ Widget _compactStepper({
   String Function(double value)? formatValue,
   double? Function(String text)? parseValue,
   TextInputType? keyboardType,
+  String? widthSample,
 }) =>
     NumberStepperField(
       key: key,
@@ -1331,6 +1332,7 @@ Widget _compactStepper({
       formatValue: formatValue,
       parseValue: parseValue,
       keyboardType: keyboardType,
+      widthSample: widthSample,
       valueTextStyle: tokens.stepperValue.copyWith(fontSize: 20, height: 26 / 20),
       valueDecoration: tokens.stepperValueDecoration,
       decrementButtonStyle: tokens.stepperDecrementStyle,
@@ -1428,6 +1430,7 @@ class _RangeInput extends StatelessWidget {
     this.formatValue,
     this.parseValue,
     this.keyboardType,
+    this.widthSample,
   });
 
   /// Under the label, e.g. a distance's unit switch, where the label row
@@ -1441,6 +1444,8 @@ class _RangeInput extends StatelessWidget {
   final String Function(double value)? formatValue;
   final double? Function(String text)? parseValue;
   final TextInputType? keyboardType;
+  /// The widest value the steppers keep room for (a time's "00:00:00").
+  final String? widthSample;
   /// Stepper names for assistive tech: [label] alone, [minLabel] /
   /// [maxLabel] as a range.
   final String label;
@@ -1476,6 +1481,7 @@ class _RangeInput extends StatelessWidget {
       formatValue: formatValue,
       parseValue: parseValue,
       keyboardType: keyboardType,
+      widthSample: widthSample,
       // Raising the bottom of a range past its top drags the top along, so
       // the pair can never be saved inverted.
       onChanged: (v) => onChanged(v, top == null ? null : (top < v ? v : top)),
@@ -1509,16 +1515,16 @@ class _RangeInput extends StatelessWidget {
         if (top != null)
           Padding(
             padding: const EdgeInsets.only(bottom: 12),
-            child: Row(
+            // Side by side when both fit; stacked against the right edge,
+            // where a single stepper sits, when they don't (two times
+            // with room for "hh:mm:ss" are wider than a phone).
+            child: OverflowBar(
+              alignment: MainAxisAlignment.spaceBetween,
+              overflowAlignment: OverflowBarAlignment.end,
+              overflowSpacing: 8,
               children: [
                 low,
-                Expanded(
-                  child: Text(
-                    'to',
-                    textAlign: TextAlign.center,
-                    style: tokens.bodySmall.copyWith(color: tokens.palette.fg3),
-                  ),
-                ),
+                Text('to', style: tokens.bodySmall.copyWith(color: tokens.palette.fg3)),
                 _compactStepper(
                   key: maxKey,
                   label: maxLabel,
@@ -1531,6 +1537,7 @@ class _RangeInput extends StatelessWidget {
                   formatValue: formatValue,
                   parseValue: parseValue,
                   keyboardType: keyboardType,
+                  widthSample: widthSample,
                   onChanged: (v) => onChanged(value, v),
                 ),
               ],
@@ -1933,6 +1940,8 @@ class _TargetDraft {
       formatValue: isTime ? formatSetTime : null,
       parseValue: isTime ? parseSetTime : null,
       keyboardType: isTime ? TextInputType.datetime : null,
+      // Up to 24 hours, so room for "h:mm:ss" from the start.
+      widthSample: isTime ? kSetTimeWidthSample : null,
       onChanged: (v, max) => setState(() {
         amount = v;
         amountMax = max;

@@ -186,4 +186,77 @@ void main() {
       expect(changes, isEmpty);
     });
   });
+
+  group('field width', () {
+    const style = TextStyle(fontSize: 20);
+    const decoration = InputDecoration(isDense: true, contentPadding: EdgeInsets.zero, border: InputBorder.none);
+
+    NumberStepperField stepper(double value, {String? widthSample, String Function(double)? format}) =>
+        NumberStepperField(
+          label: 'Weight',
+          value: value,
+          min: 0,
+          max: 86400,
+          step: 1,
+          decimals: 1,
+          compact: true,
+          valueTextStyle: style,
+          valueDecoration: decoration,
+          widthSample: widthSample,
+          formatValue: format,
+          onChanged: (_) {},
+        );
+
+    double textWidth(WidgetTester tester, String text) {
+      final context = tester.element(find.byType(TextField));
+      final painter = TextPainter(
+        text: TextSpan(text: text, style: Theme.of(context).textTheme.bodyLarge!.merge(style)),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      return painter.width;
+    }
+
+    double fieldWidth(WidgetTester tester) => tester.getSize(find.byType(TextField)).width;
+
+    testWidgets('fits a value wider than the default, so "124.5" is never cut off', (tester) async {
+      await tester.pumpWidget(_wrap(stepper(1124.5)));
+
+      expect(find.text('1124.5'), findsOneWidget);
+      expect(fieldWidth(tester), greaterThan(52));
+      expect(fieldWidth(tester), greaterThanOrEqualTo(textWidth(tester, '1124.5')));
+    });
+
+    testWidgets('keeps its minimum for a short value', (tester) async {
+      await tester.pumpWidget(_wrap(stepper(3)));
+
+      expect(fieldWidth(tester), 52);
+    });
+
+    testWidgets('widens as a longer value is typed', (tester) async {
+      await tester.pumpWidget(_wrap(stepper(3)));
+      await tester.enterText(find.byType(TextField), '12345.5');
+      await tester.pump();
+
+      expect(fieldWidth(tester), greaterThanOrEqualTo(textWidth(tester, '12345.5')));
+    });
+
+    testWidgets('widthSample keeps room for hh:mm:ss before the time gets there', (tester) async {
+      String clock(double s) {
+        final h = s ~/ 3600, m = (s % 3600) ~/ 60, sec = (s % 60).toInt();
+        return h > 0
+            ? '$h:${m.toString().padLeft(2, '0')}:${sec.toString().padLeft(2, '0')}'
+            : '$m:${sec.toString().padLeft(2, '0')}';
+      }
+
+      await tester.pumpWidget(_wrap(stepper(915, widthSample: '00:00:00', format: clock)));
+      final short = fieldWidth(tester);
+      expect(find.text('15:15'), findsOneWidget);
+      expect(short, greaterThanOrEqualTo(textWidth(tester, '00:00:00')));
+
+      await tester.pumpWidget(_wrap(stepper(86399, widthSample: '00:00:00', format: clock)));
+      await tester.pump();
+      expect(find.text('23:59:59'), findsOneWidget);
+      expect(fieldWidth(tester), short);
+    });
+  });
 }
