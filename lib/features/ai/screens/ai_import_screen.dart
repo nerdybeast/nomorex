@@ -394,7 +394,7 @@ class _Composer extends ConsumerWidget {
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        _sizeWarning(state, readsInParts: provider != null),
+                        _sizeWarning(state, readsInParts: provider != null || state.isDensePdf),
                         style: theme.textTheme.bodySmall,
                       ),
                     ),
@@ -439,9 +439,10 @@ final kImportDropSupported =
 /// The import panel as a drop target: files dragged over it tint it and say
 /// "Drop to add", and dropped files go through the same checks as the pickers
 /// ([AiImportIntakeNotifier.addDropped]).
-/// Why the chosen PDFs may be too much for one reply. With the lifter's own
-/// key a long program is read in parts, which takes longer; the hosted path
-/// reads in one reply, so it may not fit at all.
+/// Why the chosen PDFs may be too much for one reply. A dense one is read in
+/// parts on either path, which takes longer. With the lifter's own key so is
+/// a long one that runs out; the hosted path reads that in one reply, so it
+/// may not fit at all.
 String _sizeWarning(ImportIntakeState state, {required bool readsInParts}) {
   final why = state.isDensePdf
       ? 'There\'s a lot of program in ${state.pages.length == 1 ? 'this file' : 'these files'}'

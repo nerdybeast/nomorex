@@ -27,7 +27,11 @@ int? estimatePdfTextChars(Uint8List bytes) {
     final dict = text.substring(objStart < from ? from : objStart, at);
     from = dataEnd + 'endstream'.length;
     if (dict.contains('/Image') || dict.contains('/Length1') || dict.contains('/FontFile')) continue;
-    final decoded = _decode(Uint8List.sublistView(bytes, dataStart, dataEnd), dict);
+    // The line break before "endstream" isn't part of the data.
+    var dataStop = dataEnd;
+    if (dataStop > dataStart && text[dataStop - 1] == '\n') dataStop--;
+    if (dataStop > dataStart && text[dataStop - 1] == '\r') dataStop--;
+    final decoded = _decode(Uint8List.sublistView(bytes, dataStart, dataStop), dict);
     if (decoded == null) continue;
     final content = latin1.decode(decoded, allowInvalid: true);
     if (!_textBlock.hasMatch(content)) continue;

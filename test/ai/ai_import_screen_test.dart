@@ -168,9 +168,12 @@ void main() {
     expect(_enabled(tester, 'ai_import_upload'), isTrue);
   });
 
-  testWidgets('warns about a short PDF with a lot of program in it', (tester) async {
+  testWidgets('warns about a short PDF with a lot of program in it, which is read in parts', (tester) async {
     await _pump(tester, ImportIntakeState(pages: [_pdf(name: 'a.pdf', pages: 3, textChars: kDenseImportTextChars + 1)]));
-    expect(find.textContaining("There's a lot of program in this file, so it may be too much"), findsOneWidget);
+    expect(
+      find.textContaining("There's a lot of program in this file, so it may be read a few weeks at a time"),
+      findsOneWidget,
+    );
   });
 
   testWidgets("with the lifter's own key, says a long program is read a few weeks at a time", (tester) async {

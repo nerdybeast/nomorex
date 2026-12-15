@@ -3,6 +3,9 @@ import { genkit, UserFacingError } from 'genkit';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { UserContext } from '../auth.ts';
 import { defineStartAiImport, type JobRuntime } from './start_ai_import.ts';
+import { PLAN_PROMPT } from '../ai_import/prompt.ts';
+import { DENSE_TEXT_CHARS, joinParts, MAX_IMPORT_CALLS, parsePlan, planParts } from '../ai_import/parts.ts';
+import { estimatePdfTextChars } from '../ai_import/pdf_text.ts';
 
 const IMPORT_ID = '20000000-0000-4000-8000-000000000001';
 const FOLDER = `user-1/${IMPORT_ID}`;
@@ -28,7 +31,10 @@ interface Options {
   files?: StoredFile[];
   startError?: string;
   limits?: Record<string, number>;
-  reply?: () => Promise<string>;
+  /** Answers each model call; may set its own finish reason. */
+  reply?: (
+    call: { system: string; text: string },
+  ) => Promise<string | { text: string; finishReason: 'stop' | 'length' }>;
   finishReason?: 'stop' | 'length';
   deadlineMs?: number;
   requestedType?: 'workout' | 'program';
@@ -132,9 +138,11 @@ function setup(options: Options = {}) {
       ),
       tools: req.tools?.length ?? 0,
     });
-    const text = await (options.reply ?? (() => Promise.resolve(GOOD_REPLY)))();
+    const call = modelCalls[modelCalls.length - 1];
+    const answer = await (options.reply ?? (() => Promise.resolve(GOOD_REPLY)))(call);
+    const text = typeof answer === 'string' ? answer : answer.text;
     return {
-      finishReason: options.finishReason ?? 'stop',
+      finishReason: typeof answer === 'string' ? options.finishReason ?? 'stop' : answer.finishReason,
       message: { role: 'model', content: [{ text }] },
       usage: { inputTokens: 11, outputTokens: 22 },
     };
@@ -478,4 +486,192 @@ Deno.test('an import with no files fails cleanly', async () => {
   await t.run();
   assertEquals(t.modelCalls.length, 0);
   assertEquals(t.finishes()[0].p_failure_code, 'unreadable_file');
+});
+
+// ---------------------------------------------------------------------------
+// A program too long for one reply
+// ---------------------------------------------------------------------------
+
+/** A PDF whose one page shows more text than one reply has room for. */
+const DENSE_PDF = encoder.encode(
+  `%PDF-1.7\n1 0 obj << /Length 9000 >> stream\nBT (${'x'.repeat(DENSE_TEXT_CHARS + 1)}) Tj ET\nendstream\n`,
+);
+
+/** One part's reply: weeks first to last, Monday only, one exercise each. */
+function weeksReply(first: number, last: number, title?: string): string {
+  const weeks = [];
+  for (let w = first; w <= last; w++) {
+    weeks.push({
+      label: `Week ${w}`,
+      days: [{
+        weekday: 'monday',
+        exercises: [{ name: 'Back Squat', prescriptions: [{ sets: 3, reps: 5, percent: 70 + w }] }],
+      }],
+    });
+  }
+  return JSON.stringify({
+    type: 'program',
+    ...(title ? { title } : {}),
+    weeks,
+    unstructured: [{ location: `Week ${first}`, originalText: `part ${first}` }],
+  });
+}
+
+/** Which weeks a part asked for. */
+function weeksAsked(text: string): [number, number] {
+  const m = text.match(/Transcribe only weeks? (\d+)(?: to (\d+))?/)!;
+  return [Number(m[1]), Number(m[2] ?? m[1])];
+}
+
+const isPlan = (call: { system: string }) => call.system === PLAN_PROMPT;
+
+function denseSetup(
+  answer: (call: { system: string; text: string }) => string | {
+    text: string;
+    finishReason: 'stop' | 'length';
+  },
+) {
+  return setup({
+    files: [{ name: 'program.pdf', bytes: DENSE_PDF }],
+    limits: { max_pdf_bytes: 100_000 },
+    reply: (call) => Promise.resolve(answer(call)),
+  });
+}
+
+Deno.test('dense PDF text is planned, read in parts at once, and joined in week order', async () => {
+  const t = denseSetup((call) => {
+    if (isPlan(call)) return '{"type": "program", "weeks": 6, "exercises": 300}';
+    const [first, last] = weeksAsked(call.text);
+    return weeksReply(first, last, first === 1 ? 'Raw Yoke' : 'ignored');
+  });
+  await t.run();
+
+  const [finish] = t.finishes();
+  const result = finish.p_result as { title: string; weeks: { label: string }[]; unstructured: unknown[] };
+  assertEquals(result.title, 'Raw Yoke');
+  assertEquals(result.weeks.map((w) => w.label), [
+    'Week 1',
+    'Week 2',
+    'Week 3',
+    'Week 4',
+    'Week 5',
+    'Week 6',
+  ]);
+  // 300 exercises over 6 weeks is 3,000 tokens a week: two weeks to a 6,000-token part.
+  assertEquals(t.modelCalls.slice(1).map((c) => weeksAsked(c.text)), [[1, 2], [3, 4], [5, 6]]);
+  assertEquals(t.modelCalls[1].text.includes('Omit "title"'), false);
+  assertEquals(t.modelCalls[2].text.includes('Omit "title"'), true);
+  assertEquals(finish.p_output_tokens, 22 * 4, 'every call counted');
+});
+
+Deno.test('a part that runs out is read again as two halves', async () => {
+  const t = denseSetup((call) => {
+    if (isPlan(call)) return '{"type": "program", "weeks": 4, "exercises": 40}';
+    const [first, last] = weeksAsked(call.text);
+    if (last - first > 1) return { text: '{"weeks": [', finishReason: 'length' };
+    return weeksReply(first, last);
+  });
+  await t.run();
+  assertEquals(t.modelCalls.slice(1).map((c) => weeksAsked(c.text)), [[1, 4], [1, 2], [3, 4]]);
+  assertEquals((t.finishes()[0].p_result as { weeks: unknown[] }).weeks.length, 4);
+});
+
+Deno.test('a single week that runs out is a timeout, with every call counted', async () => {
+  const t = denseSetup((call) =>
+    isPlan(call)
+      ? '{"type": "program", "weeks": 2, "exercises": 10}'
+      : { text: '{"weeks": [', finishReason: 'length' }
+  );
+  await t.run();
+  assertEquals(t.finishes()[0].p_failure_code, 'timeout');
+  assertEquals(t.finishes()[0].p_output_tokens, 22 * t.modelCalls.length);
+});
+
+Deno.test('a part that is not JSON is invalid_output', async () => {
+  const t = denseSetup((call) => isPlan(call) ? '{"type": "program", "weeks": 2}' : 'Sorry.');
+  await t.run();
+  assertEquals(t.finishes()[0].p_failure_code, 'invalid_output');
+});
+
+Deno.test('a dense file that is not a program in weeks is read in one reply', async () => {
+  const t = denseSetup((call) => isPlan(call) ? '{"type": "workout", "weeks": 1}' : GOOD_REPLY);
+  await t.run();
+  assertEquals(t.modelCalls.length, 2);
+  assertEquals(t.modelCalls[1].text.includes('read in parts'), false);
+  assertEquals(t.finishes()[0].p_detected_type, 'workout');
+});
+
+Deno.test('a file the lifter says is a workout, and photos, are never read in parts', async () => {
+  const workout = setup({
+    files: [{ name: 'p.pdf', bytes: DENSE_PDF }],
+    limits: { max_pdf_bytes: 100_000 },
+    requestedType: 'workout',
+  });
+  await workout.run();
+  assertEquals(workout.modelCalls.length, 1);
+  const photo = setup();
+  await photo.run();
+  assertEquals(photo.modelCalls.length, 1);
+});
+
+Deno.test('stops at the call cap rather than splitting forever', async () => {
+  const t = denseSetup((call) => {
+    if (isPlan(call)) return '{"type": "program", "weeks": 40, "exercises": 40}';
+    const [first, last] = weeksAsked(call.text);
+    return first === last ? weeksReply(first, last) : { text: '{"weeks": [', finishReason: 'length' };
+  });
+  await t.run();
+  assertEquals(t.finishes()[0].p_failure_code, 'timeout');
+  assertEquals(t.modelCalls.length <= MAX_IMPORT_CALLS, true);
+});
+
+Deno.test('parsePlan and planParts', () => {
+  assertEquals(parsePlan({ type: 'program', weeks: 20, exercises: 420 }), { weeks: 20, exercises: 420 });
+  assertEquals(parsePlan({ type: 'workout', weeks: 1 }), null);
+  assertEquals(parsePlan({ weeks: 'many' }), null);
+  assertEquals(parsePlan('nope'), null);
+  // 21 lines a week at 60 tokens is 1,260 a week: four weeks to a 6,000-token part.
+  assertEquals(planParts({ weeks: 10, exercises: 210 }, 6000), [
+    { first: 1, last: 4 },
+    { first: 5, last: 8 },
+    { first: 9, last: 10 },
+  ]);
+  assertEquals(planParts({ weeks: 5, exercises: null }, 6000).length, 2, 'four weeks a part without a count');
+});
+
+Deno.test('joinParts keeps the first title and handwriting from any part', () => {
+  assertEquals(
+    joinParts([
+      { title: 'A', description: 'd', weeks: [1], unstructured: ['u1'] },
+      { title: 'B', handwritten: true, weeks: [2, 3] },
+    ]),
+    {
+      type: 'program',
+      title: 'A',
+      description: 'd',
+      handwritten: true,
+      weeks: [1, 2, 3],
+      unstructured: ['u1'],
+    },
+  );
+});
+
+Deno.test('estimatePdfTextChars counts shown text through Flate and ASCII85', async () => {
+  const content = encoder.encode(
+    'BT /F1 9 Tf (1. Log Clean and Press: 4x8 @ 70%) Tj [(Front) -250 (Squats)] TJ <4142> Tj ET',
+  );
+  const deflated = new Uint8Array(
+    await new Response(new Blob([content]).stream().pipeThrough(new CompressionStream('deflate')))
+      .arrayBuffer(),
+  );
+  const pdf = (dict: string, data: Uint8Array) =>
+    new Uint8Array([
+      ...encoder.encode(`%PDF-1.4\n1 0 obj\n<< ${dict} >>\nstream\n`),
+      ...data,
+      ...encoder.encode('\nendstream\nendobj\n'),
+    ]);
+  assertEquals(await estimatePdfTextChars(pdf('', content)), 33 + 11 + 2);
+  assertEquals(await estimatePdfTextChars(pdf('/Filter /FlateDecode', deflated)), 46);
+  assertEquals(await estimatePdfTextChars(pdf('/Filter /FlateDecode', new Uint8Array([1, 2, 3]))), null);
+  assertEquals(await estimatePdfTextChars(encoder.encode('%PDF-1.4\n')), null);
 });

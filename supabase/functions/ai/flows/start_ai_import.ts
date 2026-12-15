@@ -4,8 +4,18 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { type Ai, callModel } from '../genkit.ts';
 import { requireUserContext } from '../auth.ts';
 import { detectFileType, isEncryptedPdf, toBase64 } from '../ai_import/file_check.ts';
-import { buildUserPrompt, catalogLines, type ImportType, SYSTEM_PROMPT } from '../ai_import/prompt.ts';
+import {
+  buildPlanPrompt,
+  buildUserPrompt,
+  catalogLines,
+  type ImportType,
+  partInstructions,
+  PLAN_PROMPT,
+  SYSTEM_PROMPT,
+} from '../ai_import/prompt.ts';
 import { type CatalogExercise, normalizeResult, parseModelJson } from '../ai_import/normalize.ts';
+import { estimatePdfTextChars } from '../ai_import/pdf_text.ts';
+import { DENSE_TEXT_CHARS, joinParts, MAX_IMPORT_CALLS, parsePlan, planParts } from '../ai_import/parts.ts';
 
 const BUCKET = 'ai-imports';
 /** Leaves room to record a clean failure before the 150s wall clock kills the worker. */
@@ -14,6 +24,14 @@ const DEADLINE_MS = 120_000;
 const MAX_OUTPUT_TOKENS = 20_000;
 /** Keeps the base64-encoded request, and the worker's 256 MB, within limits. */
 const MAX_TOTAL_BYTES = 24_000_000;
+/**
+ * What one part of a long program aims to fill. Every part is read at once,
+ * so each has to finish inside DEADLINE_MS: smaller than the app's 10,000,
+ * whose parts may take minutes.
+ */
+const PART_TOKEN_BUDGET = 6_000;
+/** The planning call writes a few numbers. */
+const PLAN_MAX_TOKENS = 300;
 
 const START_REFUSALS: Record<string, UserFacingError['status']> = {
   imports_disabled: 'FAILED_PRECONDITION',
@@ -74,6 +92,12 @@ class JobFailure extends Error {
 
 class DeadlineExceeded extends Error {}
 
+/** A part of one week still ran out, or the parts needed too many calls. */
+class CutOff extends Error {}
+
+/** A part's reply wasn't JSON. */
+class PartUnreadable extends Error {}
+
 type MediaPart = { media: { url: string; contentType: string } };
 type PromptPart = MediaPart | { text: string };
 
@@ -103,7 +127,7 @@ async function loadVerifiedFiles(
   supabase: SupabaseClient,
   folder: string,
   limits: Limits,
-): Promise<MediaPart[]> {
+): Promise<{ media: MediaPart[]; textChars: number }> {
   const storage = supabase.storage.from(BUCKET);
   const { data: listed, error } = await storage.list(folder, { limit: 100 });
   if (error) throw new Error(`listing files failed: ${error.message}`);
@@ -141,6 +165,7 @@ async function loadVerifiedFiles(
   const media: MediaPart[] = [];
   let pdfs = 0;
   let total = 0;
+  let textChars = 0;
   for (const o of objects) {
     const { data: blob, error: e } = await storage.download(`${folder}/${o.name}`);
     if (e || !blob) throw new Error(`download failed: ${e?.message}`);
@@ -156,6 +181,7 @@ async function loadVerifiedFiles(
     if (type === 'application/pdf') {
       pdfs += 1;
       if (isEncryptedPdf(bytes)) throw new JobFailure('unreadable_file', 'password-protected PDF');
+      textChars += (await estimatePdfTextChars(bytes)) ?? 0;
     }
     media.push({ media: { url: `data:${type};base64,${toBase64(bytes)}`, contentType: type! } });
   }
@@ -165,7 +191,7 @@ async function loadVerifiedFiles(
   if (pdfs > limits.max_pdf_pages || images > limits.max_images) {
     throw new JobFailure('invalid_file', 'too many files');
   }
-  return media;
+  return { media, textChars };
 }
 
 async function loadCatalog(supabase: SupabaseClient, uid: string): Promise<CatalogExercise[]> {
@@ -214,51 +240,110 @@ async function runJob({ jobId, importId, requestedType, uid, supabase, ai, model
   }, runtime.deadlineMs);
   const beforeDeadline = <T>(work: Promise<T>) => Promise.race([work, deadline]);
 
+  // Every model call adds to these, so a failure after some calls still
+  // records what they used.
+  let calls = 0;
+  let inputTokens: number | null = null;
+  let outputTokens: number | null = null;
+  const usage = () => ({
+    p_input_tokens: inputTokens,
+    p_output_tokens: outputTokens,
+    p_model: (model as { name?: string }).name ?? null,
+  });
+
   try {
     const { data: limits, error } = await beforeDeadline(
       Promise.resolve(supabase.from('ai_import_limits').select('*').single()),
     );
     if (error || !limits) throw new Error(`reading limits failed: ${error?.message}`);
 
-    const media = await beforeDeadline(loadVerifiedFiles(supabase, `${uid}/${importId}`, limits as Limits));
+    const { media, textChars } = await beforeDeadline(
+      loadVerifiedFiles(supabase, `${uid}/${importId}`, limits as Limits),
+    );
     const catalog = await beforeDeadline(loadCatalog(supabase, uid));
+    const files = labelPages(media);
+    const userPrompt = buildUserPrompt(catalogLines(catalog), requestedType);
 
-    const response = await beforeDeadline(callModel(() =>
-      ai.generate({
-        model,
-        system: SYSTEM_PROMPT,
-        prompt: [...labelPages(media), { text: buildUserPrompt(catalogLines(catalog), requestedType) }],
-        config: { maxOutputTokens: MAX_OUTPUT_TOKENS },
-        abortSignal: controller.signal,
-        // Capped so retries can't outlast the deadline.
-        use: [retry({ maxRetries: 2, maxDelayMs: 4000 })],
-      })
-    ));
-
-    const usage = {
-      p_input_tokens: response.usage?.inputTokens ?? null,
-      p_output_tokens: response.usage?.outputTokens ?? null,
-      p_model: (model as { name?: string }).name ?? null,
+    const generate = async (system: string, text: string, maxOutputTokens = MAX_OUTPUT_TOKENS) => {
+      calls += 1;
+      const response = await callModel(() =>
+        ai.generate({
+          model,
+          system,
+          prompt: [...files, { text }],
+          config: { maxOutputTokens },
+          abortSignal: controller.signal,
+          // Capped so retries can't outlast the deadline.
+          use: [retry({ maxRetries: 2, maxDelayMs: 4000 })],
+        })
+      );
+      if (response.usage?.inputTokens != null) inputTokens = (inputTokens ?? 0) + response.usage.inputTokens;
+      if (response.usage?.outputTokens != null) {
+        outputTokens = (outputTokens ?? 0) + response.usage.outputTokens;
+      }
+      return response;
     };
 
-    // Cut off by the output cap: too much content for one import.
-    if (response.finishReason === 'length') {
-      await finish({ p_failure_code: 'timeout', ...usage });
-      return;
+    /** Weeks first to last, or both halves when it runs out; the replies in week order. */
+    const readWeeks = async (first: number, last: number): Promise<Record<string, unknown>[]> => {
+      if (calls >= MAX_IMPORT_CALLS) throw new CutOff();
+      const response = await generate(SYSTEM_PROMPT, `${userPrompt}\n\n${partInstructions(first, last)}`);
+      if (response.finishReason === 'length') {
+        if (first === last) throw new CutOff();
+        const middle = Math.floor((first + last) / 2);
+        const halves = await Promise.all([readWeeks(first, middle), readWeeks(middle + 1, last)]);
+        return halves.flat();
+      }
+      const json = parseModelJson(response.text);
+      if (typeof json !== 'object' || json === null || Array.isArray(json)) throw new PartUnreadable();
+      return [json as Record<string, unknown>];
+    };
+
+    /**
+     * A long program is read in parts when its PDFs' text is too dense for one
+     * reply: a planning call counts its weeks, then every part is read at
+     * once, since they must all finish inside the deadline. Photos and a plan
+     * that isn't a program in weeks are read in one reply as before.
+     */
+    const readInParts = async (): Promise<unknown | null> => {
+      const planReply = await generate(PLAN_PROMPT, buildPlanPrompt(requestedType), PLAN_MAX_TOKENS);
+      const plan = planReply.finishReason === 'length' ? null : parsePlan(parseModelJson(planReply.text));
+      if (!plan || plan.weeks < 2) return null;
+      const parts = planParts(plan, PART_TOKEN_BUDGET);
+      if (calls + parts.length > MAX_IMPORT_CALLS) throw new CutOff();
+      const replies = await Promise.all(parts.map((p) => readWeeks(p.first, p.last)));
+      return joinParts(replies.flat());
+    };
+
+    const dense = requestedType !== 'workout' && textChars > DENSE_TEXT_CHARS;
+    let raw = dense ? await beforeDeadline(readInParts()) : null;
+    if (raw === null) {
+      const response = await beforeDeadline(generate(SYSTEM_PROMPT, userPrompt));
+      // Cut off by the output cap: too much content for one import.
+      if (response.finishReason === 'length') {
+        await finish({ p_failure_code: 'timeout', ...usage() });
+        return;
+      }
+      raw = parseModelJson(response.text);
     }
 
-    const outcome = normalizeResult(parseModelJson(response.text), catalog, requestedType);
+    const outcome = normalizeResult(raw, catalog, requestedType);
     if (outcome.kind === 'ok') {
-      await finish({ p_detected_type: outcome.detectedType, p_result: outcome.result, ...usage });
+      await finish({ p_detected_type: outcome.detectedType, p_result: outcome.result, ...usage() });
     } else {
       await finish({
         p_failure_code: outcome.kind === 'no_workout_found' ? 'no_workout_found' : 'invalid_output',
-        ...usage,
+        ...usage(),
       });
     }
   } catch (e) {
     if (e instanceof DeadlineExceeded) {
       await fail('timeout');
+    } else if (e instanceof CutOff) {
+      // Even a week at a time is too much, or it took too many calls.
+      await finish({ p_failure_code: 'timeout', ...usage() });
+    } else if (e instanceof PartUnreadable) {
+      await finish({ p_failure_code: 'invalid_output', ...usage() });
     } else if (e instanceof JobFailure) {
       console.warn(`[ai_import] job ${jobId} refused: ${e.message}`);
       await fail(e.code);
