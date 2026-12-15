@@ -13,6 +13,7 @@ Every `flutter` command that runs or builds app code needs the Supabase config i
 ```bash
 flutter run --dart-define-from-file=.env.local.json  # local `supabase start` stack (APP_ENV=local, no telemetry)
 flutter run --dart-define-from-file=.env.beta.json   # the hosted beta Supabase project
+./scripts/device-env.sh            # point .env.device.json (local stack, for a phone on the same Wi-Fi) at this machine's current IP
 # On Android, iOS and macOS also pass the matching flavor: --flavor local / beta / production (no default; a mismatch with APP_ENV throws at startup)
 
 flutter analyze                    # lints (flutter_lints + riverpod_lint, an analyzer plugin)
