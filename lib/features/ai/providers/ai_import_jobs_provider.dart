@@ -120,13 +120,19 @@ AiImportJobSubscriber aiImportJobSubscriber(Ref ref) => (userId, onChange) {
   return () => client.removeChannel(channel);
 };
 
-/// The earliest start among processing jobs, or null if none is processing.
-DateTime? _processingSince(List<AiImportJob>? jobs) {
-  DateTime? since;
+/// The soonest deadline still ahead among processing jobs, each by its own
+/// window ([AiImportJob.deadline]), or null if none is still live. A dead
+/// hosted job doesn't stop the watch for an own-key one still reading.
+DateTime? _nextDeadline(List<AiImportJob>? jobs, int maxJobSeconds) {
+  final now = DateTime.now();
+  DateTime? next;
   for (final job in jobs ?? const <AiImportJob>[]) {
-    if (job.status == 'processing' && (since == null || job.startedAt.isBefore(since))) since = job.startedAt;
+    if (job.status != 'processing') continue;
+    final deadline = job.deadline(maxJobSeconds);
+    if (!deadline.isAfter(now)) continue;
+    if (next == null || deadline.isBefore(next)) next = deadline;
   }
-  return since;
+  return next;
 }
 
 /// Keeps [aiImportJobsProvider] current while an import is processing.
@@ -140,17 +146,14 @@ DateTime? _processingSince(List<AiImportJob>? jobs) {
 void aiImportJobWatch(Ref ref) {
   final user = ref.watch(currentAuthUserProvider);
   if (user == null) return;
-  // A select, so this rebuilds (and resubscribes) only when the set of
-  // processing jobs changes, not on every re-read.
-  final since = ref.watch(aiImportJobsProvider.select((jobs) => _processingSince(jobs.value)));
-  if (since == null) return;
   final maxJobSeconds = ref.watch(aiImportLimitsProvider.select((l) => l.value?.maxJobSeconds));
   if (maxJobSeconds == null) return; // Rebuilds once the limits arrive.
+  // A select, so this rebuilds (and resubscribes) only when the set of
+  // processing jobs changes, not on every re-read.
+  final deadline = ref.watch(aiImportJobsProvider.select((jobs) => _nextDeadline(jobs.value, maxJobSeconds)));
+  if (deadline == null) return;
 
-  final deadline = since.add(Duration(seconds: maxJobSeconds));
   final untilDeadline = deadline.difference(DateTime.now());
-  // Already dead: shown as failed, nothing left to wait for.
-  if (untilDeadline <= Duration.zero) return;
 
   void reread() => ref.invalidate(aiImportJobsProvider);
   final unsubscribe = ref.read(aiImportJobSubscriberProvider)(user.id, reread);

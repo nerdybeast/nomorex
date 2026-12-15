@@ -400,9 +400,9 @@ class AiImportRunsNotifier extends _$AiImportRunsNotifier {
             run,
             'timeout',
             ImportFailure(
-              'Too much to read in one go',
-              'There was more in these files than ${cloud.label} can answer at once. '
-                  'Try fewer pages, such as one block or a few weeks at a time.',
+              'Too much to import in one go',
+              'There was more in these files than ${cloud.label} can read, even a few weeks at a time. '
+                  'Split the file and import each part on its own.',
               action: ImportFailureAction.none,
             ),
           );
@@ -688,7 +688,7 @@ class AiImportRunsNotifier extends _$AiImportRunsNotifier {
           maxDelay: const Duration(seconds: 20),
         ),
       ],
-    ).timeout(const Duration(minutes: 6));
+    ).timeout(_readTimeout);
   }
 
   /// Stores the result on the begun job, which becomes `ready`.
@@ -738,6 +738,11 @@ class AiImportRunsNotifier extends _$AiImportRunsNotifier {
   }) => reportImportError(error, stackTrace, stage: stage, provider: provider, failureCode: failureCode, level: level);
 }
 
+/// How long one import's read may take. A long program is read in parts, a
+/// few minutes each, so this is well past one reply, but short of
+/// [kOwnKeyMaxJobSeconds], when the server would mark the job abandoned.
+const _readTimeout = Duration(minutes: 15);
+
 /// The job's failure code for an own-key error.
 String _failureCode(AiProviderException error) => switch (error.code) {
   AiErrorCode.invalidKey => 'key_refused',
@@ -768,9 +773,9 @@ ImportFailure importFailureFor(AiProviderException error, CloudAiProvider provid
       'Your files are saved on this device. Try again when you\'re back online.',
     ),
     AiErrorCode.tooLong => ImportFailure(
-      'Too much to read in one go',
+      'Too much to import in one go',
       'There was more in these files than $name can take at once. '
-          'Try fewer pages, such as one block or a few weeks at a time.',
+          'Split the file and import a few weeks at a time.',
       action: ImportFailureAction.none,
     ),
     _ => ImportFailure("The import didn't finish", error.message),

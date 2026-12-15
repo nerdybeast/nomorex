@@ -9,6 +9,7 @@ environment:
   sdk: ^3.12.2
 
 dependencies:
+  archive: ^4.7.1
   genkit: ^1.0.3
 
 dev_dependencies:

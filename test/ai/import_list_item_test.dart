@@ -48,7 +48,10 @@ void main() {
     test('a hosted import past its deadline failed; an own-key one stopped', () {
       const old = Duration(minutes: 10);
       expect(_one(_job('a', 'processing', age: old)).state, ImportItemState.failed);
-      expect(_one(_job('a', 'processing', provider: 'gemini', age: old)).state, ImportItemState.stopped);
+      // An own-key run has 20 minutes: a long program is read in parts.
+      expect(_one(_job('a', 'processing', provider: 'gemini', age: old)).state, ImportItemState.reading);
+      const dead = Duration(minutes: 21);
+      expect(_one(_job('a', 'processing', provider: 'gemini', age: dead)).state, ImportItemState.stopped);
       expect(_one(_job('a', 'failed', provider: 'gemini', code: 'abandoned')).state, ImportItemState.stopped);
     });
 

@@ -1,7 +1,7 @@
 // The byte sniffing (file types, HEIC, encrypted PDFs, page counts) lives in
 // the import pipeline package, shared with the server-free import path.
 export 'package:import_pipeline/import_pipeline.dart'
-    show ImportFileType, countPdfPages, detectImportFileType, isEncryptedPdf, isHeic;
+    show ImportFileType, countPdfPages, detectImportFileType, estimatePdfTextChars, isEncryptedPdf, isHeic, kDenseImportTextChars;
 
 /// The longest edge sent to the model. Claude reads images at up to 2576 px
 /// on the long edge, so anything larger costs upload time for nothing.

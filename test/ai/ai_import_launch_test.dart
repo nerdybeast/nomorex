@@ -199,9 +199,9 @@ void main() {
       expect(find.text("We couldn't find a workout or program in those files."), findsOneWidget);
     });
 
-    testWidgets('processing ran out of time', (tester) async {
+    testWidgets('too much to read in one go', (tester) async {
       await failed(tester, 'timeout');
-      expect(find.text('Reading the files took too long. Try fewer pages.'), findsOneWidget);
+      expect(find.text('There was too much in these files to import in one go. Split the file and import a few weeks at a time.'), findsOneWidget);
     });
   });
 }

@@ -385,7 +385,7 @@ class _Composer extends ConsumerWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               ?preparing,
-              if (state.isLongPdf) ...[
+              if (state.mayNotFitOneReply) ...[
                 Row(
                   key: const Key('ai_import_long_pdf_warning'),
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -394,8 +394,7 @@ class _Composer extends ConsumerWidget {
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        'Over $kLongPdfPages pages, so the entire program may not be read. '
-                        'If the import fails, try a few weeks at a time.',
+                        _sizeWarning(state, readsInParts: provider != null),
                         style: theme.textTheme.bodySmall,
                       ),
                     ),
@@ -440,6 +439,19 @@ final kImportDropSupported =
 /// The import panel as a drop target: files dragged over it tint it and say
 /// "Drop to add", and dropped files go through the same checks as the pickers
 /// ([AiImportIntakeNotifier.addDropped]).
+/// Why the chosen PDFs may be too much for one reply. With the lifter's own
+/// key a long program is read in parts, which takes longer; the hosted path
+/// reads in one reply, so it may not fit at all.
+String _sizeWarning(ImportIntakeState state, {required bool readsInParts}) {
+  final why = state.isDensePdf
+      ? 'There\'s a lot of program in ${state.pages.length == 1 ? 'this file' : 'these files'}'
+      : 'Over $kLongPdfPages pages';
+  return readsInParts
+      ? '$why, so it may be read a few weeks at a time. That can take several minutes.'
+      : '$why, so it may be too much to import in one go. If the import fails, split the file '
+            'and import a few weeks at a time.';
+}
+
 class _DropZone extends ConsumerStatefulWidget {
   const _DropZone({required this.enabled, required this.child});
 

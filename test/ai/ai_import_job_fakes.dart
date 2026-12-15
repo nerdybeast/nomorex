@@ -26,8 +26,10 @@ AiImportJob testJob(
   Duration age = const Duration(seconds: 10),
   String? failureCode,
   String? type = 'workout',
+  String provider = 'hosted',
 }) => AiImportJob(
   id: id,
+  provider: provider,
   importId: 'import-$id',
   status: status,
   startedAt: DateTime.now().subtract(age),

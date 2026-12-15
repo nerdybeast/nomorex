@@ -6,6 +6,7 @@ import 'package:genkit/genkit.dart';
 import 'catalog.dart';
 import 'file_check.dart';
 import 'normalize.dart';
+import 'pdf_text.dart';
 import 'prompt.dart';
 
 /// One file to read, in the order the lifter picked it.
@@ -99,12 +100,16 @@ const kImportMaxOutputTokens = 20000;
 
 /// Each plugin's name for the output cap, by model namespace. OpenAI's
 /// reasoning models count their reasoning against it, so they get more room.
-Map<String, Object?> importConfigFor(String modelName) => switch (modelName.split('/').first) {
-  'anthropic' => {'maxTokens': kImportMaxOutputTokens},
-  'openai' => {'maxTokens': kImportMaxOutputTokens * 2},
-  'googleai' || 'vertexai' => {'maxOutputTokens': kImportMaxOutputTokens},
-  _ => {'maxOutputTokens': kImportMaxOutputTokens},
-};
+/// [maxOutput] lowers the cap for a call that writes little (the plan).
+Map<String, Object?> importConfigFor(String modelName, {int? maxOutput}) {
+  final cap = maxOutput ?? kImportMaxOutputTokens;
+  return switch (modelName.split('/').first) {
+    'anthropic' => {'maxTokens': cap},
+    'openai' => {'maxTokens': cap * 2},
+    'googleai' || 'vertexai' => {'maxOutputTokens': cap},
+    _ => {'maxOutputTokens': cap},
+  };
+}
 
 /// What one import run produced.
 sealed class ImportRunOutcome {
@@ -136,8 +141,53 @@ class ImportRunCutOff extends ImportRunOutcome {
   const ImportRunCutOff({super.usage});
 }
 
+/// PDF text past this many characters is too much for one reply: the
+/// 20-week program in #245 had about 14,600 and overflowed the cap, so this
+/// leaves room for wave sets and long exercise names. Such files are read in
+/// parts from the start rather than after a reply runs out.
+const kDenseImportTextChars = 8000;
+
+/// The PDF text in [files], added up, or null when none of them has any that
+/// [estimatePdfTextChars] can find (images, scans).
+int? importTextChars(List<ImportFile> files) {
+  int? total;
+  for (final f in files) {
+    if (detectImportFileType(f.bytes) != ImportFileType.pdf) continue;
+    final n = estimatePdfTextChars(f.bytes);
+    if (n != null) total = (total ?? 0) + n;
+  }
+  return total;
+}
+
+/// Whether [files] hold more text than one reply has room for.
+bool isDenseImport(List<ImportFile> files) => (importTextChars(files) ?? 0) > kDenseImportTextChars;
+
+/// Roughly what one exercise line costs in reply tokens, wave sets and the
+/// match fields included. Only sizes the parts; a part that still runs out
+/// is split again.
+const _tokensPerExercise = 60;
+
+/// What one part aims to fill, well under [kImportMaxOutputTokens] since the
+/// count of exercises is the model's estimate.
+const _partTokenBudget = 10000;
+
+/// The most model calls one import makes, the plan included.
+const kMaxImportCalls = 12;
+
+/// How many parts are read at once. More would finish sooner but meet the
+/// providers' per-minute limits on smaller accounts.
+const _partsAtOnce = 2;
+
 /// Reads [files] with the model named [modelName] (`anthropic/claude-…`) and
 /// normalizes the reply against [catalog].
+///
+/// A program too long for one reply is read in parts: a short planning call
+/// counts its weeks, each part transcribes a run of weeks, and the parts are
+/// joined before normalizing, so the result is the same as one reply's. It
+/// reads in parts from the start when the PDFs' text is dense
+/// ([isDenseImport]), and otherwise after a single reply runs out (images,
+/// whose density can't be told beforehand). A part that runs out is split in
+/// two; a single week that does is [ImportRunCutOff].
 ///
 /// Throws [ImportFileRejected] before any model call when the files don't
 /// fit the provider. A failed model call is rethrown as the provider's
@@ -154,28 +204,141 @@ Future<ImportRunOutcome> runImport(
   CancellationToken? cancel,
 }) async {
   final types = checkImportFiles(files, importFileLimitsFor(modelName));
-  final result = await ai.generate<dynamic, dynamic>(
-    model: modelRef(modelName),
-    system: kImportSystemPrompt,
-    promptParts: [
-      ...labelImportFiles(files, types),
-      TextPart(text: buildImportUserPrompt(catalogLines(catalog), requestedType)),
-    ],
-    config: importConfigFor(modelName),
-    use: use,
-    cancel: cancel,
-  );
-  return interpretImportReply(result, catalog, requestedType);
+  final reader = _Reader(ai, modelName, labelImportFiles(files, types), catalog, requestedType, use, cancel);
+  final dense = requestedType != ImportType.workout && isDenseImport(files);
+  if (!dense) {
+    final result = await reader.generate(kImportSystemPrompt, reader.userPrompt());
+    final outcome = interpretImportReply(result, catalog, requestedType);
+    if (outcome is! ImportRunCutOff || requestedType == ImportType.workout) return outcome;
+  }
+  return reader.readInParts(cutOffAlready: !dense);
 }
 
-/// Turns a finished generation into an outcome. Split from [runImport] so a
-/// caller that makes the model call itself can still use it.
-ImportRunOutcome interpretImportReply(
-  GenerateResult<dynamic> result,
-  List<CatalogExercise> catalog, [
-  ImportType? requestedType,
-]) {
-  final usage = result.usage;
+/// One import's model calls, and the usage they add up to.
+class _Reader {
+  _Reader(this.ai, this.modelName, this.fileParts, this.catalog, this.requestedType, this.use, this.cancel);
+
+  final Genkit ai;
+  final String modelName;
+  final List<Part> fileParts;
+  final List<CatalogExercise> catalog;
+  final ImportType? requestedType;
+  final List<GenerateMiddlewareRef>? use;
+  final CancellationToken? cancel;
+
+  var _calls = 0;
+  var _inputTokens = 0;
+  var _outputTokens = 0;
+  var _hasUsage = false;
+
+  GenerationUsage? get usage =>
+      _hasUsage ? GenerationUsage(inputTokens: _inputTokens, outputTokens: _outputTokens) : null;
+
+  String userPrompt([String extra = '']) =>
+      buildImportUserPrompt(catalogLines(catalog), requestedType) + (extra.isEmpty ? '' : '\n\n$extra');
+
+  Future<GenerateResult<dynamic>> generate(String system, String prompt, {int? maxOutput}) async {
+    _calls++;
+    final result = await ai.generate<dynamic, dynamic>(
+      model: modelRef(modelName),
+      system: system,
+      promptParts: [...fileParts, TextPart(text: prompt)],
+      config: importConfigFor(modelName, maxOutput: maxOutput),
+      use: use,
+      cancel: cancel,
+    );
+    if (result.usage case final u?) {
+      _hasUsage = true;
+      _inputTokens += u.inputTokens ?? 0;
+      _outputTokens += u.outputTokens ?? 0;
+    }
+    return result;
+  }
+
+  Future<ImportRunOutcome> readInParts({required bool cutOffAlready}) async {
+    final plan = await _plan();
+    if (plan == null || plan.weeks < 2) {
+      if (cutOffAlready) return ImportRunCutOff(usage: usage);
+      // Dense, but not a program in weeks: one reply is all there is to try.
+      final result = await generate(kImportSystemPrompt, userPrompt());
+      return _withUsage(interpretImportReply(result, catalog, requestedType));
+    }
+    final perWeek = plan.exercises == null ? null : (plan.exercises! / plan.weeks) * _tokensPerExercise;
+    final weeksPerPart = perWeek == null || perWeek <= 0 ? 4 : (_partTokenBudget / perWeek).floor().clamp(1, plan.weeks);
+    final pending = [
+      for (var first = 1; first <= plan.weeks; first += weeksPerPart)
+        (first: first, last: (first + weeksPerPart - 1).clamp(1, plan.weeks)),
+    ];
+    final replies = <int, Json>{};
+    try {
+      while (pending.isNotEmpty) {
+        final batch = [for (var i = 0; i < _partsAtOnce && pending.isNotEmpty; i++) pending.removeAt(0)];
+        // Parts that keep running out would otherwise split down to a call per
+        // week: past the cap, the program is too big to import this way.
+        if (_calls + batch.length > kMaxImportCalls) return ImportRunCutOff(usage: usage);
+        final results = await Future.wait([for (final range in batch) _readPart(range.first, range.last)]);
+        for (var i = 0; i < batch.length; i++) {
+          switch (results[i]) {
+            case final Json reply:
+              replies[batch[i].first] = reply;
+            case null:
+              // Ran out: split it, and read the halves next.
+              final (:first, :last) = batch[i];
+              if (first == last) return ImportRunCutOff(usage: usage);
+              final middle = (first + last) ~/ 2;
+              pending.insertAll(0, [(first: first, last: middle), (first: middle + 1, last: last)]);
+          }
+        }
+      }
+    } on _PartUnreadable {
+      return ImportRunInvalidOutput(usage: usage);
+    }
+    final ordered = [for (final first in replies.keys.toList()..sort()) replies[first]!];
+    final merged = joinImportParts(ordered);
+    return _withUsage(switch (normalizeImportResult(merged, catalog, requestedType)) {
+      NormalizeOk(:final result, :final detectedType) => ImportRunOk(result, detectedType),
+      NormalizeNoWorkout() => const ImportRunNoWorkout(),
+      NormalizeInvalid() => const ImportRunInvalidOutput(),
+    });
+  }
+
+  ImportRunOutcome _withUsage(ImportRunOutcome o) => switch (o) {
+    ImportRunOk(:final result, :final detectedType) => ImportRunOk(result, detectedType, usage: usage),
+    ImportRunNoWorkout() => ImportRunNoWorkout(usage: usage),
+    ImportRunInvalidOutput() => ImportRunInvalidOutput(usage: usage),
+    ImportRunCutOff() => ImportRunCutOff(usage: usage),
+  };
+
+  /// How many weeks the program has, and roughly how many exercise lines.
+  Future<({int weeks, int? exercises})?> _plan() async {
+    final result = await generate(kImportPlanPrompt, buildImportPlanPrompt(requestedType), maxOutput: 300);
+    if (_cutOff(result)) return null;
+    final json = parseModelJson(result.text);
+    if (json is! Map) return null;
+    if (json['type'] == 'none' || json['type'] == 'workout') return null;
+    final weeks = json['weeks'];
+    final exercises = json['exercises'];
+    if (weeks is! num || weeks < 1 || weeks > 104) return null;
+    return (weeks: weeks.round(), exercises: exercises is num && exercises > 0 ? exercises.round() : null);
+  }
+
+  /// Weeks [first] to [last]: the reply, or null when it ran out.
+  Future<Json?> _readPart(int first, int last) async {
+    final result = await generate(kImportSystemPrompt, userPrompt(importPartInstructions(first, last)));
+    if (_cutOff(result)) return null;
+    final json = parseModelJson(result.text);
+    if (json is! Map) throw const _PartUnreadable();
+    return json.cast<String, Object?>();
+  }
+}
+
+class _PartUnreadable implements Exception {
+  const _PartUnreadable();
+}
+
+/// Whether [result] ran out of room. Throws for a failed or refused call, as
+/// [interpretImportReply] does.
+bool _cutOff(GenerateResult<dynamic> result) {
   switch (result.finishReason) {
     case FinishReason.failed || FinishReason.aborted:
       final cause = result.cause;
@@ -188,9 +351,38 @@ ImportRunOutcome interpretImportReply(
     case FinishReason.blocked:
       throw GenkitException(result.finishMessage ?? 'the model declined', status: StatusCode.permissionDenied);
     case FinishReason.length:
-      return ImportRunCutOff(usage: usage);
+      return true;
     default:
+      return false;
   }
+}
+
+/// The parts' replies, in week order, as one reply: the first part's title
+/// and description, every part's weeks and unstructured content in order,
+/// and handwritten when any part saw handwriting.
+Json joinImportParts(List<Json> parts) {
+  if (parts.isEmpty) return {'type': 'program', 'weeks': <Object?>[]};
+  final first = parts.first;
+  return {
+    'type': 'program',
+    'title': ?first['title'],
+    'description': ?first['description'],
+    'descriptionGenerated': ?first['descriptionGenerated'],
+    if (parts.any((p) => p['handwritten'] == true)) 'handwritten': true,
+    'weeks': [for (final p in parts) ...(p['weeks'] is List ? p['weeks'] as List : const [])],
+    'unstructured': [for (final p in parts) ...(p['unstructured'] is List ? p['unstructured'] as List : const [])],
+  };
+}
+
+/// Turns a finished generation into an outcome. Split from [runImport] so a
+/// caller that makes the model call itself can still use it.
+ImportRunOutcome interpretImportReply(
+  GenerateResult<dynamic> result,
+  List<CatalogExercise> catalog, [
+  ImportType? requestedType,
+]) {
+  final usage = result.usage;
+  if (_cutOff(result)) return ImportRunCutOff(usage: usage);
   return switch (normalizeImportResult(parseModelJson(result.text), catalog, requestedType)) {
     NormalizeOk(:final result, :final detectedType) => ImportRunOk(result, detectedType, usage: usage),
     NormalizeNoWorkout() => ImportRunNoWorkout(usage: usage),

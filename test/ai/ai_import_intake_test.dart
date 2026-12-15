@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io' show zlib;
 import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -154,6 +155,21 @@ void main() {
       expect(state().error, isNull);
       expect(state().pages.single.name, 'plan.pdf');
       expect(state().pdfPageTotal, 4);
+    });
+
+    test('measures how much text a PDF shows, so a short but dense one is flagged', () async {
+      // Compressed, as real PDFs store their pages, to fit the test's 1,000-byte cap.
+      final stream = zlib.encode(latin1.encode('BT (${'x' * (kDenseImportTextChars + 1)}) Tj ET'));
+      final body = [
+        ...latin1.encode('%PDF-1.7\n<< /Type /Pages /Count 3 >>\n1 0 obj << /Filter /FlateDecode >> stream\n'),
+        ...stream,
+        ...latin1.encode('\nendstream\n%%EOF'),
+      ];
+      picker.pdfs = [XFile.fromData(Uint8List.fromList(body), name: 'plan.pdf', path: 'plan.pdf')];
+      await notifier().choosePdfs();
+      expect(state().pages.single.pdfTextChars, kDenseImportTextChars + 1);
+      expect(state().isDensePdf, isTrue);
+      expect(state().isLongPdf, isFalse);
     });
 
     test('adds several PDFs in natural name order, after any already chosen', () async {

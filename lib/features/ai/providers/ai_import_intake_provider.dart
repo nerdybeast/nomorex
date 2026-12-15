@@ -24,9 +24,10 @@ part 'ai_import_intake_provider.g.dart';
 /// The private bucket import files go to, at `{user_id}/{import_id}/{file}`.
 const kAiImportBucket = 'ai-imports';
 
-/// PDFs adding up to more pages than this are still taken, with a warning that
-/// the whole program may not be read: the reply is capped, and dense pages
-/// can fill it well before the page limit.
+/// PDFs adding up to more pages than this are still taken, with a warning:
+/// the reply is capped, so a long program is read in parts with the lifter's
+/// own key and may not fit at all on the hosted path. Dense pages fill the
+/// reply long before this, which [ImportIntakeState.isDensePdf] catches.
 const kLongPdfPages = 10;
 
 @riverpod
@@ -69,6 +70,16 @@ class ImportIntakeState {
   /// Whether every PDF's page count is known, so [pdfPageTotal] is exact.
   bool get pdfPagesKnown => isPdf && pages.every((p) => p.pdfPages != null);
   bool get isLongPdf => isPdf && pdfPageTotal > kLongPdfPages;
+
+  /// The PDFs' text added up, counting only the ones it could be read from.
+  int get pdfTextTotal => pages.fold(0, (sum, p) => sum + (p.pdfTextChars ?? 0));
+
+  /// More text than one reply has room for, however few the pages: the
+  /// 3-page, 20-week program in #245 was.
+  bool get isDensePdf => isPdf && pdfTextTotal > kDenseImportTextChars;
+
+  /// Too much, by pages or by text, to be sure of reading in one reply.
+  bool get mayNotFitOneReply => isLongPdf || isDensePdf;
   bool get isBusy => phase != ImportIntakePhase.selecting;
   int get totalBytes => pages.fold(0, (sum, p) => sum + p.bytes.length);
 
@@ -321,6 +332,7 @@ class AiImportIntakeNotifier extends _$AiImportIntakeNotifier {
           bytes: bytes,
           name: file.name.isEmpty ? null : file.name,
           pdfPages: count,
+          pdfTextChars: estimatePdfTextChars(bytes),
         ),
       );
     }
