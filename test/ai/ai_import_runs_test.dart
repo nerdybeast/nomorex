@@ -17,8 +17,12 @@ import 'package:nomorex/features/ai/providers/ai_import_runs_provider.dart';
 import 'package:nomorex/features/ai/utils/genkit_call.dart';
 import 'package:nomorex/features/ai/utils/import_file_cache.dart';
 import 'package:nomorex/features/ai/utils/import_file_cache_memory.dart';
+import 'package:nomorex/features/ai/utils/import_error_report.dart';
 import 'package:nomorex/features/ai/utils/import_file_check.dart';
 import 'package:nomorex/features/auth/providers/auth_provider.dart';
+import 'package:http/http.dart' as http;
+import 'package:import_pipeline/import_pipeline.dart' show ImportRunInvalidOutput;
+import 'package:sentry_flutter/sentry_flutter.dart' show SentryLevel;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -36,6 +40,8 @@ ImportPage _pdf(String name) => ImportPage(type: ImportFileType.pdf, bytes: Uint
 class _Script {
   AiImportCheck check = const AiImportCheck(allowed: true);
   int? failUploadAt;
+  Object uploadError = const StorageException('network down', statusCode: 'ClientException');
+  Object? failRunError;
   Completer<void>? holdFirstUpload;
   Object? startError;
   ImportRunOutcome outcome = const ImportRunOk({'type': 'workout'}, ImportType.workout);
@@ -58,6 +64,7 @@ class _FakeRuns extends AiImportRunsNotifier {
   final saves = <({String jobId, String importId, String detectedType, String? requestedType})>[];
   final fails = <(String, String)>[];
   final cancels = <String>[];
+  final reports = <({Object error, ImportErrorStage stage, String provider, String? failureCode, SentryLevel level})>[];
 
   @override
   String? currentUserId() => 'u1';
@@ -72,7 +79,7 @@ class _FakeRuns extends AiImportRunsNotifier {
   Future<void> uploadFile(String path, Uint8List bytes, String contentType) async {
     calls.add('upload');
     if (uploads.isEmpty && script.holdFirstUpload != null) await script.holdFirstUpload!.future;
-    if (script.failUploadAt == uploads.length) throw const StorageException('network down');
+    if (script.failUploadAt == uploads.length) throw script.uploadError;
     uploads.add((path, contentType));
   }
 
@@ -141,6 +148,7 @@ class _FakeRuns extends AiImportRunsNotifier {
   Future<void> failRun(String jobId, String failureCode) async {
     calls.add('fail');
     fails.add((jobId, failureCode));
+    if (script.failRunError case final error?) throw error;
   }
 
   @override
@@ -151,6 +159,16 @@ class _FakeRuns extends AiImportRunsNotifier {
 
   @override
   Future<void> keepScreenOn(bool on) async => calls.add(on ? 'awake' : 'asleep');
+
+  @override
+  Future<void> reportError(
+    Object error,
+    StackTrace stackTrace, {
+    required ImportErrorStage stage,
+    required String provider,
+    String? failureCode,
+    SentryLevel level = SentryLevel.error,
+  }) async => reports.add((error: error, stage: stage, provider: provider, failureCode: failureCode, level: level));
 }
 
 void main() {
@@ -471,6 +489,116 @@ void main() {
       expect(await notifier().tryAgain(job.importId, job: job), contains('no longer has the files'));
       expect(runs.reads, isEmpty);
     });
+  });
+
+  group('reporting to Sentry', () {
+    test('a model error nobody can act on is reported with its provider and code', () async {
+      await setUpWith(keys: {CloudAiProvider.gemini: 'AIza-test'});
+      final cause = GenkitException('weird', status: StatusCode.dataLoss);
+      script.readError = cause;
+      await notifier().start([_jpeg()]);
+      await pumpEventQueue();
+
+      final report = runs.reports.single;
+      expect(report.stage, ImportErrorStage.localRun);
+      expect(report.provider, 'gemini');
+      expect(report.failureCode, 'model_error');
+      expect(report.level, SentryLevel.error);
+    });
+
+    test('a refused key, a rate limit or a lost connection is not', () async {
+      await setUpWith(keys: {CloudAiProvider.anthropic: 'sk-ant-test'});
+      for (final error in [
+        GenkitException('invalid x-api-key', status: StatusCode.unauthenticated),
+        GenkitException('slow down', status: StatusCode.resourceExhausted),
+        http.ClientException('offline'),
+      ]) {
+        script.readError = error;
+        await notifier().start([_jpeg()]);
+        await pumpEventQueue();
+      }
+      expect(runs.fails, hasLength(3));
+      expect(runs.reports, isEmpty);
+    });
+
+    test('files with no training in them are not reported', () async {
+      await setUpWith(keys: {CloudAiProvider.gemini: 'AIza-test'});
+      script.outcome = const ImportRunNoWorkout();
+      await notifier().start([_jpeg()]);
+      await pumpEventQueue();
+      expect(runs.reports, isEmpty);
+    });
+
+    test("an answer that can't be read is a warning, carrying none of it", () async {
+      await setUpWith(keys: {CloudAiProvider.gemini: 'AIza-test'});
+      script.outcome = const ImportRunInvalidOutput();
+      await notifier().start([_jpeg()]);
+      await pumpEventQueue();
+      final report = runs.reports.single;
+      expect(report.error, isA<ImportOutputUnreadable>());
+      expect(report.level, SentryLevel.warning);
+      expect(report.failureCode, 'invalid_output');
+    });
+
+    test('too many imports waiting is not reported; another database error is', () async {
+      await setUpWith(keys: {CloudAiProvider.gemini: 'AIza-test'});
+      script.saveError = const PostgrestException(message: 'too_many_pending: review or discard an import first');
+      await notifier().start([_jpeg()]);
+      await pumpEventQueue();
+      expect(runs.reports, isEmpty);
+
+      script.saveError = const PostgrestException(message: 'permission denied for function', code: '42501');
+      await notifier().start([_jpeg()]);
+      await pumpEventQueue();
+      expect(runs.reports.single.error, isA<PostgrestException>());
+    });
+
+    test('a failure recording the outcome is reported, so a job left processing shows up', () async {
+      await setUpWith(keys: {CloudAiProvider.gemini: 'AIza-test'});
+      script.outcome = const ImportRunNoWorkout();
+      script.failRunError = const PostgrestException(message: 'job not found');
+      await notifier().start([_jpeg()]);
+      await pumpEventQueue();
+      final report = runs.reports.single;
+      expect(report.stage, ImportErrorStage.recordOutcome);
+      expect(report.failureCode, 'no_workout_found');
+    });
+
+    test('a hosted upload refused by the server is reported; one cut off by the connection is not', () async {
+      await setUpWith(hostedOn: true);
+      script.failUploadAt = 0;
+      await notifier().start([_jpeg()]);
+      await pumpEventQueue();
+      expect(runs.reports, isEmpty);
+
+      script.uploadError = const StorageException('new row violates row-level security policy', statusCode: '403');
+      await notifier().start([_jpeg()]);
+      await pumpEventQueue();
+      expect(runs.reports.single.stage, ImportErrorStage.upload);
+      expect(runs.reports.single.provider, 'hosted');
+    });
+
+    test("a hosted start that failed on the server's side is reported; a refusal is not", () async {
+      await setUpWith(hostedOn: true);
+      script.startError = const GenkitFlowException('RESOURCE_EXHAUSTED', 'monthly_limit');
+      await notifier().start([_jpeg()]);
+      await pumpEventQueue();
+      expect(runs.reports, isEmpty);
+
+      script.startError = const GenkitFlowException('INTERNAL', 'Something went wrong.');
+      await notifier().start([_jpeg()]);
+      await pumpEventQueue();
+      expect(runs.reports.single.stage, ImportErrorStage.start);
+    });
+  });
+
+  test('connectivity errors are told apart from server answers', () {
+    expect(isConnectivityError(http.ClientException('offline')), isTrue);
+    expect(isConnectivityError(TimeoutException('slow')), isTrue);
+    expect(isConnectivityError(const StorageException('x', statusCode: 'ClientException')), isTrue);
+    expect(isConnectivityError(const StorageException('x', statusCode: '403')), isFalse);
+    expect(isConnectivityError(const StorageException('x')), isFalse);
+    expect(isConnectivityError(const PostgrestException(message: 'x')), isFalse);
   });
 
   test('newImportId makes version 4 UUIDs', () {

@@ -6,6 +6,7 @@ import 'package:import_pipeline/import_pipeline.dart'
     show CatalogExercise, ImportFile, ImportFileProblem, ImportFileRejected, ImportRunCutOff, ImportRunInvalidOutput,
         ImportRunNoWorkout, ImportRunOk, ImportRunOutcome, ImportType, runImport;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
+import 'package:sentry_flutter/sentry_flutter.dart' show SentryLevel;
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
@@ -24,6 +25,7 @@ import '../models/ai_import_limits.dart';
 import '../models/import_page.dart';
 import '../utils/genkit_call.dart';
 import '../utils/import_file_cache.dart';
+import '../utils/import_error_report.dart';
 import '../utils/import_file_check.dart';
 import '../utils/import_messages.dart';
 import 'ai_import_intake_provider.dart' show callStartAiImport, kAiImportBucket, newImportId;
@@ -196,8 +198,9 @@ class AiImportRunsNotifier extends _$AiImportRunsNotifier {
     final AiImportCheck check;
     try {
       check = await checkImport();
-    } catch (e) {
+    } catch (e, st) {
       debugPrint('[ai_import] check failed: $e');
+      if (!isConnectivityError(e)) _report(e, st, stage: ImportErrorStage.check, provider: 'hosted');
       return "Couldn't check whether you can import right now. Check your connection and try again.";
     }
     if (!check.allowed) return importCheckMessage(check);
@@ -226,8 +229,9 @@ class AiImportRunsNotifier extends _$AiImportRunsNotifier {
       final path = '$userId/${run.importId}/page-${i + 1}.${page.type.extension}';
       try {
         await uploadFile(path, page.bytes, page.type.contentType);
-      } catch (e) {
+      } catch (e, st) {
         debugPrint('[ai_import] upload failed: $e');
+        if (!isConnectivityError(e)) _report(e, st, stage: ImportErrorStage.upload, provider: 'hosted');
         await _removeQuietly(uploaded);
         return _failBeforeJob(
           run,
@@ -246,7 +250,7 @@ class AiImportRunsNotifier extends _$AiImportRunsNotifier {
     try {
       final jobId = await startImport(run.importId, requestedType: run.requestedType, source: run.source);
       // Cancelled while it was starting: stop the job it got.
-      if (_cancelled.remove(run.importId)) await _quietly(() => cancelJob(jobId));
+      if (_cancelled.remove(run.importId)) await _quietly(() => cancelJob(jobId), provider: 'hosted');
       ref.read(analyticsProvider).logEvent(AnalyticsEvents.aiImportStarted, {
         'requested_type': run.requestedType ?? 'auto',
         'rerun': 0,
@@ -255,7 +259,10 @@ class AiImportRunsNotifier extends _$AiImportRunsNotifier {
       // The job row lists it from here.
       _remove(run.importId);
       ref.invalidate(aiImportJobsProvider);
-    } on GenkitFlowException catch (e) {
+    } on GenkitFlowException catch (e, st) {
+      // The function failed on its own side: a bug, not a refusal or the
+      // connection. Its own log has the detail.
+      if (e.status == 'INTERNAL') _report(e, st, stage: ImportErrorStage.start, provider: 'hosted');
       // NETWORK and UNKNOWN mean the outcome is unknown: the import may be
       // running and reading these files, so they're left for the cleanup
       // sweep, and the list is re-read in case it did start.
@@ -271,8 +278,9 @@ class AiImportRunsNotifier extends _$AiImportRunsNotifier {
         ),
       );
       if (!outcomeKnown) ref.invalidate(aiImportJobsProvider);
-    } catch (e) {
+    } catch (e, st) {
       debugPrint('[ai_import] start failed: $e');
+      if (!isConnectivityError(e)) _report(e, st, stage: ImportErrorStage.start, provider: 'hosted');
       await _removeQuietly(uploaded);
       _failBeforeJob(run, const ImportFailure("The import didn't start", 'Try again in a moment.'));
     }
@@ -372,6 +380,14 @@ class AiImportRunsNotifier extends _$AiImportRunsNotifier {
             ),
           );
         case ImportRunInvalidOutput():
+          _report(
+            const ImportOutputUnreadable(),
+            StackTrace.current,
+            stage: ImportErrorStage.localRun,
+            provider: cloud.id,
+            failureCode: 'invalid_output',
+            level: SentryLevel.warning,
+          );
           await _fail(
             jobId,
             run,
@@ -398,25 +414,33 @@ class AiImportRunsNotifier extends _$AiImportRunsNotifier {
         'internal_error',
         ImportFailure("These files can't be read", _rejectionMessage(e, cloud), action: ImportFailureAction.none),
       );
-    } on PostgrestException catch (e) {
+    } on PostgrestException catch (e, st) {
       debugPrint('[ai_import] recording the run failed: ${e.code} ${e.message}');
-      final failure = e.message.startsWith('too_many_pending')
+      final tooMany = e.message.startsWith('too_many_pending');
+      if (!tooMany) {
+        _report(e, st, stage: ImportErrorStage.localRun, provider: cloud.id, failureCode: 'internal_error');
+      }
+      final failure = tooMany
           ? const ImportFailure(
               'Too many imports waiting',
               'You have 20 imports waiting for review. Review or discard one, then try again.',
             )
           : const ImportFailure("The import couldn't be saved", 'Check your connection and try again.');
       await _fail(jobId, run, 'internal_error', failure);
-    } catch (e) {
+    } catch (e, st) {
       final error = controller.isCancelled
           ? AiProviderException(AiErrorCode.cancelled, provider: cloud)
           : aiExceptionFrom(e, provider: cloud);
       if (error.code == AiErrorCode.cancelled) {
         // The files stay on this device, so the cancelled run can be tried again.
-        if (jobId != null) await _quietly(() => cancelJob(jobId!));
+        if (jobId != null) await _quietly(() => cancelJob(jobId!), provider: cloud.id);
       } else {
         debugPrint('[ai_import] local run failed: $error');
-        await _fail(jobId, run, _failureCode(error), importFailureFor(error, cloud));
+        final code = _failureCode(error);
+        if (shouldReportModelError(error)) {
+          _report(error, st, stage: ImportErrorStage.localRun, provider: cloud.id, failureCode: code);
+        }
+        await _fail(jobId, run, code, importFailureFor(error, cloud));
       }
     } finally {
       _controllers.remove(run.importId);
@@ -432,16 +456,35 @@ class AiImportRunsNotifier extends _$AiImportRunsNotifier {
   Future<void> _fail(String? jobId, ImportRun run, String code, ImportFailure failure) async {
     failures[run.importId] = failure;
     if (jobId == null) return _failBeforeJob(run, failure);
-    await _quietly(() => failRun(jobId, code));
+    await _quietly(() => failRun(jobId, code), provider: run.provider?.id ?? 'hosted', failureCode: code);
   }
 
-  Future<void> _quietly(Future<void> Function() call) async {
+  Future<void> _quietly(Future<void> Function() call, {required String provider, String? failureCode}) async {
     try {
       await call();
-    } catch (e) {
+    } catch (e, st) {
       // Left processing; the import list shows it as stopped, with Try again.
       debugPrint('[ai_import] recording the outcome failed: $e');
+      if (!isConnectivityError(e)) {
+        _report(e, st, stage: ImportErrorStage.recordOutcome, provider: provider, failureCode: failureCode);
+      }
     }
+  }
+
+  /// Reports an unexpected failure without holding up the run.
+  void _report(
+    Object error,
+    StackTrace stackTrace, {
+    required ImportErrorStage stage,
+    required String provider,
+    String? failureCode,
+    SentryLevel level = SentryLevel.error,
+  }) {
+    unawaited(
+      reportError(error, stackTrace, stage: stage, provider: provider, failureCode: failureCode, level: level).catchError(
+        (Object e) => debugPrint('[ai_import] reporting failed: $e'),
+      ),
+    );
   }
 
   // ---------------------------------------------------------------------------
@@ -490,11 +533,13 @@ class AiImportRunsNotifier extends _$AiImportRunsNotifier {
         'provider': 'hosted',
       });
       return null;
-    } on GenkitFlowException catch (e) {
+    } on GenkitFlowException catch (e, st) {
+      if (e.status == 'INTERNAL') _report(e, st, stage: ImportErrorStage.start, provider: 'hosted');
       final refused = const {'FAILED_PRECONDITION', 'RESOURCE_EXHAUSTED', 'INVALID_ARGUMENT'}.contains(e.status);
       return refused ? importRefusalMessage(e.message) : e.message;
-    } catch (e) {
+    } catch (e, st) {
       debugPrint('[ai_import] retry failed: $e');
+      if (!isConnectivityError(e)) _report(e, st, stage: ImportErrorStage.start, provider: 'hosted');
       return "The import couldn't start. Try again in a moment.";
     } finally {
       ref.invalidate(aiImportJobsProvider);
@@ -535,9 +580,10 @@ class AiImportRunsNotifier extends _$AiImportRunsNotifier {
   Future<void> _cacheQuietly(CachedImport import) async {
     try {
       await ref.read(importFileCacheProvider).save(import);
-    } catch (e) {
+    } catch (e, st) {
       // The run goes ahead; only a retry after the app closes is lost.
       debugPrint('[ai_import] caching the files failed: $e');
+      _report(e, st, stage: ImportErrorStage.cacheFiles, provider: import.provider, level: SentryLevel.warning);
     }
   }
 
@@ -680,6 +726,16 @@ class AiImportRunsNotifier extends _$AiImportRunsNotifier {
       Supabase.instance.client.rpc('ai_import_cancel', params: {'p_job_id': jobId});
 
   Future<void> keepScreenOn(bool on) => on ? WakelockPlus.enable() : WakelockPlus.disable();
+
+  /// Sends an unexpected failure to Sentry (`reportImportError`).
+  Future<void> reportError(
+    Object error,
+    StackTrace stackTrace, {
+    required ImportErrorStage stage,
+    required String provider,
+    String? failureCode,
+    SentryLevel level = SentryLevel.error,
+  }) => reportImportError(error, stackTrace, stage: stage, provider: provider, failureCode: failureCode, level: level);
 }
 
 /// The job's failure code for an own-key error.
