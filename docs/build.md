@@ -99,6 +99,24 @@ The local keys are fixed demo credentials — identical on every machine and not
 secret. Run `supabase status` to print the current values. Note that Android
 emulators reach the host at `10.0.2.2`, not `127.0.0.1`.
 
+#### On a phone: `.env.device.json`
+
+A physical phone can't use `127.0.0.1` either: it needs this machine's address
+on the Wi-Fi they share. `.env.device.json` (gitignored) holds it, and
+`scripts/device-env.sh` writes it from the current address and the running
+stack's key, keeping any other fields:
+
+```bash
+./scripts/device-env.sh            # after switching networks; needs `supabase start`
+./scripts/device-env.sh --check    # is the file still current? changes nothing
+flutter run --flavor local --dart-define-from-file=.env.device.json
+```
+
+The address changes with the network and the router's lease, and the URL is
+compiled in, so update the file and rebuild whenever the phone can't reach the
+stack. The script warns when the stack doesn't answer at the new address (on a
+Mac, usually the firewall).
+
 ### Screenshots and flows with Playwright
 
 `scripts/web-shot.mjs` serves `build/web`, signs in as `a@a.com` through the

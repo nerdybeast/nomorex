@@ -10,6 +10,7 @@ import 'package:nomorex/features/ai/providers/ai_import_gate_provider.dart';
 import 'package:nomorex/features/ai/providers/ai_import_history_provider.dart';
 import 'package:nomorex/features/ai/providers/ai_import_intake_provider.dart';
 import 'package:nomorex/features/ai/screens/ai_import_screen.dart';
+import 'package:nomorex/features/ai/core/ai_provider.dart';
 import 'package:nomorex/features/ai/utils/import_file_check.dart';
 import 'package:nomorex/features/ai/utils/import_file_picker.dart';
 import 'package:nomorex/features/auth/providers/auth_provider.dart';
@@ -24,8 +25,13 @@ const _limits = AiImportLimits(maxImages: 8, maxPdfPages: 10, maxImageBytes: 700
 
 final _pngBytes = img.encodePng(img.Image(width: 4, height: 4));
 ImportPage _image() => ImportPage(type: ImportFileType.png, bytes: _pngBytes);
-ImportPage _pdf({String? name, int? pages}) =>
-    ImportPage(type: ImportFileType.pdf, bytes: Uint8List.fromList('%PDF-1.7'.codeUnits), name: name, pdfPages: pages);
+ImportPage _pdf({String? name, int? pages, int? textChars}) => ImportPage(
+  type: ImportFileType.pdf,
+  bytes: Uint8List.fromList('%PDF-1.7'.codeUnits),
+  name: name,
+  pdfPages: pages,
+  pdfTextChars: textChars,
+);
 
 class _FakePicker implements ImportFilePicker {
   _FakePicker({this.canTakePhoto = false});
@@ -61,14 +67,19 @@ class _StubIntake extends AiImportIntakeNotifier {
   Future<void> submit({String? requestedType}) async => submits();
 }
 
-Future<_StubIntake> _pump(WidgetTester tester, ImportIntakeState initial, {bool canTakePhoto = false}) async {
+Future<_StubIntake> _pump(
+  WidgetTester tester,
+  ImportIntakeState initial, {
+  bool canTakePhoto = false,
+  Map<CloudAiProvider, String>? keys,
+}) async {
   final intake = _StubIntake(initial);
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
         currentAuthUserProvider.overrideWithValue(null),
         aiImportLimitsProvider.overrideWith((ref) async => _limits),
-        ...aiDeviceOverrides(),
+        ...aiDeviceOverrides(keys: keys == null ? null : FakeAiKeyStore(keys: keys)),
         importFilePickerProvider.overrideWithValue(_FakePicker(canTakePhoto: canTakePhoto)),
         aiImportIntakeProvider.overrideWith(() => intake),
         aiImportHistoryProvider.overrideWith(_StubHistory.new),
@@ -149,12 +160,36 @@ void main() {
     expect(_enabled(tester, 'ai_import_add_more'), isFalse);
   });
 
-  testWidgets('warns that PDFs over 10 pages may not be read in full, and still imports them', (tester) async {
+  testWidgets('warns that PDFs over 10 pages may be too much for one go, and still imports them', (tester) async {
     await _pump(tester, ImportIntakeState(pages: [_pdf(name: 'a.pdf', pages: 6), _pdf(name: 'b.pdf', pages: 5)]));
 
     expect(find.byKey(const Key('ai_import_long_pdf_warning')), findsOneWidget);
-    expect(find.textContaining('the entire program may not be read'), findsOneWidget);
+    expect(find.textContaining('Over 10 pages, so it may be too much to import in one go'), findsOneWidget);
     expect(_enabled(tester, 'ai_import_upload'), isTrue);
+  });
+
+  testWidgets('warns about a short PDF with a lot of program in it, which is read in parts', (tester) async {
+    await _pump(tester, ImportIntakeState(pages: [_pdf(name: 'a.pdf', pages: 3, textChars: kDenseImportTextChars + 1)]));
+    expect(
+      find.textContaining("There's a lot of program in this file, so it may be read a few weeks at a time"),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets("with the lifter's own key, says a long program is read a few weeks at a time", (tester) async {
+    SharedPreferences.setMockInitialValues({'ai_cloud_provider': 'gemini'});
+    await _pump(
+      tester,
+      ImportIntakeState(pages: [_pdf(name: 'a.pdf', pages: 3, textChars: kDenseImportTextChars + 1)]),
+      keys: {CloudAiProvider.gemini: 'AIza-test'},
+    );
+    await tester.pump();
+    expect(find.textContaining('may be read a few weeks at a time'), findsOneWidget);
+  });
+
+  testWidgets('no warning for a short PDF with little text', (tester) async {
+    await _pump(tester, ImportIntakeState(pages: [_pdf(name: 'a.pdf', pages: 3, textChars: 2000)]));
+    expect(find.byKey(const Key('ai_import_long_pdf_warning')), findsNothing);
   });
 
   testWidgets('no length warning at 10 pages', (tester) async {

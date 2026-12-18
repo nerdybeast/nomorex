@@ -182,7 +182,7 @@ void main() {
       await serverChanges(tester, [testJob('a', 'failed', failureCode: 'timeout')]);
       await tester.pumpAndSettle();
 
-      expect(find.textContaining('An import failed. Reading the files took too long.'), findsOneWidget);
+      expect(find.textContaining('An import failed. There was too much in these files to import in one go.'), findsOneWidget);
       await tester.tap(find.descendant(of: find.byType(SnackBar), matching: find.text('View')));
       expect(navigatedTo, ['/shell/home']);
     });

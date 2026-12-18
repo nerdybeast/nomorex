@@ -161,4 +161,153 @@ void main() {
     await expectLater(run(ai, files: [jpeg, pdf('')]), throwsA(isA<ImportFileRejected>()));
     expect(requests, isEmpty);
   });
+
+  group('a program too long for one reply', () {
+    /// One part's reply: [first] to [last] as weekday weeks with one exercise.
+    String weeksReply(int first, int last, {String? title}) => jsonEncode({
+      'type': 'program',
+      'title': ?title,
+      'weeks': [
+        for (var w = first; w <= last; w++)
+          {
+            'label': 'Week $w',
+            'days': [
+              {
+                'weekday': 'monday',
+                'exercises': [
+                  {
+                    'name': 'Back Squat',
+                    'prescriptions': [
+                      {'sets': 3, 'reps': 5, 'percent': 70 + w},
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+      ],
+      'unstructured': [
+        {'location': 'Week $first', 'originalText': 'part $first'},
+      ],
+    });
+
+    String system(ModelRequest req) => req.messages.firstWhere((m) => m.role == Role.system).content.single.text!;
+    String prompt(ModelRequest req) => req.messages.firstWhere((m) => m.role == Role.user).content.last.text!;
+    bool isPlan(ModelRequest req) => system(req) == kImportPlanPrompt;
+
+    /// Which weeks a part asked for, from its instructions.
+    (int, int) weeksAsked(ModelRequest req) {
+      final m = RegExp(r'Transcribe only weeks? (\d+)(?: to (\d+))?').firstMatch(prompt(req))!;
+      return (int.parse(m[1]!), int.parse(m[2] ?? m[1]!));
+    }
+
+    final dense = pdf('1 0 obj << /Length 9000 >> stream\nBT (${'x' * (kDenseImportTextChars + 1)}) Tj ET\nendstream\n');
+
+    test('dense PDF text is read in parts from the start, and the parts are joined in order', () async {
+      final (ai, requests) = fakeAi((req) async {
+        if (isPlan(req)) return answer('{"type": "program", "weeks": 6, "exercises": 300}');
+        final (first, last) = weeksAsked(req);
+        return answer(weeksReply(first, last, title: first == 1 ? 'Raw Yoke' : 'ignored'));
+      });
+      final out = await run(ai, files: [dense]);
+
+      expect(out, isA<ImportRunOk>());
+      final result = (out as ImportRunOk).result;
+      expect(result['title'], 'Raw Yoke');
+      final weeks = (result['weeks'] as List).cast<Map<String, Object?>>();
+      expect(weeks.map((w) => w['label']), ['Week 1', 'Week 2', 'Week 3', 'Week 4', 'Week 5', 'Week 6']);
+      expect((result['unstructured'] as List).map((u) => (u as Map)['originalText']), ['part 1', 'part 4']);
+
+      // 300 exercises over 6 weeks is 3,000 tokens a week, so three weeks to a part.
+      expect(isPlan(requests.first), isTrue);
+      expect(requests.first.config, {'maxTokens': 300});
+      expect(requests.skip(1).map(weeksAsked), [(1, 3), (4, 6)]);
+      expect(prompt(requests[1]), isNot(contains('Omit "title"')));
+      expect(prompt(requests[2]), contains('Omit "title"'));
+      expect(out.usage?.outputTokens, 150, reason: 'every call counted');
+    });
+
+    test('a reply that runs out is read again in parts', () async {
+      final (ai, requests) = fakeAi((req) async {
+        if (isPlan(req)) return answer('{"type": "program", "weeks": 2}');
+        if (!prompt(req).contains('read in parts')) return answer('{"weeks": [', FinishReason.length);
+        final (first, last) = weeksAsked(req);
+        return answer(weeksReply(first, last));
+      });
+      final out = await run(ai);
+      expect(out, isA<ImportRunOk>());
+      expect(((out as ImportRunOk).result['weeks'] as List), hasLength(2));
+      expect(requests, hasLength(3), reason: 'the whole, the plan, then one part of both weeks');
+    });
+
+    test('a part that runs out is split in two', () async {
+      final (ai, requests) = fakeAi((req) async {
+        if (isPlan(req)) return answer('{"type": "program", "weeks": 4, "exercises": 40}');
+        final (first, last) = weeksAsked(req);
+        if (last - first > 1) return answer('{"weeks": [', FinishReason.length);
+        return answer(weeksReply(first, last));
+      });
+      final out = await run(ai, files: [dense]);
+      expect(out, isA<ImportRunOk>());
+      expect(requests.skip(1).map(weeksAsked), [(1, 4), (1, 2), (3, 4)]);
+      expect(((out as ImportRunOk).result['weeks'] as List), hasLength(4));
+    });
+
+    test('a single week that runs out is too much to import', () async {
+      final (ai, _) = fakeAi((req) async {
+        if (isPlan(req)) return answer('{"type": "program", "weeks": 2, "exercises": 10}');
+        return answer('{"weeks": [', FinishReason.length);
+      });
+      expect(await run(ai, files: [dense]), isA<ImportRunCutOff>());
+    });
+
+    test('a cut-off reply with no weeks to split is still cut off', () async {
+      final (ai, requests) = fakeAi((req) async {
+        if (isPlan(req)) return answer('{"type": "workout", "weeks": 1}');
+        return answer('{"weeks": [', FinishReason.length);
+      });
+      expect(await run(ai), isA<ImportRunCutOff>());
+      expect(requests, hasLength(2));
+    });
+
+    test('a part that is not JSON makes the answer unreadable', () async {
+      final (ai, _) = fakeAi((req) async {
+        if (isPlan(req)) return answer('{"type": "program", "weeks": 2, "exercises": 10}');
+        return answer('Sorry.');
+      });
+      expect(await run(ai, files: [dense]), isA<ImportRunInvalidOutput>());
+    });
+
+    test('a file the lifter says is a workout is never read in parts', () async {
+      final (ai, requests) = fakeAi((_) async => answer('{"weeks": [', FinishReason.length));
+      expect(await run(ai, files: [dense], type: ImportType.workout), isA<ImportRunCutOff>());
+      expect(requests, hasLength(1));
+    });
+
+    test('stops at the call cap rather than splitting forever', () async {
+      final (ai, requests) = fakeAi((req) async {
+        if (isPlan(req)) return answer('{"type": "program", "weeks": 40, "exercises": 40}');
+        final (first, last) = weeksAsked(req);
+        if (first != last) return answer('{"weeks": [', FinishReason.length);
+        return answer(weeksReply(first, last));
+      });
+      expect(await run(ai, files: [dense]), isA<ImportRunCutOff>());
+      expect(requests.length, lessThanOrEqualTo(kMaxImportCalls));
+    });
+  });
+
+  test('joinImportParts keeps the first title and handwriting from any part', () {
+    final joined = joinImportParts([
+      {'title': 'A', 'description': 'd', 'weeks': [1], 'unstructured': ['u1']},
+      {'title': 'B', 'handwritten': true, 'weeks': [2, 3]},
+    ]);
+    expect(joined, {
+      'type': 'program',
+      'title': 'A',
+      'description': 'd',
+      'handwritten': true,
+      'weeks': [1, 2, 3],
+      'unstructured': ['u1'],
+    });
+  });
 }

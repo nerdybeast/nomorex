@@ -47,6 +47,14 @@ void main() {
       expect(dead.canDiscard, isFalse, reason: 'still processing on the server until the sweep');
     });
 
+    test("a run with the lifter's own key has 20 minutes, since a long program is read in parts", () {
+      final reading = testJob('a', 'processing', provider: 'anthropic', age: const Duration(minutes: 19));
+      final dead = testJob('b', 'processing', provider: 'gemini', age: const Duration(minutes: 21));
+      expect(kOwnKeyMaxJobSeconds, 1200, reason: 'ai_import_run_deadline() on the server');
+      expect(reading.state(now, 180), AiImportJobState.processing);
+      expect(dead.state(now, 180), AiImportJobState.failed);
+    });
+
     test('finished-with jobs are not shown', () {
       for (final status in ['accepted', 'discarded', 'replaced']) {
         expect(testJob('x', status).state(now, 180), isNull, reason: status);

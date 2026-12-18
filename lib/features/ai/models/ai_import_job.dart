@@ -3,6 +3,11 @@
 /// as failed, because its worker is dead even if the sweep hasn't marked it.
 enum AiImportJobState { processing, ready, failed }
 
+/// How long a run with the lifter's own key may stay `processing` before it
+/// counts as dead. The server's `ai_import_run_deadline()` uses the same 20
+/// minutes, and the app's read gives up before it (`AiImportRunsNotifier`).
+const kOwnKeyMaxJobSeconds = 1200;
+
 /// One row of `ai_import_jobs`: a single AI run over an import's files.
 /// The extracted result lives in `ai_import_results`, read only on review.
 class AiImportJob {
@@ -95,8 +100,11 @@ class AiImportJob {
   /// `workout` or `program`: what the user asked for, else what was found.
   String? get type => requestedType ?? detectedType;
 
-  /// When a processing job is treated as dead.
-  DateTime deadline(int maxJobSeconds) => startedAt.add(Duration(seconds: maxJobSeconds));
+  /// When a processing job is treated as dead: [maxJobSeconds] for a hosted
+  /// run, [kOwnKeyMaxJobSeconds] for one read in the app, which can read a
+  /// long program in parts. Matches `ai_import_run_deadline()` on the server.
+  DateTime deadline(int maxJobSeconds) =>
+      startedAt.add(Duration(seconds: provider == 'hosted' ? maxJobSeconds : kOwnKeyMaxJobSeconds));
 
   /// Still processing, but past the longest possible run.
   bool isStale(DateTime now, int maxJobSeconds) => status == 'processing' && !now.isBefore(deadline(maxJobSeconds));
@@ -121,7 +129,7 @@ class AiImportJob {
       'no_workout_found' => "We couldn't find a workout or program in those files.",
       'invalid_file' => "One of the files wasn't a JPEG, PNG, WebP or PDF, or was over the size limit.",
       'unreadable_file' => "The files couldn't be read. A password-protected PDF can't be imported.",
-      'timeout' => 'Reading the files took too long. Try fewer pages.',
+      'timeout' => 'There was too much in these files to import in one go. Split the file and import a few weeks at a time.',
       'model_error' => 'The AI service was unavailable. Try again later.',
       'key_refused' => "${_providerLabel ?? 'Your AI'} didn't accept your key. Check it in AI assistant settings.",
       'quota' => 'Your ${_providerLabel ?? 'AI'} account is out of credit or over its usage limit.',
