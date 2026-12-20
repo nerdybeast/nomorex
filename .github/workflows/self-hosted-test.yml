@@ -29,10 +29,11 @@ jobs:
         run: |
           echo "**App version:** \`${{ needs.version.outputs.semver }}\` (build ${{ needs.version.outputs.build-name }}+${{ needs.version.outputs.build-number }})" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Install xz-utils
-        run: sudo apt-get update && sudo apt-get install -y xz-utils
-
+      # The runner image already has the pinned Flutter where flutter-action
+      # looks for it, so skip the cache restore that would download it again.
       - uses: ./.github/actions/setup-flutter
+        with:
+          cache: false
 
       - name: Install dependencies
         run: flutter pub get
@@ -65,10 +66,11 @@ jobs:
         run: |
           echo "**App version:** \`${{ needs.version.outputs.semver }}\` (build ${{ needs.version.outputs.build-name }}+${{ needs.version.outputs.build-number }})" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Install xz-utils
-        run: sudo apt-get update && sudo apt-get install -y xz-utils
-
+      # The runner image already has the pinned Flutter where flutter-action
+      # looks for it, so skip the cache restore that would download it again.
       - uses: ./.github/actions/setup-flutter
+        with:
+          cache: false
 
       - name: Install dependencies
         run: flutter pub get
