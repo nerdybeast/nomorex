@@ -1,6 +1,15 @@
 name: Set up Flutter
 description: Installs the Flutter version this repo is pinned to. Every workflow uses this, so the version lives here only.
 
+inputs:
+  cache:
+    description: >-
+      Restore and save the Flutter SDK and pub cache with actions/cache. The
+      self-hosted arc-runner-set passes false: its image (nerdybeast/nomorex-arc-runner)
+      already has this Flutter, and a cache restore would download a second copy over it.
+    required: false
+    default: 'true'
+
 runs:
   using: composite
   steps:
@@ -14,4 +23,4 @@ runs:
         # this line for the cloud sessions, so keep the key and format.
         flutter-version: 3.50.1
         channel: stable
-        cache: true
+        cache: ${{ inputs.cache }}
