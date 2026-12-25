@@ -12,7 +12,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'ai_fakes.dart';
 
 ProviderContainer containerWith(FakeAiKeyStore store) {
-  final container = ProviderContainer(overrides: [aiKeyStoreProvider.overrideWithValue(store)]);
+  final container = ProviderContainer(overrides: aiDeviceOverrides(keys: store));
   addTearDown(container.dispose);
   return container;
 }
