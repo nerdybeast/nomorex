@@ -37,6 +37,7 @@ import 'features/workouts/screens/new_workout_screen.dart';
 import 'features/workouts/screens/edit_workout_screen.dart';
 import 'features/workouts/screens/workout_detail_screen.dart';
 import 'features/workouts/screens/finish_workout_screen.dart';
+import 'features/workouts/screens/focus_workout_screen.dart';
 import 'features/workouts/screens/workout_history_screen.dart';
 import 'features/workouts/screens/workout_session_screen.dart';
 import 'features/community/models/community_tab_request.dart';
@@ -96,7 +97,13 @@ GoRouter router(Ref ref) {
         builder: (_, _) => const LoginScreen(),
       ),
       ...legacyTrainingRedirects,
-      // Every signed-in page. On wide layouts AppFrame keeps the sidebar
+      // Focus mode fills the screen at every width, so it's the one signed-in
+      // page outside the ShellRoute (and its sidebar).
+      GoRoute(
+        path: '/workouts/:id/focus',
+        builder: (_, state) => FocusWorkoutScreen(workoutId: state.pathParameters['id']!),
+      ),
+      // Every other signed-in page. On wide layouts AppFrame keeps the sidebar
       // beside whichever of them is showing; on a phone it adds nothing.
       ShellRoute(
         builder: (context, state, child) => AppFrame(location: state.uri.path, child: child),

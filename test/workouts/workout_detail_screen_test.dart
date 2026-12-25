@@ -910,28 +910,54 @@ void main() {
       final line = find.byKey(const Key('exercise_one_rep_max_change'));
       expect(line, findsOneWidget);
       final text = tester.widget<Text>(line).textSpan!.toPlainText();
-      expect(text, startsWith('1RM 220 lbs / 100 kg · +22 lbs / +10 kg since Aug 3'));
+      expect(text, startsWith('+22 lbs / +10 kg since Aug 3'));
+      expect(find.text('Your 1RM'), findsOneWidget);
+      expect(tester.widget<Text>(find.byKey(const Key('exercise_one_rep_max_weight'))).data, '220 lbs / 100 kg');
     });
 
     testWidgets('the same 1RM says so', (tester) async {
       await pumpDetailScreen(tester, workout: _workoutWithPercentageSet(), finishedSiblings: [lastTime(oneRmKg: 100)]);
       final text = tester.widget<Text>(find.byKey(const Key('exercise_one_rep_max_change'))).textSpan!.toPlainText();
-      expect(text, startsWith('1RM 220 lbs / 100 kg · same as Aug 3'));
+      expect(text, startsWith('Same as Aug 3'));
     });
 
     testWidgets('no line the first time, or when last time stored no 1RM, or on a finished session', (tester) async {
       await pumpDetailScreen(tester, workout: _workoutWithPercentageSet());
       expect(find.byKey(const Key('exercise_one_rep_max_change')), findsNothing);
+      expect(find.text('Your 1RM'), findsOneWidget, reason: 'the 1RM itself still shows');
 
+      // A fresh ProviderScope each time: a re-pump keeps the first stubs.
+      await tester.pumpWidget(const SizedBox());
       await pumpDetailScreen(tester, workout: _workoutWithPercentageSet(), finishedSiblings: [lastTime()]);
       expect(find.byKey(const Key('exercise_one_rep_max_change')), findsNothing);
 
+      await tester.pumpWidget(const SizedBox());
       await pumpDetailScreen(
         tester,
         workout: _workoutWithPercentageSet(status: 'finished', startedAt: DateTime(2026, 8, 10, 10), finishedAt: DateTime(2026, 8, 10, 11)),
         finishedSiblings: [lastTime(oneRmKg: 90)],
       );
+      expect(find.text('Your 1RM'), findsNothing, reason: "today's 1RM isn't the one it was lifted from");
       expect(find.byKey(const Key('exercise_one_rep_max_change')), findsNothing);
     });
+  });
+
+  testWidgets('focus mode is offered only while the workout is running or paused', (tester) async {
+    final button = find.byKey(const Key('workout_focus_mode'));
+    final started = DateTime.now().subtract(const Duration(minutes: 5));
+    await pumpDetailScreen(tester, workout: _workoutWithPercentageSet());
+    expect(button, findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    await pumpDetailScreen(
+      tester,
+      workout: _workoutWithPercentageSet(status: 'paused', startedAt: started, pausedAt: DateTime.now()),
+    );
+    expect(button, findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await pumpDetailScreen(
+      tester,
+      workout: _workoutWithPercentageSet(status: 'finished', startedAt: started, finishedAt: DateTime.now()),
+    );
+    expect(button, findsNothing);
   });
 }

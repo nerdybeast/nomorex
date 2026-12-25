@@ -175,6 +175,10 @@ class NomorexTokens extends ThemeExtension<NomorexTokens> {
     required this.stepperValue,
     required this.stat,
     required this.timer,
+    required this.focusReps,
+    required this.focusLoad,
+    required this.focusRepsWide,
+    required this.focusLoadWide,
     required this.stepperValueDecoration,
     required this.stepperDecrementStyle,
     required this.stepperIncrementStyle,
@@ -221,6 +225,13 @@ class NomorexTokens extends ThemeExtension<NomorexTokens> {
   /// a scaled timer from re-fitting every second.
   final TextStyle timer;
 
+  /// Focus mode's one set, read from across the gym: Inter 48/600 tabular
+  /// reps beside a mono 48 load on a phone, 64 from 600px up.
+  final TextStyle focusReps;
+  final TextStyle focusLoad;
+  final TextStyle focusRepsWide;
+  final TextStyle focusLoadWide;
+
   /// Shared [NumberStepperField] chrome so every stepper looks the same.
   final InputDecoration stepperValueDecoration;
   final ButtonStyle stepperDecrementStyle;
@@ -265,6 +276,10 @@ class NomorexTokens extends ThemeExtension<NomorexTokens> {
     TextStyle? stepperValue,
     TextStyle? stat,
     TextStyle? timer,
+    TextStyle? focusReps,
+    TextStyle? focusLoad,
+    TextStyle? focusRepsWide,
+    TextStyle? focusLoadWide,
     InputDecoration? stepperValueDecoration,
     ButtonStyle? stepperDecrementStyle,
     ButtonStyle? stepperIncrementStyle,
@@ -284,6 +299,10 @@ class NomorexTokens extends ThemeExtension<NomorexTokens> {
       stepperValue: stepperValue ?? this.stepperValue,
       stat: stat ?? this.stat,
       timer: timer ?? this.timer,
+      focusReps: focusReps ?? this.focusReps,
+      focusLoad: focusLoad ?? this.focusLoad,
+      focusRepsWide: focusRepsWide ?? this.focusRepsWide,
+      focusLoadWide: focusLoadWide ?? this.focusLoadWide,
       stepperValueDecoration: stepperValueDecoration ?? this.stepperValueDecoration,
       stepperDecrementStyle: stepperDecrementStyle ?? this.stepperDecrementStyle,
       stepperIncrementStyle: stepperIncrementStyle ?? this.stepperIncrementStyle,
@@ -759,6 +778,12 @@ abstract final class AppTheme {
               .copyWith(fontFeatures: _tabular),
           timer: _inter(40, 48, FontWeight.w600, letterSpacing: -0.8, color: p.fg1)
               .copyWith(fontFeatures: _tabular),
+          focusReps: _inter(48, 56, FontWeight.w600, letterSpacing: -0.96, color: p.fg1)
+              .copyWith(fontFeatures: _tabular),
+          focusLoad: _mono(48, 56, letterSpacing: -1.4).copyWith(wordSpacing: -14),
+          focusRepsWide: _inter(64, 72, FontWeight.w600, letterSpacing: -1.28, color: p.fg1)
+              .copyWith(fontFeatures: _tabular),
+          focusLoadWide: _mono(64, 72, letterSpacing: -1.9).copyWith(wordSpacing: -19),
           stepperValueDecoration: const InputDecoration(
             border: InputBorder.none,
             enabledBorder: InputBorder.none,

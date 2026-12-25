@@ -69,6 +69,7 @@ class AppConstants {
   static String routeWorkoutSession(String id) => '/workouts/$id/session';
   static String routeWorkoutEdit(String id) => '/workouts/$id/edit';
   static String routeWorkoutFinish(String id) => '/workouts/$id/finish';
+  static String routeWorkoutFocus(String id) => '/workouts/$id/focus';
   static const String routeWorkoutHistory = '/workouts/history';
   static String routeWorkoutHistoryFiltered(String groupId) =>
       '$routeWorkoutHistory?groupId=$groupId';
