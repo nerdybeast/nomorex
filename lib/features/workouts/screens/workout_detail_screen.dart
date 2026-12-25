@@ -1,9 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/utils/distance_converter.dart';
-import '../../../core/utils/weight_converter.dart';
 import '../utils/one_rep_max_change.dart';
-import 'package:intl/intl.dart';
 import 'package:go_router/go_router.dart';
 import '../../../shared/widgets/rpe_info_sheet.dart';
 import '../../../shared/widgets/set_type_header.dart';
@@ -25,11 +23,14 @@ import '../providers/workout_detail_provider.dart';
 import '../providers/workout_group_history_provider.dart';
 import '../providers/workouts_provider.dart';
 import '../utils/can_archive_workout.dart';
+import '../utils/focus_sequence.dart';
 import '../utils/set_resolver.dart';
 import '../utils/set_result.dart';
 import '../../../shared/models/one_rep_max.dart';
 import '../widgets/elapsed_timer.dart';
+import '../widgets/live_dot.dart';
 import '../widgets/live_set_row.dart';
+import '../widgets/exercise_max_row.dart';
 import '../../../shared/widgets/responsive_layout.dart';
 import '../../shell/widgets/breadcrumb_title.dart';
 import '../../../shared/widgets/load_failure.dart';
@@ -66,6 +67,8 @@ class WorkoutDetailScreen extends ConsumerWidget {
       appBar: AppBar(
         title: BreadcrumbTitle(title: 'Workout', current: workout?.title),
         actions: [
+          if (workout != null && _isStarted(workout) && focusSets(workout).isNotEmpty)
+            _FocusModeButton(onPressed: () => context.push(AppConstants.routeWorkoutFocus(workoutId))),
           if (showEditIcon)
             IconButton(
               tooltip: 'Edit workout',
@@ -147,7 +150,8 @@ class WorkoutDetailScreen extends ConsumerWidget {
                   byExerciseName: maxesByName,
                 ),
                 unit: unit,
-                interactive: workout.status == 'in_progress' || workout.status == 'paused',
+                interactive: _isStarted(workout),
+                showOneRepMax: workout.status != 'finished',
                 onLog: (setId, logged) async {
                   try {
                     await applyLoggedSet(notifier, setId, logged);
@@ -160,7 +164,7 @@ class WorkoutDetailScreen extends ConsumerWidget {
                   }
                 },
               ),
-            if (workout.status == 'in_progress' || workout.status == 'paused') ...[
+            if (_isStarted(workout)) ...[
               const SizedBox(height: 16),
               _StatusActions(
                 workout: workout,
@@ -171,6 +175,37 @@ class WorkoutDetailScreen extends ConsumerWidget {
             ],
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// Running or paused: sets can be logged.
+bool _isStarted(Workout workout) => workout.status == 'in_progress' || workout.status == 'paused';
+
+/// Opens focus mode. In the app bar rather than the page, so it's there
+/// however far down the list the lifter is.
+class _FocusModeButton extends StatelessWidget {
+  const _FocusModeButton({required this.onPressed});
+
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = NomorexTokens.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(right: 12),
+      child: FilledButton.icon(
+        key: const Key('workout_focus_mode'),
+        style: tokens.secondaryButtonStyle.copyWith(
+          minimumSize: const WidgetStatePropertyAll(Size(0, NomorexSizes.controlHeight)),
+          padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 12)),
+          textStyle: WidgetStatePropertyAll(tokens.buttonSmall),
+          tapTargetSize: MaterialTapTargetSize.padded,
+        ),
+        onPressed: onPressed,
+        icon: const Icon(Icons.center_focus_strong_outlined, size: 18),
+        label: const Text('Focus mode'),
       ),
     );
   }
@@ -203,17 +238,7 @@ class _StatusSection extends StatelessWidget {
             // State line: the live dot is the only orange here.
             Row(
               children: [
-                Container(
-                  width: 8,
-                  height: 8,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: isLive ? palette.primary : palette.fg3,
-                    boxShadow: isLive
-                        ? [BoxShadow(color: palette.primarySubtle, spreadRadius: 3)]
-                        : null,
-                  ),
-                ),
+                LiveDot(isLive: isLive),
                 const SizedBox(width: 8),
                 Text(
                   isLive ? 'In progress' : 'Paused',
@@ -462,10 +487,15 @@ class _ExerciseCard extends StatelessWidget {
     this.oneRepMaxChange,
     required this.unit,
     required this.interactive,
+    required this.showOneRepMax,
     required this.onLog,
   });
 
   final WorkoutExercise exercise;
+
+  /// Whether to show the lifter's 1RM. Not on a finished session: today's
+  /// 1RM isn't the one its loads came from.
+  final bool showOneRepMax;
 
   /// How this exercise's 1RM moved since the workout was last finished;
   /// null hides the line.
@@ -489,6 +519,9 @@ class _ExerciseCard extends StatelessWidget {
     final counted = countedSets(exercise.sets, (s) => s.setType);
     final done = counted.where((s) => s.isDone).length;
     final skipped = counted.where((s) => s.isSkipped).length;
+    final oneRepMax = showOneRepMax
+        ? exerciseOneRepMax(exercise, byExerciseId: oneRepMaxes, byExerciseName: oneRepMaxesByName)
+        : null;
     // One list container per exercise: a bg-0 header (name, notes, a mono
     // "2/4 sets" count) over one row per set.
     return ListGroup(
@@ -512,7 +545,6 @@ class _ExerciseCard extends StatelessWidget {
                         notes,
                         style: theme.textTheme.bodySmall?.copyWith(color: tokens.fg3),
                       ),
-                    if (oneRepMaxChange case final change?) _OneRepMaxChangeLine(change: change, unit: unit),
                   ],
                 ),
               ),
@@ -527,7 +559,16 @@ class _ExerciseCard extends StatelessWidget {
       ),
       // A WARM-UP / WORKING / COOL-DOWN header above each run of one type,
       // so every row's reps line up; none when all sets are working sets.
-      children: withSetTypeHeaders(exercise.sets, typeOf: (s) => s.setType, row: (s) => _setTile(s, _setLabel(s))),
+      children: [
+        if (oneRepMax != null)
+          ExerciseMaxRow(
+            key: ValueKey('exercise_one_rep_max_${exercise.id}'),
+            oneRepMax: oneRepMax,
+            unit: unit,
+            change: oneRepMaxChange,
+          ),
+        ...withSetTypeHeaders(exercise.sets, typeOf: (s) => s.setType, row: (s) => _setTile(s, _setLabel(s))),
+      ],
     );
   }
 
@@ -543,16 +584,18 @@ class _ExerciseCard extends StatelessWidget {
   Widget _setTile(WorkoutSet s, String label) {
     final basisId = resolveBasisExerciseId(s, exercise);
     final basisName = s.basisExerciseName ?? exercise.exerciseName;
+    final oneRepMax = lookupOneRepMax(
+      basisExerciseId: basisId,
+      basisExerciseName: basisName,
+      byExerciseId: oneRepMaxes,
+      byExerciseName: oneRepMaxesByName,
+    );
     return _SetTile(
       set: s,
       basisExerciseId: basisId,
       basisExerciseName: basisName,
-      oneRepMax: lookupOneRepMax(
-        basisExerciseId: basisId,
-        basisExerciseName: basisName,
-        byExerciseId: oneRepMaxes,
-        byExerciseName: oneRepMaxesByName,
-      ),
+      oneRepMax: oneRepMax,
+      lastUsedKg: lastUsedWeightKg(s, exercise, prescribedWeightKg(s, oneRepMax)),
       unit: unit,
       exerciseDistanceUnit: exercise.distanceUnit,
       interactive: interactive,
@@ -569,6 +612,7 @@ class _SetTile extends ConsumerWidget {
     required this.basisExerciseId,
     required this.basisExerciseName,
     required this.oneRepMax,
+    this.lastUsedKg,
     required this.unit,
     this.exerciseDistanceUnit,
     required this.interactive,
@@ -585,6 +629,9 @@ class _SetTile extends ConsumerWidget {
   /// else and the basis is one of that owner's custom exercises.
   final String basisExerciseName;
   final OneRepMax? oneRepMax;
+
+  /// Where the log sheet starts a set with no prescribed load.
+  final double? lastUsedKg;
   final String unit;
 
   /// The distance unit the exercise pins (an erg), or null for the lifter's.
@@ -629,6 +676,7 @@ class _SetTile extends ConsumerWidget {
                 unit: unit,
                 setLabel: setLabel,
                 prescribedKg: prescribedKg,
+                lastUsedKg: lastUsedKg,
                 distanceUnit: distanceUnit,
                 onLog: canLog ? (logged) => onLog!(set.id, logged) : null,
               )
@@ -655,50 +703,6 @@ class _WorkoutFacts extends StatelessWidget {
         SummaryInfoChip(Icons.list_alt_outlined, pluralize(workout.exercises.length, 'exercise')),
         SummaryInfoChip(Icons.update, 'Edited ${formatDate(workout.updatedAt)}'),
       ],
-    );
-  }
-}
-
-/// "1RM 110 kg · +10 kg since Dec 2" under an exercise's name: the 1RM its
-/// percentage sets resolve from today, against what it was the last time
-/// this workout was finished. A gain in the accent, a drop muted (a lower
-/// 1RM isn't a failure), no change said plainly.
-class _OneRepMaxChangeLine extends StatelessWidget {
-  const _OneRepMaxChangeLine({required this.change, required this.unit});
-
-  final OneRepMaxChange change;
-  final String unit;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = NomorexTokens.of(context);
-    final p = tokens.palette;
-    final base = Theme.of(context).textTheme.bodySmall!.copyWith(color: p.fg2);
-    final since = change.since.toLocal();
-    final day = since.year == DateTime.now().year ? DateFormat.MMMd().format(since) : formatDate(since);
-    final oneRm = formatResolvedWeight(change.now.kg, unit, estimated: change.now.isEstimated);
-    return Padding(
-      padding: const EdgeInsets.only(top: 2),
-      child: Text.rich(
-        key: const Key('exercise_one_rep_max_change'),
-        TextSpan(
-          style: base,
-          children: [
-            TextSpan(text: '1RM $oneRm · '),
-            if (change.isSame)
-              TextSpan(text: 'same as $day')
-            else ...[
-              TextSpan(
-                text: formatWeightChangeForPreference(change.deltaKg, unit),
-                style: change.deltaKg > 0
-                    ? base.copyWith(color: p.primaryText, fontWeight: FontWeight.w600)
-                    : base.copyWith(color: p.fg3),
-              ),
-              TextSpan(text: ' since $day'),
-            ],
-          ],
-        ),
-      ),
     );
   }
 }

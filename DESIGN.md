@@ -120,6 +120,34 @@ typography:
     lineHeight: "48px"
     letterSpacing: "-0.8px"
     fontFeature: "tnum"
+  focus-reps:
+    fontFamily: "Inter"
+    fontSize: "48px"
+    fontWeight: 600
+    lineHeight: "56px"
+    letterSpacing: "-0.96px"
+    fontFeature: "tnum"
+  focus-load:
+    fontFamily: "JetBrains Mono"
+    fontSize: "48px"
+    fontWeight: 500
+    lineHeight: "56px"
+    letterSpacing: "-1.4px"
+    fontFeature: "tnum"
+  focus-reps-wide:
+    fontFamily: "Inter"
+    fontSize: "64px"
+    fontWeight: 600
+    lineHeight: "72px"
+    letterSpacing: "-1.28px"
+    fontFeature: "tnum"
+  focus-load-wide:
+    fontFamily: "JetBrains Mono"
+    fontSize: "64px"
+    fontWeight: 500
+    lineHeight: "72px"
+    letterSpacing: "-1.9px"
+    fontFeature: "tnum"
   weight:
     fontFamily: "JetBrains Mono"
     fontSize: "14px"
@@ -336,6 +364,7 @@ Near-neutral grays with a single toned-down orange and two information hues that
 - **Weight / Weight md / Weight lg** (JetBrains Mono 500, 14 / 16 / 20, tabular): a load inline, in a PR row, on its own. **Weight sm** (12) for a secondary number beside a weight ("e1RM 112.5"); **Weight xs** (11) for unit tags and chart axis labels.
 - **Eyebrow** (JetBrains Mono 500, 11/16, 0.66px tracking, upper-cased by the caller): list-group headers ("RECENT PRS"), the ARCHIVED pill.
 - **Stepper value / Stat / Timer** (Inter 600, 24 / 20 / 40, tabular): the number in every stepper, counts and durations in summaries, the running workout clock.
+- **Focus reps / Focus load** (Inter 600 and JetBrains Mono 500, 48/56 on a phone, 64/72 from 600px, tabular): focus mode's one set, and nothing else.
 
 ### Named Rules
 **The Theme Styles Only Rule.** Text takes a `TextTheme` or `NomorexTokens` style, optionally with `copyWith(color: …)`. No `TextStyle(fontSize: …)` at a call site: a new size is a new token.
@@ -451,6 +480,17 @@ A set on the workout screen reads the way the bar gets loaded (`SetPrescriptionL
 - **Checkbox:** a standalone 48px control before the main line, centered on it. Ticking marks the set done as prescribed. A done set dims its reps to `fg-2`; the load stays readable, never struck through.
 - **Log chip:** a compact secondary button (32px to look at, 48px to hit): "Log" in button-small `fg-2`, then what was logged in `weight-sm` ("3/3 · RPE 7", the weight on an open-load set). It opens one "Log set" sheet: Reps, the weight on an open-load set, and RPE behind "Add RPE", over Cancel and "Save and mark done". On a phone the chip ends the second line; from 520px it ends the main line. A finished session shows the logged values as plain `weight-sm` text.
 - **Run headers:** a mono eyebrow above each run of one type, never inside a row, so every row's reps line up. Community shows the same lines without the checkbox or chip.
+
+### Your 1RM Row
+The max an exercise's percentages come from, as its own row between the exercise's name and its first set, never a line of its description (`ExerciseMaxRow`): "Your 1RM" in 14/500 `fg-2` on the left, the weight in `weight-md` `fg-1` on the right with its " (est.)". Not blue, which is the load to lift. A basis on another lift names it ("Your Clean & Jerk 1RM"), and "+10 kg since Dec 2" sits under the label. At least 48px tall. With no 1RM there's no row, and a finished session never shows one. In focus mode the same row sits in its own `bg-1` box with a `border-default` edge.
+
+### Focus Mode
+A started workout one set at a time, full screen at every width (`FocusWorkoutScreen`). Top to bottom: exit, clock and pause; a progress bar with one piece per exercise, as wide as its share of the sets, `primary` for the current one and `fg-2` for the rest; the exercise's name, notes and 1RM; "Set 4 of 6" over the set numbers; the set in `focus-reps` and `focus-load`; the Next card; then Skip set and Log set, 52px tall.
+- **The middle stays empty.** It's kept for information to come, so nothing else moves in without a reason. Reps, weight and effort are entered in the log sheet, which "Log set" opens every time; its own button, "Log and next" or "Log and finish", is what saves and moves on.
+- **The accent means "this exercise is ending":** "Last set" in `primary-text`, and the Next card takes the `primary-subtle` wash and `primary-border` when a new exercise is next. Otherwise the card is plain `bg-1` with the weight change on the right ("+8 lbs", "Same weight").
+- **Nothing jumps:** the header keeps its height without a 1RM, and a long set shrinks to fit its line.
+- **Wide:** one 560px column, centered, with the buttons following the set. On a phone they stay at the bottom. With large text or on a phone on its side, the Next card scrolls with the set and only the buttons stay fixed.
+- **Failures** go above the buttons in `danger-text`, not in a snackbar, which would cover them.
 
 ### Cards / Containers
 - **Corner Style:** 10px.

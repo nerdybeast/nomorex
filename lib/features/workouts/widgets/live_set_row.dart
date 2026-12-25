@@ -256,11 +256,24 @@ String? loggedSummary(
 /// circle while pending, an orange-tinted one with the number once done, a
 /// dashed one when skipped. Decorative; the log chip carries the state for
 /// screen readers.
+///
+/// Focus mode's row of them is larger, shows a check on a done set, and rings
+/// the one on screen ([current]).
 class SetNumberBadge extends StatelessWidget {
-  const SetNumberBadge({super.key, required this.number, required this.status});
+  const SetNumberBadge({
+    super.key,
+    required this.number,
+    required this.status,
+    this.dimension = 28,
+    this.showCheck = false,
+    this.current = false,
+  });
 
   final int number;
   final SetStatus status;
+  final double dimension;
+  final bool showCheck;
+  final bool current;
 
   @override
   Widget build(BuildContext context) {
@@ -268,20 +281,22 @@ class SetNumberBadge extends StatelessWidget {
     final p = tokens.palette;
     final done = status == SetStatus.done;
     final skipped = status == SetStatus.skipped;
-    final text = Text(
-      '$number',
-      style: tokens.weightXs.copyWith(color: done ? p.primaryText : (skipped ? p.fg3 : p.fg2)),
-    );
+    final color = done ? p.primaryText : (current ? p.fg1 : (skipped ? p.fg3 : p.fg2));
+    final text = done && showCheck
+        ? Icon(Icons.check, size: 16, color: color)
+        : Text('$number', style: (dimension > 28 ? tokens.weightSm : tokens.weightXs).copyWith(color: color));
     return ExcludeSemantics(
       child: SizedBox.square(
-        dimension: 28,
-        child: skipped
+        dimension: dimension,
+        child: skipped && !current
             ? CustomPaint(painter: _DashedCircle(p.borderControl), child: Center(child: text))
             : DecoratedBox(
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   color: done ? p.primarySubtle : null,
-                  border: done ? null : Border.all(color: p.borderDefault),
+                  border: current
+                      ? Border.all(color: p.fg1, width: 2)
+                      : (done ? null : Border.all(color: p.borderDefault)),
                 ),
                 child: Center(child: text),
               ),
@@ -325,6 +340,7 @@ class LogSetChip extends StatelessWidget {
     required this.setLabel,
     required this.prescribedKg,
     required this.onLog,
+    this.lastUsedKg,
     this.distanceUnit = DistanceUnit.metric,
   });
 
@@ -339,6 +355,9 @@ class LogSetChip extends StatelessWidget {
 
   /// The load the set prescribes, from [prescribedWeightKg].
   final double? prescribedKg;
+
+  /// Where a set with no prescribed load starts, from [lastUsedWeightKg].
+  final double? lastUsedKg;
 
   /// Null when the session isn't live.
   final void Function(LoggedSet result)? onLog;
@@ -386,6 +405,7 @@ class LogSetChip extends StatelessWidget {
               unit: unit,
               setLabel: setLabel,
               prescribedKg: prescribedKg,
+              lastUsedKg: lastUsedKg,
               distanceUnit: distanceUnit,
             );
             if (result != null) onLog!(result);
@@ -457,11 +477,13 @@ class LoggedSet {
 /// One sheet for everything recorded on a set, starting at the prescription
 /// so a set that went to plan is Log then Save: reps (what was logged, else
 /// the bottom of the target), the weight used (what was logged, else the
-/// prescribed load; an open-load set starts at 0, and a percentage set with
-/// no 1RM offers "Add weight"), and an optional RPE behind "Add RPE". When
+/// prescribed load, else [lastUsedKg], the weight last logged for the
+/// exercise; without one an open-load set starts at 0, and a percentage set
+/// with no 1RM offers "Add weight"), and an optional RPE. When
 /// the weight differs from the prescription it says by how much and offers
 /// "Use prescribed". The footer skips the set (or un-skips a skipped one)
-/// or saves it. A bottom sheet on a phone, a centered panel wider.
+/// or saves it ([saveLabel], "Log and next" in focus mode, where saving also
+/// moves on). A bottom sheet on a phone, a centered panel wider.
 ///
 /// A time, distance or calories set starts at its amount (what was logged,
 /// else the bottom of the target) instead of reps; distances are typed in
@@ -476,7 +498,9 @@ Future<LoggedSet?> showLogSetSheet(
   required String unit,
   required String setLabel,
   double? prescribedKg,
+  double? lastUsedKg,
   DistanceUnit distanceUnit = DistanceUnit.metric,
+  String saveLabel = 'Save',
 }) {
   final open = isOpenLoad(set.weightMode);
   final noLoad = isNoLoad(set.weightMode);
@@ -516,7 +540,7 @@ Future<LoggedSet?> showLogSetSheet(
   // logged for calories and time.
   final canAddMeasures = !measure.isReps || noLoad;
 
-  final startKg = noLoad ? null : (set.actualWeightKg ?? (open ? null : prescribedKg));
+  final startKg = noLoad ? null : (set.actualWeightKg ?? (open ? null : prescribedKg) ?? lastUsedKg);
   double? weight = startKg == null ? (open ? 0 : null) : round1(toDisplay(startKg));
   // The logged RPE, kept exactly (an 8.5 from an older log stays 8.5)
   // until the lifter picks an answer to the effort question.
@@ -906,7 +930,7 @@ Future<LoggedSet?> showLogSetSheet(
                         ),
                       );
                     },
-                    child: const Text('Save'),
+                    child: Text(saveLabel),
                   ),
                 ),
               ],

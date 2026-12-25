@@ -11,6 +11,7 @@ import '../widgets/live_set_row.dart';
 import '../widgets/workout_summary.dart';
 import '../models/workout_set.dart';
 import '../providers/one_rep_max_provider.dart';
+import '../utils/focus_sequence.dart';
 import '../utils/set_result.dart';
 import '../../profile/providers/profile_provider.dart';
 import '../../../core/utils/date_formatter.dart';
@@ -202,6 +203,7 @@ class _FinishWorkoutScreenState extends ConsumerState<FinishWorkoutScreen> {
       unit: unit,
       setLabel: label,
       prescribedKg: prescribedKg,
+      lastUsedKg: exercise == null ? null : lastUsedWeightKg(set, exercise, prescribedKg),
       distanceUnit: distanceUnitFor(exercise?.distanceUnit, ref.read(distanceUnitProvider), setUnit: set.distanceUnit),
     );
     if (result == null || !mounted) return;

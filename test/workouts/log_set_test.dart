@@ -269,6 +269,27 @@ void main() {
     expect(logged.single.weightKg, isNull);
   });
 
+  testWidgets('a set with no prescribed weight starts at the one last logged', (tester) async {
+    final logged = await _pumpDetail(
+      tester,
+      _workout(status: 'paused', sets: [
+        _set('s1', weightMode: 'open', actualReps: 5, actualWeightKg: 62.5, status: SetStatus.done),
+        _set('s2', position: 1, weightMode: 'open'),
+        _set('s3', position: 2, weightMode: 'percentage', percentage: 70),
+      ]),
+    );
+    await _openLog(tester, 's3');
+    expect(_stepperText(tester, 'log_set_weight'), '62.5', reason: 'a percentage with no 1RM too');
+    await tester.tap(find.byTooltip('Close'));
+    await _settle(tester);
+
+    await _openLog(tester, 's2');
+    expect(_stepperText(tester, 'log_set_weight'), '62.5');
+    expect(find.text('Save'), findsOneWidget);
+    await _save(tester);
+    expect(logged.single, (action: 'save', setId: 's2', reps: 5, rpe: null, weightKg: 62.5));
+  });
+
   testWidgets('the effort question saves its answer as RPE, never prefilled from the target', (tester) async {
     final logged = await _pumpDetail(tester, _workout(status: 'paused', sets: [_set('s1', rpeMin: 6)]));
 
