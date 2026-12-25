@@ -274,9 +274,13 @@ void main() {
         of: find.text('Reps'),
         matching: find.byType(Row),
       );
-      await tester.tap(
-        find.descendant(of: repsRow, matching: find.byType(TextField)),
+      final repsField = find.descendant(
+        of: repsRow,
+        matching: find.byType(TextField),
       );
+      await tester.ensureVisible(repsField);
+      await tester.pumpAndSettle();
+      await tester.tap(repsField);
       await tester.pump();
 
       await tester.tap(find.byKey(const Key('set_editor_add')));
