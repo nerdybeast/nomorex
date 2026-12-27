@@ -7,46 +7,42 @@ PersonalBest _pr(
   String exerciseId,
   DateTime date, {
   DateTime? savedAt,
+  double weightKg = 100,
+  MaxKind kind = MaxKind.record,
 }) =>
     PersonalBest(
       id: id,
       userId: 'u1',
       exerciseId: exerciseId,
       exerciseName: exerciseId,
-      weightKg: 100,
+      weightKg: weightKg,
+      kind: kind,
       reps: 1,
       date: date,
       updatedAt: savedAt ?? date,
     );
 
 void main() {
-  test('picks each lift\'s entry by PR date, not save time', () {
-    // The 2022 entry was back-filled today, so it was saved last.
-    final latest = latestPrPerExercise([
-      _pr('backfilled', 'clean', DateTime(2022, 10, 19), savedAt: DateTime(2026, 11, 2)),
-      _pr('current', 'clean', DateTime(2026, 11, 1), savedAt: DateTime(2026, 11, 1)),
+  test("lists each lift's all-time PR, not its latest entry", () {
+    final prs = recentPrs([
+      _pr('pr', 'clean', DateTime(2022, 10, 19), weightKg: 120, savedAt: DateTime(2026, 11, 2)),
+      _pr('current', 'clean', DateTime(2026, 11, 1), weightKg: 100, kind: MaxKind.current),
     ]);
 
-    expect(latest.map((p) => p.id), ['current']);
+    expect(prs.map((p) => p.id), ['pr']);
   });
 
-  test('orders lifts by their current entry\'s date, newest first', () {
-    final latest = latestPrPerExercise([
+  test('orders lifts by when each PR was set, not saved', () {
+    final prs = recentPrs([
       _pr('squat', 'squat', DateTime(2026, 3, 1), savedAt: DateTime(2026, 11, 2)),
-      _pr('clean', 'clean', DateTime(2026, 10, 1), savedAt: DateTime(2026, 10, 1)),
+      _pr('clean', 'clean', DateTime(2026, 10, 1)),
       _pr('row', 'row', DateTime(2026, 6, 1)),
     ]);
 
-    expect(latest.map((p) => p.id), ['clean', 'row', 'squat']);
+    expect(prs.map((p) => p.id), ['clean', 'row', 'squat']);
   });
 
-  test('two entries on the same day: the later save wins', () {
-    final day = DateTime(2026, 5, 1);
-    final latest = latestPrPerExercise([
-      _pr('first', 'squat', day, savedAt: DateTime(2026, 5, 1, 9)),
-      _pr('second', 'squat', day, savedAt: DateTime(2026, 5, 1, 18)),
-    ]);
-
-    expect(latest.single.id, 'second');
+  test('a lift with only an estimate has no PR to list', () {
+    expect(recentPrs([_pr('est', 'squat', DateTime(2026, 3, 1), kind: MaxKind.fromWorkout)]), isEmpty);
   });
 }

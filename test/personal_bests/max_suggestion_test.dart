@@ -51,6 +51,9 @@ class _SavingNotifier extends PersonalBestsNotifier {
     required DateTime date,
     String? notes,
     MaxKind kind = MaxKind.record,
+    bool setsCurrentMax = true,
+    DateTime? currentMaxOn,
+    String? sourceWorkoutSetId,
   }) async {
     added.add((weightKg: weightKg, kind: kind));
     return 'new';
@@ -152,7 +155,7 @@ void main() {
       expect(find.textContaining('about 103 kg', findRichText: true), findsOneWidget);
       expect(find.textContaining('2 of 3 at 100 kg\u00A0≈\u00A0103'), findsOneWidget);
       expect(find.text('Update your Back Squat current max?'), findsOneWidget);
-      expect(find.textContaining('Your best stays 140 kg'), findsOneWidget);
+      expect(find.textContaining('Your all-time PR stays 140 kg'), findsOneWidget);
       expect(find.text('Use 103'), findsOneWidget);
       expect(find.text('Keep 140'), findsOneWidget);
     });
@@ -205,7 +208,7 @@ void main() {
       expect(find.text('2 of 3 at 100 kg\u00A0≈\u00A0103'), findsOneWidget);
 
       await _tap(tester, find.byKey(const Key('max_suggestion_use')));
-      expect(find.text('Current max becomes 103 kg when you save. Your best stays 140 kg.'), findsOneWidget);
+      expect(find.text('Current max becomes 103 kg when you save. Your all-time PR stays 140 kg.'), findsOneWidget);
       expect(notifier.accepted, isEmpty);
 
       await answers.last.single.save!(notifier);

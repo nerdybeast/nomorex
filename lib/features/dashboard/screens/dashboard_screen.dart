@@ -6,8 +6,6 @@ import '../../ai/widgets/ai_import_jobs_section.dart';
 import '../../../shared/widgets/list_group.dart';
 import '../../../shared/widgets/load_failure.dart';
 import '../../../shared/widgets/pr_card.dart';
-import '../../personal_bests/utils/all_time_best.dart';
-import '../../personal_bests/utils/estimated_pr_label.dart';
 import '../../personal_bests/utils/recent_prs.dart';
 import '../../../shared/widgets/program_instance_card.dart';
 import '../../../shared/widgets/recent_workout_card.dart';
@@ -45,7 +43,6 @@ class DashboardScreen extends ConsumerWidget {
     final hasPrograms =
         ref.watch(programsProvider).asData?.value.isNotEmpty ?? false;
     final unit = ref.watch(unitPreferenceProvider);
-    final formula = ref.watch(oneRepMaxFormulaProvider);
     final isRefreshing =
         inProgressWorkoutsAsync.isRefreshing ||
         instancesAsync.isRefreshing ||
@@ -252,19 +249,20 @@ class DashboardScreen extends ConsumerWidget {
               const SizedBox(height: 24),
             ],
             if (shows(prsAsync)) ...[
-              const _SectionLabel('Recent maxes'),
+              const _SectionLabel('Recent PRs'),
               const SizedBox(height: 8),
               prsAsync.whenLoaded(
                 loading: () => const Center(child: CircularProgressIndicator()),
                 error: (_, _) => prsFailure,
                 data: (allPrs) {
-                  // Same "current entry" as My PRs: latest by PR date, so a
-                  // back-filled old PR doesn't jump to the top.
-                  final prs = latestPrPerExercise(allPrs).take(5).toList();
+                  // Each lift's all-time PR, by when it was set: a back-filled
+                  // old PR doesn't jump to the top, and a lighter current max
+                  // isn't one.
+                  final prs = recentPrs(allPrs).take(5).toList();
                   if (prs.isEmpty) {
                     return _EmptySection(
                       key: const Key('dashboard_empty_prs'),
-                      message: 'No maxes yet',
+                      message: 'No PRs yet',
                       actionLabel: 'Add a PR',
                       onTap: () => context.push(AppConstants.routeAddPr),
                     );
@@ -282,22 +280,6 @@ class DashboardScreen extends ConsumerWidget {
                             dateDisplay: formatDate(pr.date),
                             notes: pr.notes,
                             notesMaxLines: 2,
-                            estimatedOneRepMaxDisplay: estimatedOneRepMaxLabel(
-                              pr,
-                              formula,
-                              unit,
-                            ),
-                            // The badge only marks the shown entry when it is
-                            // also the lift's all-time best (same rule as PR
-                            // history), so an older, heavier PR suppresses it.
-                            allTimeBest: allTimeBest(
-                                  [
-                                    for (final other in allPrs)
-                                      if (other.exerciseId == pr.exerciseId) other,
-                                  ],
-                                  formula,
-                                )?.id ==
-                                pr.id,
                             onTap: () => context.push(
                               AppConstants.routePrHistory(pr.exerciseId),
                             ),

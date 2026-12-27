@@ -46,4 +46,19 @@ class MyPrsPage {
     await waitFor(tester, card);
     expect(card, findsWidgets);
   }
+
+  /// Opens [exerciseName]'s PR history from its card.
+  Future<void> openHistory(String exerciseName) async {
+    final card = find.widgetWithText(MaxCard, exerciseName);
+    await tester.ensureVisible(card.first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.descendant(of: card.first, matching: find.text(exerciseName)));
+    await waitFor(tester, find.byKey(const Key('pr_history_all_time')));
+  }
+
+  /// A PR just saved is the current max too, and heads the history.
+  Future<void> expectHistoryWithSameCurrentMax() async {
+    await waitFor(tester, find.textContaining('Same as your PR'));
+    expect(find.text('Every time you beat your best'), findsOneWidget);
+  }
 }

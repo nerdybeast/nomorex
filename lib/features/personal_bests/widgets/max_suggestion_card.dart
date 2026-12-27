@@ -57,7 +57,7 @@ class MaxSuggestionCard extends StatelessWidget {
     required this.onUse,
     required this.onEnterOwn,
     required this.onKeep,
-    this.bestKg,
+    this.prKg,
     this.headline,
     this.place = SuggestionPlace.maxes,
     this.datedEvidence = true,
@@ -68,8 +68,8 @@ class MaxSuggestionCard extends StatelessWidget {
   final MaxSuggestion suggestion;
   final String unit;
 
-  /// The lift's all-time best, so the card can say it stays.
-  final double? bestKg;
+  /// The lift's all-time PR, so the card can say it stays.
+  final double? prKg;
 
   /// A title above the sentence, as on the Finish screen ("Back Squat was
   /// heavy today").
@@ -100,7 +100,7 @@ class MaxSuggestionCard extends StatelessWidget {
       SuggestionPlace.checkIn => "This program's ${exerciseName.toLowerCase()} loads will be figured from it.",
       SuggestionPlace.maxes => [
           'Your next percentage sets will be figured from it.',
-          if (bestKg != null) 'Your best stays ${formatWeightForPreference(bestKg!, unit)}.',
+          if (prKg != null) 'Your all-time PR stays ${formatWeightForPreference(prKg!, unit)}.',
         ].join(' '),
     };
     final buttonStyle = tokens.secondaryButtonStyle.copyWith(

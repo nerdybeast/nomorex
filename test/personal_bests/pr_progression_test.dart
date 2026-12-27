@@ -1,10 +1,10 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:nomorex/core/utils/one_rep_max_formula.dart';
 import 'package:nomorex/features/personal_bests/models/personal_best.dart';
 import 'package:nomorex/features/personal_bests/widgets/pr_progression.dart';
 
-PersonalBest _pr(double weightKg, int reps, DateTime date) => PersonalBest(
+PersonalBest _pr(double weightKg, int reps, DateTime date, {MaxKind kind = MaxKind.record}) => PersonalBest(
       id: '$weightKg-$reps-$date',
       userId: 'u1',
       exerciseId: 'e1',
@@ -13,13 +13,12 @@ PersonalBest _pr(double weightKg, int reps, DateTime date) => PersonalBest(
       reps: reps,
       date: date,
       updatedAt: date,
+      kind: kind,
     );
 
-Future<void> _pump(
-  WidgetTester tester,
-  List<PersonalBest> entries, {
-  String unit = 'kg',
-}) =>
+final _now = DateTime(2026, 12, 27);
+
+Future<void> _pump(WidgetTester tester, List<PersonalBest> entries, {String unit = 'kg', DateTime? now}) =>
     tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
@@ -29,6 +28,7 @@ Future<void> _pump(
               entries: entries,
               formula: OneRepMaxFormula.brzycki,
               unitPreference: unit,
+              now: now ?? _now,
             ),
           ),
         ),
@@ -38,91 +38,52 @@ Future<void> _pump(
 const _chart = Key('pr_progression_chart');
 const _hint = Key('pr_progression_hint');
 
-String _hintText(WidgetTester tester) =>
-    tester.widget<Text>(find.byKey(_hint)).data!;
-
 void main() {
-  testWidgets('draws the trend once there are three entries', (tester) async {
-    await _pump(tester, [
-      _pr(50, 1, DateTime(2022, 10, 19)),
-      _pr(55, 1, DateTime(2023, 5, 16)),
-      _pr(75, 1, DateTime(2024, 12, 5)),
-      _pr(60, 1, DateTime(2026, 11, 2)),
-    ]);
-
-    expect(find.byKey(_chart), findsOneWidget);
-    expect(find.byKey(_hint), findsNothing);
-  });
-
-  testWidgets('counts progress toward the trend with two entries',
-      (tester) async {
-    await _pump(tester, [
-      _pr(50, 1, DateTime(2026, 1, 1)),
-      _pr(55, 1, DateTime(2026, 2, 1)),
-    ]);
-
-    expect(find.byKey(_chart), findsNothing);
-    expect(
-      _hintText(tester),
-      'Progression trend line will show after the PR has multiple updates. '
-      '2 / 3 updates completed!',
-    );
-  });
-
-  testWidgets('shows 1 / 3 for a single entry', (tester) async {
+  testWidgets('one PR says when the graph starts', (tester) async {
     await _pump(tester, [_pr(50, 1, DateTime(2026, 1, 1))]);
 
-    expect(_hintText(tester), contains('1 / 3 updates completed!'));
-  });
-
-  testWidgets('entries that cannot be estimated do not count', (tester) async {
-    await _pump(tester, [
-      _pr(50, 1, DateTime(2026, 1, 1)),
-      _pr(55, 1, DateTime(2026, 2, 1)),
-      _pr(40, 15, DateTime(2026, 3, 1)),
-    ]);
-
     expect(find.byKey(_chart), findsNothing);
-    expect(_hintText(tester), contains('2 / 3 updates completed!'));
+    expect(tester.widget<Text>(find.byKey(_hint)).data, 'Your graph starts with your next PR.');
   });
 
-  testWidgets('paints without error when every entry is the same weight and day',
-      (tester) async {
-    final day = DateTime(2026, 1, 1);
-    await _pump(tester, [_pr(50, 1, day), _pr(50, 1, day), _pr(50, 1, day)]);
+  testWidgets('two PRs draw the PR line alone', (tester) async {
+    await _pump(tester, [_pr(50, 1, DateTime(2026, 1, 1)), _pr(55, 1, DateTime(2026, 2, 1))]);
 
     expect(find.byKey(_chart), findsOneWidget);
-    expect(tester.takeException(), isNull);
+    expect(find.text('All-time PR'), findsOneWidget);
+    expect(find.text('Current max'), findsNothing);
+  });
+
+  testWidgets('one PR with a different current max draws both', (tester) async {
+    final handle = tester.ensureSemantics();
+    await _pump(tester, [
+      _pr(75, 1, DateTime(2024, 12, 5)),
+      _pr(60, 1, DateTime(2026, 11, 2), kind: MaxKind.current),
+    ]);
+
+    expect(find.text('Current max'), findsOneWidget);
+    expect(find.bySemanticsLabel('Graph: your all-time PR is 75 kg. Your current max is 60 kg.'), findsOneWidget);
+    handle.dispose();
+  });
+
+  testWidgets('PRs all entered today wait for another day', (tester) async {
+    await _pump(tester, [_pr(50, 1, _now), _pr(60, 1, _now)]);
+    expect(find.byKey(_hint), findsOneWidget);
   });
 
   for (final unit in ['kg', 'lbs', 'both']) {
-    testWidgets('paints the axes without error for the $unit preference',
-        (tester) async {
-      await _pump(tester, [
-        _pr(50, 1, DateTime(2022, 10, 19)),
-        _pr(55, 1, DateTime(2023, 5, 16)),
-        _pr(75, 1, DateTime(2024, 12, 5)),
-        _pr(60, 1, DateTime(2026, 11, 2)),
-      ], unit: unit);
-
+    testWidgets('paints in $unit', (tester) async {
+      await _pump(
+        tester,
+        [
+          _pr(50, 1, DateTime(2022, 10, 19)),
+          _pr(75, 1, DateTime(2024, 12, 5)),
+          _pr(60, 3, DateTime(2026, 11, 2), kind: MaxKind.fromWorkout),
+        ],
+        unit: unit,
+      );
       expect(find.byKey(_chart), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   }
-
-  testWidgets('describes the trend in the preferred unit for screen readers',
-      (tester) async {
-    final handle = tester.ensureSemantics();
-    await _pump(tester, [
-      _pr(50, 1, DateTime(2026, 1, 1)),
-      _pr(55, 1, DateTime(2026, 2, 1)),
-      _pr(60, 1, DateTime(2026, 3, 1)),
-    ], unit: 'lbs');
-
-    expect(
-      find.bySemanticsLabel('Progression trend, 3 updates, from 110 lbs to 132 lbs'),
-      findsOneWidget,
-    );
-    handle.dispose();
-  });
 }

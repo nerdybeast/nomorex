@@ -67,7 +67,7 @@ class RunMaxChangeNotes extends ConsumerWidget {
                             const SizedBox(height: 2),
                             Text(
                               [
-                                'On ${formatShortDate(change.entry.date)}.',
+                                'On ${formatShortDate(change.entry.currentMaxDate)}.',
                                 if (change.wasKg != null) 'Was ${formatWeightForPreference(change.wasKg!, unit)}.',
                                 'Sessions from now on use it.',
                               ].join(' '),
@@ -94,7 +94,7 @@ class RunMaxChangeNotes extends ConsumerWidget {
   Future<void> _undo(BuildContext context, WidgetRef ref, RunMaxChange change) async {
     final messenger = ScaffoldMessenger.of(context);
     try {
-      await ref.read(personalBestsProvider.notifier).deletePr(change.entry.id);
+      await ref.read(personalBestsProvider.notifier).undoCurrentMax(change.entry);
     } catch (_) {
       messenger.showSnackBar(const SnackBar(content: Text("Couldn't undo. Check your connection and try again.")));
     }

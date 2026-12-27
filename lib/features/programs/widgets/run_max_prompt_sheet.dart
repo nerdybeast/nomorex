@@ -42,9 +42,8 @@ Future<RunMaxAnswer> showRunMaxPrompt(
   required RunMaxPrompt prompt,
   required String programName,
   required String unit,
-  required double bestKg,
 }) async {
-  final body = RunMaxPromptBody(prompt: prompt, programName: programName, unit: unit, bestKg: bestKg);
+  final body = RunMaxPromptBody(prompt: prompt, programName: programName, unit: unit);
   final answer = isMobile(context)
       ? await showModalBottomSheet<RunMaxAnswer>(
           context: context,
@@ -71,13 +70,11 @@ class RunMaxPromptBody extends StatelessWidget {
     required this.prompt,
     required this.programName,
     required this.unit,
-    required this.bestKg,
   });
 
   final RunMaxPrompt prompt;
   final String programName;
   final String unit;
-  final double bestKg;
 
   @override
   Widget build(BuildContext context) {
@@ -143,7 +140,7 @@ class RunMaxPromptBody extends StatelessWidget {
           const SizedBox(height: 12),
           Text(
             'Only the sessions still to come change. Finished sessions keep their loads'
-            '${prompt.lower ? ', and your best stays ${formatWeightForPreference(bestKg, unit)}' : ''}.',
+            '${prompt.lower && prompt.maxes.pr != null ? ', and your all-time PR stays ${formatWeightForPreference(prompt.maxes.pr!.weightKg, unit)}' : ''}.',
             key: const Key('run_max_prompt_scope'),
             style: small,
           ),
@@ -167,6 +164,7 @@ class RunMaxPromptBody extends StatelessWidget {
                       subtitle: "The rest of $programName will use it.",
                       doneLabel: 'Use this max',
                       initialKg: kg,
+                      pr: prompt.maxes.pr,
                     );
                     if (entered != null && context.mounted) {
                       Navigator.pop(context, RunMaxEntered(weightKg: entered.weightKg, reps: entered.reps));

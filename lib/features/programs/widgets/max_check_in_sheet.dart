@@ -8,7 +8,6 @@ import '../../../core/utils/weight_converter.dart';
 import '../../../shared/widgets/list_group.dart';
 import '../../../shared/widgets/responsive_layout.dart';
 import '../../exercises/providers/exercises_provider.dart';
-import '../../personal_bests/models/personal_best.dart';
 import '../../personal_bests/providers/personal_bests_provider.dart';
 import '../../personal_bests/utils/current_max.dart';
 import '../../personal_bests/widgets/update_max_sheet.dart';
@@ -171,7 +170,7 @@ class _MaxCheckInBodyState extends ConsumerState<MaxCheckInBody> {
           weightKg: save.weightKg,
           reps: save.reps,
           date: DateTime.now(),
-          kind: MaxKind.current,
+          kind: maxKindToSave(item, answer),
         );
         // Saved: a retry after a later failure mustn't save it twice.
         _answers.remove(item.lift.id);
@@ -193,13 +192,14 @@ class _MaxCheckInBodyState extends ConsumerState<MaxCheckInBody> {
     final entered = await showMaxEntrySheet(
       context,
       title: item.hasMax ? "Today's max" : 'Enter max',
-      subtitle: '${item.lift.name} · what you can lift today.',
+      subtitle: "${item.lift.name} · a weight you've lifted recently, not a guess",
       doneLabel: 'Use this max',
       initialKg: previous is MaxEntered
           ? previous.weightKg
           : (item.suggestion != null
               ? roundSuggestedMaxKg(item.suggestion!.kg, ref.read(unitPreferenceProvider))
               : item.maxes?.entry.weightKg),
+      pr: item.maxes?.pr,
       initialReps: previous is MaxEntered ? previous.reps : (item.suggestion != null ? 1 : (item.maxes?.entry.reps ?? 1)),
     );
     if (entered == null || !mounted) return;
@@ -367,7 +367,7 @@ class _StaleLift extends StatelessWidget {
         ),
         const SizedBox(height: 2),
         Text(
-          'Set ${formatDate(maxes.entry.date)}, ${timeAgoLabel(maxes.entry.date, DateTime.now())}. Still about right?',
+          'Set ${formatDate(maxes.entry.currentMaxDate)}, ${timeAgoLabel(maxes.entry.currentMaxDate, DateTime.now())}. Still about right?',
           style: theme.textTheme.bodySmall?.copyWith(color: palette.fg2),
         ),
         const SizedBox(height: 10),

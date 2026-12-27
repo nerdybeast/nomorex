@@ -176,7 +176,8 @@ WorkoutSet? _telling(List<WorkoutSet> sets, SessionFeel feel) {
   }
 }
 
-/// A current max a program run set (#235): a [MaxKind.fromWorkout] entry
+/// A current max a program run set (#235): an entry (an estimate, or a PR
+/// used as the current max)
 /// taken from a set in one of the run's workouts, while it's still the
 /// lift's current max, with the max it replaced.
 class RunMaxChange {
@@ -218,8 +219,8 @@ List<RunMaxChange> runMaxChanges({
     final current = liftMaxes(lift, formula);
     if (current == null) continue;
     final entry = current.entry;
-    if (entry.kind != MaxKind.fromWorkout || !runSets.contains(entry.sourceWorkoutSetId)) continue;
-    final before = liftMaxes([for (final e in lift) if (e.id != entry.id && compareByRecency(e, entry) > 0) e], formula);
+    if (!runSets.contains(entry.sourceWorkoutSetId)) continue;
+    final before = liftMaxes([for (final e in lift) if (e.id != entry.id && compareByCurrentMax(e, entry) > 0) e], formula);
     changes.add(RunMaxChange(entry: entry, kg: current.max.kg, wasKg: before?.max.kg));
   }
   changes.sort((a, b) => a.entry.exerciseName.compareTo(b.entry.exerciseName));

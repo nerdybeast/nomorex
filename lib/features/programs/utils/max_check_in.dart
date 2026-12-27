@@ -97,7 +97,7 @@ MaxCheckIn maxCheckIn({
       } else {
         items.add(MaxCheckItem(lift: lift));
       }
-    } else if ((suggestionFor?.call(lift, maxes), isCurrentMaxStale(maxes.entry.date, now)) case (final suggestion, final stale)
+    } else if ((suggestionFor?.call(lift, maxes), isCurrentMaxStale(maxes.entry.currentMaxDate, now)) case (final suggestion, final stale)
         when suggestion != null || stale) {
       items.add(MaxCheckItem(lift: lift, maxes: maxes, suggestion: suggestion, stale: stale));
     } else {
@@ -145,6 +145,14 @@ class MaxUseSuggested extends MaxAnswer {
   final double weightKg;
   final String sourceSetId;
 }
+
+/// Whether what [answer] saves was lifted, so it can count as a PR. A share of
+/// the old max wasn't, and keeping an estimate leaves it one.
+MaxKind maxKindToSave(MaxCheckItem item, MaxAnswer answer) => switch (answer) {
+      MaxNotSure() => MaxKind.fromWorkout,
+      MaxKeep() when !(item.maxes?.entry.isLifted ?? true) => MaxKind.fromWorkout,
+      _ => MaxKind.current,
+    };
 
 /// What [answer] saves for [item], as weight × reps, or null when it saves
 /// nothing.
