@@ -15,8 +15,10 @@ import '../models/workout.dart';
 import '../models/workout_exercise.dart';
 import '../models/workout_set.dart';
 import '../utils/set_resolver.dart';
+import '../utils/session_maxes.dart';
 import '../utils/set_result.dart';
 import 'live_set_row.dart';
+import 'session_maxes.dart';
 
 /// A workout session's results: sets done, skipped and the total load, then
 /// every set of every exercise as logged, changed ("was 100 kg"), "as
@@ -195,6 +197,9 @@ class WorkoutSummary extends ConsumerWidget {
                                 style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
                               ),
                             ),
+                            if (readOnly)
+                              for (final max in exerciseSessionMaxes(e.key))
+                                ExerciseSessionMax(max: max, exerciseId: e.key.exerciseId, unit: unit),
                           ],
                         ),
                       ),
