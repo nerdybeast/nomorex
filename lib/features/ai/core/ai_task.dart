@@ -50,7 +50,9 @@ const Map<CloudAiProvider, Map<ModelTier, String>> kCloudModels = {
   // One model for both: it's on Gemini's free tier, which is most lifters' reason to pick
   // Gemini. It must be one the plugin calls through generateContent: other names (the
   // -latest aliases, gemini-3.5-flash-lite) go to Google's Interactions API, which browsers
-  // can't reach (no CORS). model_router_test.dart checks this.
+  // can't reach (no CORS). model_router_test.dart checks this. Google deprecated 3.5 Flash
+  // without shutting it down, and answers it with gemini-3.6-flash. Don't rename it to that:
+  // the plugin sends 3.6 to the Interactions API.
   CloudAiProvider.gemini: {ModelTier.fast: 'gemini-3.5-flash', ModelTier.standard: 'gemini-3.5-flash'},
 };
 

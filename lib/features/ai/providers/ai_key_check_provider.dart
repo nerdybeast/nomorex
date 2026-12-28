@@ -37,6 +37,26 @@ Future<void> _checkKey(CloudAiProvider provider, String key) async {
 @Riverpod(keepAlive: true)
 AiKeyChecker aiKeyChecker(Ref ref) => _checkKey;
 
+/// The waits between tries while a new Gemini key starts working. Google says
+/// that takes up to a minute, and answers 401 until then.
+const kNewKeyRetryDelays = [
+  Duration(seconds: 5),
+  Duration(seconds: 10),
+  Duration(seconds: 15),
+  Duration(seconds: 15),
+  Duration(seconds: 20),
+];
+
+/// Whether [e] could mean a Gemini key too new to work yet. A mistyped key in
+/// the older format is a 400 instead, so it's refused without waiting.
+bool _mayNotBeActiveYet(AiProviderException e) {
+  final cause = e.cause;
+  return e.provider == CloudAiProvider.gemini &&
+      e.code == AiErrorCode.invalidKey &&
+      cause is GenkitException &&
+      cause.status == StatusCode.unauthenticated;
+}
+
 /// The outcome of the last check on this screen.
 @immutable
 sealed class KeyCheck {
@@ -44,7 +64,10 @@ sealed class KeyCheck {
 }
 
 class KeyCheckRunning extends KeyCheck {
-  const KeyCheckRunning();
+  const KeyCheckRunning({this.waitingForNewKey = false});
+
+  /// Refused so far, but it may be a new key that hasn't started working.
+  final bool waitingForNewKey;
 }
 
 class KeyCheckPassed extends KeyCheck {
@@ -72,7 +95,8 @@ class AiKeyCheckNotifier extends _$AiKeyCheckNotifier {
 
   /// Tests [key] first, and saves it unless the provider refused it: a key
   /// that fails only for a moment (offline, an outage, no credit yet) is
-  /// still worth keeping.
+  /// still worth keeping. A new Gemini key is tried again for about a minute
+  /// ([kNewKeyRetryDelays]) before it counts as refused.
   Future<void> saveAndTest(CloudAiProvider provider, String key) async {
     final trimmed = key.trim();
     if (trimmed.isEmpty) {
@@ -80,9 +104,19 @@ class AiKeyCheckNotifier extends _$AiKeyCheckNotifier {
       return;
     }
     _set(provider, const KeyCheckRunning());
+    // Finishes, and saves the key, even if the lifter leaves the screen.
+    final link = ref.keepAlive();
+    try {
+      await _saveAndTest(provider, trimmed);
+    } finally {
+      link.close();
+    }
+  }
+
+  Future<void> _saveAndTest(CloudAiProvider provider, String trimmed) async {
     KeyCheck result = const KeyCheckPassed();
     try {
-      await ref.read(aiKeyCheckerProvider)(provider, trimmed);
+      await _checkNewKey(provider, trimmed);
     } on AiProviderException catch (e) {
       if (e.code == AiErrorCode.invalidKey) {
         _set(provider, KeyCheckFailed(_refused(provider)));
@@ -92,11 +126,24 @@ class AiKeyCheckNotifier extends _$AiKeyCheckNotifier {
     }
     try {
       await ref.read(aiSettingsProvider.notifier).saveKey(provider, trimmed);
-      await ref.read(aiSettingsProvider.notifier).selectProvider(provider);
     } on KeyStorageUnavailableException {
       result = const KeyCheckFailed("This device couldn't save the key.");
     }
     _set(provider, result);
+  }
+
+  Future<void> _checkNewKey(CloudAiProvider provider, String key) async {
+    final check = ref.read(aiKeyCheckerProvider);
+    for (final delay in kNewKeyRetryDelays) {
+      try {
+        return await check(provider, key);
+      } on AiProviderException catch (e) {
+        if (!_mayNotBeActiveYet(e)) rethrow;
+      }
+      _set(provider, const KeyCheckRunning(waitingForNewKey: true));
+      await Future<void>.delayed(delay);
+    }
+    await check(provider, key);
   }
 
   /// Tests the saved key.

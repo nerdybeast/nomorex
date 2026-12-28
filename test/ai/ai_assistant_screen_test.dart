@@ -1,12 +1,14 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:genkit/genkit.dart' show GenkitException, StatusCode;
 import 'package:material_ui/material_ui.dart';
 import 'package:nomorex/core/theme/app_theme.dart';
 import 'package:nomorex/core/utils/external_link.dart';
 import 'package:nomorex/features/ai/core/ai_key_store.dart';
 import 'package:nomorex/features/ai/core/ai_provider.dart';
 import 'package:nomorex/features/ai/core/ai_provider_exception.dart';
+import 'package:nomorex/features/ai/core/ai_settings_provider.dart';
 import 'package:nomorex/features/ai/core/ai_task.dart';
 import 'package:nomorex/features/ai/core/model_router_provider.dart';
 import 'package:nomorex/features/ai/providers/ai_key_check_provider.dart';
@@ -115,6 +117,64 @@ void main() {
     expect(find.byKey(const Key('ai_key_field')), findsOneWidget);
   });
 
+  group('a Gemini key answered with a 401', () {
+    final notActive = AiProviderException(
+      AiErrorCode.invalidKey,
+      provider: CloudAiProvider.gemini,
+      cause: GenkitException('API key not valid.', status: StatusCode.unauthenticated),
+    );
+
+    Future<Harness> pasteNewKey(WidgetTester tester) async {
+      final h = Harness(checkError: notActive);
+      await h.pump(tester);
+      await choose(tester, CloudAiProvider.gemini);
+      await tester.enterText(find.byKey(const Key('ai_key_field')), 'AQ.newkey');
+      await tester.tap(find.byKey(const Key('ai_save_key')));
+      await tester.pump();
+      await tester.pump();
+      expect(find.textContaining('New keys can take a minute'), findsOneWidget);
+      expect(h.store.keys, isEmpty);
+      return h;
+    }
+
+    testWidgets('is tried again, and saved once it works', (tester) async {
+      final h = await pasteNewKey(tester);
+      h.checkError = null;
+      await tester.pump(kNewKeyRetryDelays.first);
+      await tester.pumpAndSettle();
+      expect(h.checked, hasLength(2));
+      expect(h.store.keys[CloudAiProvider.gemini], 'AQ.newkey');
+      expect(find.text('Key works'), findsOneWidget);
+    });
+
+    testWidgets('is refused after about a minute', (tester) async {
+      final h = await pasteNewKey(tester);
+      for (final delay in kNewKeyRetryDelays) {
+        await tester.pump(delay);
+        await tester.pump();
+      }
+      await tester.pumpAndSettle();
+      expect(h.checked, hasLength(kNewKeyRetryDelays.length + 1));
+      expect(h.store.keys, isEmpty);
+      expect(find.textContaining("Gemini didn't accept this key"), findsOneWidget);
+    });
+
+    testWidgets('is still saved if the lifter leaves, without undoing another choice', (tester) async {
+      final h = await pasteNewKey(tester);
+      await choose(tester, CloudAiProvider.anthropic);
+      final container = ProviderScope.containerOf(tester.element(find.byType(AiAssistantScreen)));
+      Navigator.of(tester.element(find.byType(AiAssistantScreen))).pushReplacement(
+        MaterialPageRoute<void>(builder: (_) => const SizedBox()),
+      );
+      await tester.pumpAndSettle();
+      h.checkError = null;
+      await tester.pump(kNewKeyRetryDelays.first);
+      await tester.pumpAndSettle();
+      expect(h.store.keys[CloudAiProvider.gemini], 'AQ.newkey');
+      expect(container.read(aiSettingsProvider).value!.provider, CloudAiProvider.anthropic);
+    });
+  });
+
   testWidgets('a key that fails only for now is saved, with the reason', (tester) async {
     final h = Harness(checkError: AiProviderException(AiErrorCode.network, provider: CloudAiProvider.gemini));
     await h.pump(tester);
@@ -174,7 +234,7 @@ void main() {
     await choose(tester, CloudAiProvider.anthropic);
     await tester.tap(find.byKey(const Key('ai_get_key')));
     await tester.pumpAndSettle();
-    expect(h.opened.single.host, 'console.anthropic.com');
+    expect(h.opened.single.host, 'platform.claude.com');
   });
 
   testWidgets('the free-tier note shows for Gemini only', (tester) async {
