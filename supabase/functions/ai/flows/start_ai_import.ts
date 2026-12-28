@@ -14,6 +14,8 @@ import {
   SYSTEM_PROMPT,
 } from '../ai_import/prompt.ts';
 import { type CatalogExercise, normalizeResult, parseModelJson } from '../ai_import/normalize.ts';
+import { buildPrUserPrompt, PR_SYSTEM_PROMPT } from '../ai_import/pr_prompt.ts';
+import { normalizePrs } from '../ai_import/prs.ts';
 import { estimatePdfTextChars } from '../ai_import/pdf_text.ts';
 import { DENSE_TEXT_CHARS, joinParts, MAX_IMPORT_CALLS, parsePlan, planParts } from '../ai_import/parts.ts';
 
@@ -206,10 +208,13 @@ async function loadCatalog(supabase: SupabaseClient, uid: string): Promise<Catal
   return data ?? [];
 }
 
+/** What the user can say the files are. PRs have their own prompt and result. */
+type RequestedType = ImportType | 'prs';
+
 interface JobInput {
   jobId: string;
   importId: string;
-  requestedType?: ImportType;
+  requestedType?: RequestedType;
   uid: string;
   supabase: SupabaseClient;
   ai: Ai;
@@ -217,7 +222,11 @@ interface JobInput {
   runtime: JobRuntime;
 }
 
-async function runJob({ jobId, importId, requestedType, uid, supabase, ai, model, runtime }: JobInput) {
+async function runJob(
+  { jobId, importId, requestedType: requested, uid, supabase, ai, model, runtime }: JobInput,
+) {
+  const forPrs = requested === 'prs';
+  const requestedType = requested === 'prs' ? undefined : requested;
   let finished = false;
   const finish = async (params: Record<string, unknown>) => {
     if (finished) return;
@@ -315,10 +324,15 @@ async function runJob({ jobId, importId, requestedType, uid, supabase, ai, model
       return joinParts(replies.flat());
     };
 
-    const dense = requestedType !== 'workout' && textChars > DENSE_TEXT_CHARS;
+    // PRs are a list, not weeks, so there's nothing to read in parts by.
+    const dense = !forPrs && requestedType !== 'workout' && textChars > DENSE_TEXT_CHARS;
     let raw = dense ? await beforeDeadline(readInParts()) : null;
     if (raw === null) {
-      const response = await beforeDeadline(generate(SYSTEM_PROMPT, userPrompt));
+      const response = await beforeDeadline(
+        forPrs
+          ? generate(PR_SYSTEM_PROMPT, buildPrUserPrompt(catalogLines(catalog)))
+          : generate(SYSTEM_PROMPT, userPrompt),
+      );
       // Cut off by the output cap: too much content for one import.
       if (response.finishReason === 'length') {
         await finish({ p_failure_code: 'timeout', ...usage() });
@@ -327,7 +341,7 @@ async function runJob({ jobId, importId, requestedType, uid, supabase, ai, model
       raw = parseModelJson(response.text);
     }
 
-    const outcome = normalizeResult(raw, catalog, requestedType);
+    const outcome = forPrs ? normalizePrs(raw, catalog) : normalizeResult(raw, catalog, requestedType);
     if (outcome.kind === 'ok') {
       await finish({ p_detected_type: outcome.detectedType, p_result: outcome.result, ...usage() });
     } else {
@@ -374,7 +388,7 @@ export function defineStartAiImport(ai: Ai, model: ModelArgument, runtime: JobRu
       name: 'startAiImport',
       inputSchema: z.object({
         importId: z.string().uuid(),
-        requestedType: z.enum(['workout', 'program']).optional(),
+        requestedType: z.enum(['workout', 'program', 'prs']).optional(),
         // What the import list calls the run until it has a title: file names
         // only, never their contents. ai_import_start checks it again.
         source: z.object({

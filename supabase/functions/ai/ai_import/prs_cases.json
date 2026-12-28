@@ -1,0 +1,179 @@
+[
+  {
+    "name": "lifts, units, reps and dates written in words",
+    "raw": {
+      "type": "prs",
+      "handwritten": true,
+      "prs": [
+        {
+          "name": "FS",
+          "match": "Front Squat",
+          "confidence": "high",
+          "weight": 265,
+          "unit": "lbs",
+          "reps": 2,
+          "dateText": "Mar 4, 2024",
+          "date": "2024-03-04",
+          "text": "FS 265 x 2"
+        },
+        {
+          "name": "back squat",
+          "match": "Front Squat",
+          "confidence": "low",
+          "weight": "140",
+          "unit": "kg",
+          "note": "with belt"
+        }
+      ]
+    },
+    "prs": [
+      {
+        "name": "FS",
+        "match": { "exerciseId": "front", "name": "Front Squat", "confidence": "high" },
+        "weight": 265,
+        "unit": "lb",
+        "reps": 2,
+        "dateText": "Mar 4, 2024",
+        "text": "FS 265 x 2",
+        "date": "2024-03-04"
+      },
+      {
+        "name": "back squat",
+        "match": { "exerciseId": "squat", "name": "Back Squat", "confidence": "exact" },
+        "weight": 140,
+        "unit": "kg",
+        "reps": 1,
+        "note": "with belt"
+      }
+    ],
+    "notImported": [],
+    "flags": { "handwritten": true, "needsUnit": false, "needsDateOrder": false, "uncertainExercises": false }
+  },
+  {
+    "name": "a month or a year is filled in and marked",
+    "raw": {
+      "prs": [
+        { "name": "Back Squat", "weight": 100, "unit": "kg", "dateText": "Aug 2024", "date": "2024-08" },
+        { "name": "Back Squat", "weight": 101, "unit": "kg", "dateText": "8/2023" },
+        { "name": "Back Squat", "weight": 102, "unit": "kg", "dateText": "2019", "date": "2019" }
+      ]
+    },
+    "dates": [["2024-08-01", true], ["2023-08-01", true], ["2019-01-01", true]]
+  },
+  {
+    "name": "a numeric date that reads two ways is left for the lifter",
+    "raw": {
+      "prs": [
+        { "name": "Back Squat", "weight": 315, "dateText": "3/4/24", "date": "2024-03-04" },
+        { "name": "Back Squat", "weight": 320, "dateText": "5/5/24" }
+      ]
+    },
+    "prs": [
+      {
+        "name": "Back Squat",
+        "match": { "exerciseId": "squat", "name": "Back Squat", "confidence": "exact" },
+        "weight": 315,
+        "reps": 1,
+        "dateText": "3/4/24",
+        "dateOptions": { "mdy": "2024-03-04", "dmy": "2024-04-03" }
+      },
+      {
+        "name": "Back Squat",
+        "match": { "exerciseId": "squat", "name": "Back Squat", "confidence": "exact" },
+        "weight": 320,
+        "reps": 1,
+        "dateText": "5/5/24",
+        "date": "2024-05-05"
+      }
+    ],
+    "flags": { "handwritten": false, "needsUnit": true, "needsDateOrder": true, "uncertainExercises": false }
+  },
+  {
+    "name": "one date that can only be month first settles the rest",
+    "raw": {
+      "prs": [
+        { "name": "Back Squat", "weight": 1, "dateText": "Sat 3/4/24" },
+        { "name": "Back Squat", "weight": 2, "dateText": "3-25-1998" }
+      ]
+    },
+    "dates": [["2024-03-04", false], ["1998-03-25", false]]
+  },
+  {
+    "name": "and one that can only be day first",
+    "raw": {
+      "prs": [
+        { "name": "Back Squat", "weight": 1, "dateText": "3.4.24" },
+        { "name": "Back Squat", "weight": 2, "dateText": "25.3.99" }
+      ]
+    },
+    "dates": [["2024-04-03", false], ["1999-03-25", false]]
+  },
+  {
+    "name": "no year, no such day or an impossible year means no date",
+    "raw": {
+      "prs": [
+        { "name": "Back Squat", "weight": 1, "dateText": "3/4", "date": "2024-03-04" },
+        { "name": "Back Squat", "weight": 2, "dateText": "2024-02-30" },
+        { "name": "Back Squat", "weight": 3, "dateText": "long ago", "date": "1066-10-14" },
+        { "name": "Back Squat", "weight": 4, "dateText": "2024/2/29" }
+      ]
+    },
+    "dates": [[null, false], [null, false], [null, false], ["2024-02-29", false]]
+  },
+  {
+    "name": "what isn't a lifted weight is listed with why",
+    "raw": {
+      "prs": [
+        { "name": "Back Squat", "weight": 100, "unit": "kg" },
+        { "name": "Pull-up", "reps": 20, "text": "Pull-ups 20" },
+        { "name": "Snatch", "weight": "7?", "unit": "kg" },
+        { "name": "Row", "weight": 50, "reps": "8-10", "text": "Row 50 x 8-10" },
+        { "weight": 50 }
+      ],
+      "notImported": [
+        { "text": "Squat e1RM 190", "reason": "estimated" },
+        { "text": "Clean 120 by June", "reason": "dream" },
+        "Plank 3:00",
+        { "reason": "goal" }
+      ]
+    },
+    "notImported": [
+      { "text": "Pull-ups 20", "reason": "no_weight" },
+      { "text": "Snatch 7?", "reason": "unreadable" },
+      { "text": "Row 50 x 8-10", "reason": "unreadable" },
+      { "text": "50", "reason": "unreadable" },
+      { "text": "Squat e1RM 190", "reason": "estimated" },
+      { "text": "Clean 120 by June", "reason": "other" },
+      { "text": "Plank 3:00", "reason": "other" }
+    ]
+  },
+  {
+    "name": "the same PR on two photos is one, and a lift nobody knows has no match",
+    "raw": {
+      "prs": [
+        { "name": "BTN Jerk", "weight": 80, "unit": "kg", "date": "2024-01-02" },
+        { "name": "btn  jerk", "weight": 80.0, "unit": "KG", "reps": 1, "date": "2024-01-02" },
+        {
+          "name": "BTN Jerk",
+          "match": "Invented Lift",
+          "weight": 80,
+          "unit": "kg",
+          "reps": 2,
+          "date": "2024-01-02"
+        }
+      ]
+    },
+    "prs": [
+      { "name": "BTN Jerk", "match": null, "weight": 80, "unit": "kg", "reps": 1, "date": "2024-01-02" },
+      { "name": "BTN Jerk", "match": null, "weight": 80, "unit": "kg", "reps": 2, "date": "2024-01-02" }
+    ],
+    "flags": { "handwritten": false, "needsUnit": false, "needsDateOrder": false, "uncertainExercises": true }
+  },
+  {
+    "name": "nothing lifted",
+    "raw": { "type": "none", "notImported": [{ "text": "Goal 500", "reason": "goal" }] },
+    "kind": "none"
+  },
+  { "name": "a program's shape", "raw": { "type": "program", "weeks": [{ "days": [] }] }, "kind": "none" },
+  { "name": "not an object", "raw": "sorry", "kind": "invalid" }
+]
