@@ -1,16 +1,16 @@
 import '../../../core/utils/one_rep_max_formula.dart';
 import '../../../shared/models/one_rep_max.dart';
 import '../models/personal_best.dart';
-import 'all_time_best.dart';
+import 'pr_records.dart';
 import 'recent_prs.dart';
 
 /// A current max older than this is "stale": the Maxes view asks whether it
 /// still holds (#231). Twelve weeks, about one training block.
 const Duration kCurrentMaxStaleAfter = Duration(days: 84);
 
-/// A lift's current max and all-time best, as the Maxes view shows them.
+/// A lift's current max, beside its all-time PR.
 class LiftMaxes {
-  const LiftMaxes({required this.entry, required this.max, this.best});
+  const LiftMaxes({required this.entry, required this.max, this.pr});
 
   /// The entry the current max comes from: the latest usable one, the same
   /// entry `oneRepMaxProvider` resolves percentages from.
@@ -19,38 +19,40 @@ class LiftMaxes {
   /// [entry]'s 1RM: as lifted for a single, estimated otherwise.
   final OneRepMax max;
 
-  /// The all-time best (`allTimeBest()`), or null when the current max is
-  /// as high: it is [entry] itself, or the lifter has matched it since.
-  final PersonalBest? best;
+  /// The all-time PR (`allTimePr()`), or null when the lifter has only an
+  /// estimate from a workout.
+  final PersonalBest? pr;
 
-  bool get bestIsCurrent => best == null;
+  /// The current max is the PR, or the same lift again.
+  bool get isPr {
+    final pr = this.pr;
+    return pr != null &&
+        entry.isLifted &&
+        entry.reps == pr.reps &&
+        (entry.weightKg - pr.weightKg).abs() < kSameLiftToleranceKg;
+  }
 }
 
-/// Works out [LiftMaxes] from one lift's entries, or null when none can give
-/// a 1RM (every entry is past [kMaxEstimableReps]).
+/// [weightKg] × [reps] as a 1RM: as lifted for a single, estimated with
+/// [formula] otherwise, and null past the reps the formulas can use.
+OneRepMax? oneRepMaxOf(double weightKg, int reps, OneRepMaxFormula formula) {
+  if (reps == 1) return OneRepMax.measured(weightKg);
+  final est = estimateOneRepMaxKg(weightKg: weightKg, reps: reps, formula: formula);
+  return est == null ? null : OneRepMax.estimated(est);
+}
+
+/// Works out [LiftMaxes] from one lift's entries, or null when it has no
+/// current max: nothing sets one, or every entry that would is past
+/// [kMaxEstimableReps].
 ///
-/// Mirrors `foldOneRepMaxes`: newest first by [compareByRecency], skipping
+/// Mirrors `foldOneRepMaxes`: newest first by [compareByCurrentMax], skipping
 /// entries the formulas can't use, so the number shown is the one the lifter's
 /// percentages are worked out from.
 LiftMaxes? liftMaxes(List<PersonalBest> entries, OneRepMaxFormula formula) {
-  final sorted = [...entries]..sort(compareByRecency);
-  for (final pr in sorted) {
-    final OneRepMax max;
-    if (pr.reps == 1) {
-      max = OneRepMax.measured(pr.weightKg);
-    } else {
-      final est = estimateOneRepMaxKg(weightKg: pr.weightKg, reps: pr.reps, formula: formula);
-      if (est == null) continue;
-      max = OneRepMax.estimated(est);
-    }
-    final best = allTimeBest(entries, formula);
-    final bestKg = best == null
-        ? null
-        : estimateOneRepMaxKg(weightKg: best.weightKg, reps: best.reps, formula: formula);
-    // A best no higher than the current max (the same entry, or a record the
-    // lifter has since matched) is the current max: "Also your best".
-    final beaten = best != null && best.id != pr.id && bestKg != null && bestKg > max.kg + 0.01;
-    return LiftMaxes(entry: pr, max: max, best: beaten ? best : null);
+  final sorted = entries.where((e) => e.setsCurrentMax).toList()..sort(compareByCurrentMax);
+  for (final entry in sorted) {
+    final max = oneRepMaxOf(entry.weightKg, entry.reps, formula);
+    if (max != null) return LiftMaxes(entry: entry, max: max, pr: allTimePr(entries));
   }
   return null;
 }

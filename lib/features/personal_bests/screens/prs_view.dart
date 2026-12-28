@@ -8,8 +8,10 @@ import '../models/personal_best.dart';
 import '../utils/current_max.dart';
 import '../widgets/max_card.dart';
 import '../widgets/max_suggestion_card.dart';
+import '../widgets/max_vs_pr_info.dart';
 import '../providers/max_suggestion_keeps_provider.dart';
 import '../utils/max_evidence.dart';
+import '../utils/pr_records.dart';
 import '../../workouts/models/workout.dart';
 import '../../workouts/providers/finished_workouts_provider.dart';
 import '../widgets/update_max_sheet.dart';
@@ -21,8 +23,8 @@ import '../../training/widgets/training_search.dart';
 import '../../profile/providers/profile_provider.dart';
 import '../../../shared/widgets/load_failure.dart';
 
-/// Training's Maxes view: search and a card per lift, each showing its current
-/// max and all-time best (#231). It has no app bar of its
+/// Training's Maxes view: search and a card per lift, each showing its
+/// all-time PR and current max (#249). It has no app bar of its
 /// own; `TrainingScreen` supplies one, calling [refresh] and [isRefreshing]
 /// for its Refresh action.
 class PrsView extends ConsumerStatefulWidget {
@@ -173,9 +175,8 @@ class _PrsViewState extends ConsumerState<PrsView> {
                     },
                   );
                 }
-                // A card per lift: the current max large, the best beneath
-                // it (#231). The progression chart lives in the lift's
-                // history, so the number percentages use reads first here.
+                // A card per lift: the all-time PR large, the current max
+                // beneath it (#249). The graph lives in the lift's history.
                 final now = DateTime.now();
                 // Suggestions wait for the history to load; a failure just
                 // shows none.
@@ -184,26 +185,31 @@ class _PrsViewState extends ConsumerState<PrsView> {
                 return ListView(
                   padding: shellListPadding(context),
                   children: [
+                    const MaxVsPrPrompt(),
+                    const SizedBox(height: 4),
                     for (final entry in filtered.entries) ...[
-                      if (liftMaxes(entry.value, formula) case final maxes?)
+                      if ((allTimePr(entry.value), liftMaxes(entry.value, formula)) case (final pr, final maxes)
+                          when pr != null || maxes != null)
                         Padding(
                           padding: const EdgeInsets.only(bottom: 12),
                           child: MaxCard(
-                            key: ValueKey('max_card_${maxes.entry.exerciseId}'),
+                            key: ValueKey('max_card_${(maxes?.entry ?? pr)!.exerciseId}'),
                             exerciseName: entry.key,
+                            pr: pr,
                             maxes: maxes,
-                            formula: formula,
                             unit: unit,
                             now: now,
-                            showAlsoBest: entry.value.length > 1,
-                            onTap: () => context.push(AppConstants.routePrHistory(maxes.entry.exerciseId)),
-                            onKeep: () => _keep(maxes.entry),
-                            onUpdate: () => showUpdateMaxSheet(
-                              context,
-                              exerciseId: maxes.entry.exerciseId,
-                              exerciseName: entry.key,
-                              from: maxes.entry,
-                            ),
+                            onTap: () => context.push(AppConstants.routePrHistory((maxes?.entry ?? pr)!.exerciseId)),
+                            onKeep: maxes == null ? null : () => _keep(maxes.entry),
+                            onUpdate: maxes == null
+                                ? null
+                                : () => showUpdateMaxSheet(
+                                      context,
+                                      exerciseId: maxes.entry.exerciseId,
+                                      exerciseName: entry.key,
+                                      from: maxes.entry,
+                                      pr: pr,
+                                    ),
                           ),
                         ),
                       if (liftMaxes(entry.value, formula) case final maxes?)
@@ -224,13 +230,14 @@ class _PrsViewState extends ConsumerState<PrsView> {
                               exerciseName: entry.key,
                               suggestion: suggestion,
                               unit: unit,
-                              bestKg: liftBestKg(maxes, formula),
+                              prKg: maxes.pr?.weightKg,
                               onUse: () => _useSuggestion(maxes.entry.exerciseId, entry.key, suggestion, unit),
                               onEnterOwn: () => showUpdateMaxSheet(
                                 context,
                                 exerciseId: maxes.entry.exerciseId,
                                 exerciseName: entry.key,
                                 from: maxes.entry,
+                                pr: maxes.pr,
                               ),
                               onKeep: () => _keepOverSuggestion(maxes.entry.exerciseId, unit, suggestion),
                             ),

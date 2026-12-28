@@ -4,7 +4,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:nomorex/core/utils/one_rep_max_formula.dart';
 import 'package:nomorex/features/personal_bests/models/personal_best.dart';
 import 'package:nomorex/features/personal_bests/providers/personal_bests_provider.dart';
-import 'package:nomorex/features/personal_bests/utils/max_evidence.dart';
 import 'package:nomorex/features/profile/providers/profile_provider.dart';
 import 'package:nomorex/features/programs/utils/run_max_prompt.dart';
 import 'package:nomorex/features/programs/widgets/run_max_change_notes.dart';
@@ -278,7 +277,6 @@ void main() {
                   prompt: prompt,
                   programName: 'ZT 6 Week Program',
                   unit: 'lbs',
-                  bestKg: liftBestKg(prompt.maxes, _formula),
                 )),
                 child: const Text('go'),
               ),
@@ -298,7 +296,7 @@ void main() {
       expect(find.textContaining('your current max of 315 lbs', findRichText: true), findsOneWidget);
       expect(find.text('2 of 3 at 252 lbs · RPE 10'), findsNWidgets(3));
       expect(
-        find.text('Only the sessions still to come change. Finished sessions keep their loads, and your best stays 315 lbs.'),
+        find.text('Only the sessions still to come change. Finished sessions keep their loads, and your all-time PR stays 315 lbs.'),
         findsOneWidget,
       );
       expect(find.textContaining('Lower to'), findsOneWidget);

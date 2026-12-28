@@ -8,8 +8,10 @@ import '../../../core/utils/duration_formatter.dart';
 import '../models/workout.dart';
 import '../providers/finished_workouts_provider.dart';
 import '../utils/workout_timer.dart';
+import '../utils/session_maxes.dart';
 import '../utils/set_result.dart';
 import '../utils/set_target.dart';
+import '../widgets/session_maxes.dart';
 import '../../profile/providers/profile_provider.dart';
 import '../../../core/utils/weight_converter.dart';
 import '../../../shared/widgets/list_group.dart';
@@ -113,7 +115,8 @@ class _WorkoutHistoryScreenState extends ConsumerState<WorkoutHistoryScreen> {
 
 /// One finished session: when, how long, sets done and skipped, and the
 /// total load in the profile's unit, distance and calories when it has
-/// them, with its notes when it has any. Opens the session's summary.
+/// them, with its notes when it has any and the current max each lift's
+/// percentages came from. Opens the session's summary.
 class _HistoryEntryTile extends ConsumerWidget {
   const _HistoryEntryTile({super.key, required this.workout, required this.unit, required this.onTap});
 
@@ -132,11 +135,22 @@ class _HistoryEntryTile extends ConsumerWidget {
     // Stored loads only: a finished session never re-resolves a percentage
     // from today's 1RM.
     final totals = workoutTotals(workout);
+    final maxes = workoutSessionMaxes(workout);
+    final hasNotes = notes != null && notes.isNotEmpty;
 
     return SummaryCard(
       icon: Icons.history,
       title: workout.title,
-      body: notes == null || notes.isEmpty ? null : Text(notes, maxLines: 2, overflow: TextOverflow.ellipsis),
+      body: !hasNotes && maxes.isEmpty
+          ? null
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (hasNotes) Text(notes, maxLines: 2, overflow: TextOverflow.ellipsis),
+                if (hasNotes && maxes.isNotEmpty) const SizedBox(height: 8),
+                if (maxes.isNotEmpty) SessionMaxList(maxes: maxes, unit: unit),
+              ],
+            ),
       chips: [
         SummaryInfoChip(Icons.event_outlined, formatDate(workout.finishedAt!.toLocal())),
         SummaryInfoChip(Icons.timer_outlined, duration),

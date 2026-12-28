@@ -59,6 +59,9 @@ class _RecordingPersonalBestsNotifier extends PersonalBestsNotifier {
     required DateTime date,
     String? notes,
     MaxKind kind = MaxKind.record,
+    bool setsCurrentMax = true,
+    DateTime? currentMaxOn,
+    String? sourceWorkoutSetId,
   }) async {
     onAddPr(weightKg);
     return null;
@@ -80,6 +83,9 @@ class _ExerciseCapturingPersonalBestsNotifier extends PersonalBestsNotifier {
     required DateTime date,
     String? notes,
     MaxKind kind = MaxKind.record,
+    bool setsCurrentMax = true,
+    DateTime? currentMaxOn,
+    String? sourceWorkoutSetId,
   }) async {
     onAddPr(exerciseId);
     return null;
@@ -322,7 +328,7 @@ void main() {
     );
     expect(tester.widget<TextField>(weightField).controller?.text, '152');
     expect(tester.widget<TextField>(repsField).controller?.text, '5');
-    expect(find.text('Filled in from your latest PR: 152 kg × 5 reps'), findsOneWidget);
+    expect(find.text('Filled in from your all-time PR: 152 kg × 5 reps'), findsOneWidget);
   });
 
   testWidgets('initialWeightKg converts to lbs when the entry unit defaults to lbs',
@@ -412,12 +418,12 @@ void main() {
       expect(
         find.descendant(
           of: tips,
-          matching: find.text('Enter your current max for the selected exercise.'),
+          matching: find.textContaining("heaviest weight you've lifted on the selected exercise"),
         ),
         findsOneWidget,
       );
       expect(
-        find.descendant(of: tips, matching: find.textContaining('all-time best')),
+        find.descendant(of: tips, matching: find.textContaining('all-time PR')),
         findsOneWidget,
       );
     });
@@ -436,7 +442,7 @@ void main() {
       expect(
         find.descendant(
           of: find.byKey(const Key('add_pr_tips')),
-          matching: find.text('Enter your current max for Back Squat.'),
+          matching: find.textContaining("heaviest weight you've lifted on Back Squat"),
         ),
         findsOneWidget,
       );

@@ -21,7 +21,8 @@ import '../../personal_bests/providers/max_suggestion_keeps_provider.dart';
 import '../../personal_bests/widgets/finish_max_suggestions.dart';
 import '../../personal_bests/providers/personal_bests_provider.dart';
 import '../../personal_bests/models/personal_best.dart';
-import '../../personal_bests/utils/max_evidence.dart';
+import '../../personal_bests/utils/finish_milestones.dart';
+import '../../personal_bests/widgets/finish_milestones.dart';
 import '../../programs/utils/run_max_prompt.dart';
 import '../../programs/widgets/run_max_prompt_sheet.dart';
 import '../providers/finished_workouts_provider.dart';
@@ -49,6 +50,15 @@ class _FinishWorkoutScreenState extends ConsumerState<FinishWorkoutScreen> {
   /// Suggested maxes answered here, done once the workout is saved.
   List<FinishMaxAnswer> _maxAnswers = const [];
 
+  /// Answers to the milestones' "use it as your current max?" (#249), by
+  /// [FinishMilestone.key], and the sets the lifter said they didn't get.
+  final _milestoneAnswers = <String, MilestoneAnswer>{};
+  final _declinedSets = <String>{};
+
+  /// Lifts whose current max was answered here, so the run prompt after Save
+  /// doesn't ask about them again.
+  final _answeredLifts = <String>{};
+
   @override
   void dispose() {
     _notesController.dispose();
@@ -61,20 +71,74 @@ class _FinishWorkoutScreenState extends ConsumerState<FinishWorkoutScreen> {
   /// marked answered, dated after the workout finished, so the Maxes view
   /// doesn't ask about the same sets again. The workout is already saved,
   /// so a failure here only says so.
-  Future<void> _applyMaxAnswers() async {
-    if (_maxAnswers.isEmpty) return;
+  ///
+  /// [milestones] go first (#249). A PR is saved whatever was answered: "Keep"
+  /// and no answer only leave the current max alone.
+  Future<void> _applyMaxAnswers(List<FinishMilestone> milestones) async {
+    final covered = {for (final m in milestones) if (m.isPr || m.asksForMax) m.maxExerciseId};
     final messenger = ScaffoldMessenger.of(context);
-    try {
-      final notifier = ref.read(personalBestsProvider.notifier);
-      final keeps = ref.read(maxSuggestionKeepsProvider.notifier);
-      for (final answer in _maxAnswers) {
+    final notifier = ref.read(personalBestsProvider.notifier);
+    final keeps = ref.read(maxSuggestionKeepsProvider.notifier);
+    final unsaved = <String>[];
+
+    for (final m in milestones) {
+      final answer = m.asksForMax ? _milestoneAnswers[m.key] : null;
+      if (answer != null) _answeredLifts.add(m.maxExerciseId);
+      try {
+        final use = answer is MilestoneUse;
+        if (m.isPr || use) {
+          await notifier.addPr(
+            exerciseId: m.maxExerciseId,
+            weightKg: m.weightKg,
+            reps: m.reps,
+            date: DateTime.now(),
+            setsCurrentMax: use,
+            sourceWorkoutSetId: m.setId,
+          );
+        }
+        if (answer case MilestoneEntered(:final weightKg, :final reps)) {
+          await notifier.addPr(
+            exerciseId: m.maxExerciseId,
+            weightKg: weightKg,
+            reps: reps,
+            date: DateTime.now(),
+            kind: MaxKind.current,
+          );
+        }
+        if (answer != null) await keeps.keep(m.maxExerciseId, DateTime.now());
+      } catch (e, st) {
+        await Sentry.captureException(e, stackTrace: st);
+        unsaved.add(m.isPr ? '${m.exerciseName} PR' : '${m.exerciseName} max');
+      }
+    }
+    for (final answer in _maxAnswers) {
+      if (covered.contains(answer.exerciseId)) continue;
+      _answeredLifts.add(answer.exerciseId);
+      try {
         await answer.save?.call(notifier);
         await keeps.keep(answer.exerciseId, DateTime.now());
+      } catch (e, st) {
+        await Sentry.captureException(e, stackTrace: st);
+        unsaved.add('new max');
       }
-    } catch (_) {
+    }
+    if (unsaved.isNotEmpty) {
       messenger.showSnackBar(
-        const SnackBar(content: Text("Workout saved, but your new max wasn't. Update it from Maxes.")),
+        SnackBar(content: Text("Workout saved, but your ${unsaved.join(', ')} wasn't. Add it from Maxes.")),
       );
+    }
+  }
+
+  /// "Yes, I got it": logs the set as prescribed, which makes it a PR.
+  Future<void> _logAsPrescribed(FinishMilestone m) async {
+    try {
+      await ref
+          .read(workoutDetailProvider(widget.workoutId).notifier)
+          .logSet(m.setId, reps: m.reps, rpe: null, weightKg: m.weightKg);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Couldn't save the log. Try again.")));
+      }
     }
   }
 
@@ -105,7 +169,7 @@ class _FinishWorkoutScreenState extends ConsumerState<FinishWorkoutScreen> {
         formula: formula,
         now: DateTime.now(),
         keeps: await ref.read(maxSuggestionKeepsProvider.future),
-        skip: {for (final a in _maxAnswers) a.exerciseId},
+        skip: _answeredLifts,
       );
     } catch (e, st) {
       await Sentry.captureException(e, stackTrace: st);
@@ -119,7 +183,6 @@ class _FinishWorkoutScreenState extends ConsumerState<FinishWorkoutScreen> {
         prompt: prompt,
         programName: programName,
         unit: unit,
-        bestKg: liftBestKg(prompt.maxes, formula),
       );
       if (!mounted) return;
       final messenger = ScaffoldMessenger.of(context);
@@ -173,11 +236,26 @@ class _FinishWorkoutScreenState extends ConsumerState<FinishWorkoutScreen> {
       final workout = await ref.read(workoutDetailProvider(widget.workoutId).future);
       final byId = await ref.read(oneRepMaxProvider.future);
       final byName = await ref.read(oneRepMaxByNameProvider.future);
+      // Read before the save, against the maxes the lifter saw. Not knowing
+      // them must never stop a workout from being saved.
+      var milestones = const <FinishMilestone>[];
+      try {
+        milestones = finishMilestones(
+          workout: workout,
+          entries: await ref.read(personalBestsProvider.future),
+          formula: ref.read(oneRepMaxFormulaProvider),
+          byExerciseId: byId,
+          byExerciseName: byName,
+          declined: _declinedSets,
+        );
+      } catch (e, st) {
+        await Sentry.captureException(e, stackTrace: st);
+      }
       await notifier.finishWorkout(
         sessionNotes: notes.isEmpty ? null : notes,
         resolved: resolvedPercentageLoads(workout.exercises, byExerciseId: byId, byExerciseName: byName),
       );
-      await _applyMaxAnswers();
+      await _applyMaxAnswers(milestones);
       await _askRunMaxes();
       // pop, not go(routeWorkoutDetail(...)): this screen is always reached
       // by pushing on top of WorkoutDetailScreen, which go() would discard
@@ -277,6 +355,9 @@ class _FinishWorkoutScreenState extends ConsumerState<FinishWorkoutScreen> {
     final maxes = ref.watch(oneRepMaxProvider).asData?.value ?? const <String, OneRepMax>{};
     final maxesByName = ref.watch(oneRepMaxByNameProvider).asData?.value ?? const <String, OneRepMax>{};
     final unit = ref.watch(unitPreferenceProvider);
+    final formula = ref.watch(oneRepMaxFormulaProvider);
+    final entries = ref.watch(personalBestsProvider).asData?.value;
+    final finished = ref.watch(finishedWorkoutsProvider).asData?.value;
     final colorScheme = Theme.of(context).colorScheme;
     final tokens = Theme.of(context).extension<NomorexTokens>();
 
@@ -294,6 +375,17 @@ class _FinishWorkoutScreenState extends ConsumerState<FinishWorkoutScreen> {
             _notesController.text = workout.sessionNotes ?? '';
             _initializedNotes = true;
           }
+          final milestones = entries == null
+              ? const <FinishMilestone>[]
+              : finishMilestones(
+                  workout: workout,
+                  entries: entries,
+                  formula: formula,
+                  byExerciseId: maxes,
+                  byExerciseName: maxesByName,
+                  finished: finished,
+                  declined: _declinedSets,
+                );
           return SafeArea(
             child: SingleChildScrollView(
               padding: const EdgeInsets.all(20),
@@ -325,6 +417,35 @@ class _FinishWorkoutScreenState extends ConsumerState<FinishWorkoutScreen> {
                         const SizedBox(height: 20),
                       ],
                       WorkoutSummary(
+                        badges: {
+                          for (final m in milestones)
+                            if (m.kind == MilestoneKind.pr)
+                              m.setId: const SetBadge.pr()
+                            else if (m.bestOfReps case final reps?)
+                              m.setId: SetBadge.best(reps),
+                        },
+                        belowFacts: FinishMilestones(
+                          milestones: milestones,
+                          answers: _milestoneAnswers,
+                          declined: {
+                            for (final e in workout.exercises)
+                              for (final (i, s) in e.sets.where((s) => s.setType.isWorking).indexed)
+                                if (_declinedSets.contains(s.id) && !s.isDone && !s.isSkipped) s.id: '${e.exerciseName} set ${i + 1}',
+                          },
+                          formula: formula,
+                          unit: unit,
+                          onAnswer: (m, answer) => setState(() {
+                            if (answer == null) {
+                              _milestoneAnswers.remove(m.key);
+                            } else {
+                              _milestoneAnswers[m.key] = answer;
+                            }
+                          }),
+                          onGotIt: _busy ? null : _logAsPrescribed,
+                          onDecline: (setId, {required declined}) => setState(() {
+                            declined ? _declinedSets.add(setId) : _declinedSets.remove(setId);
+                          }),
+                        ),
                         workout: workout,
                         unit: unit,
                         oneRepMaxes: maxes,
@@ -333,6 +454,7 @@ class _FinishWorkoutScreenState extends ConsumerState<FinishWorkoutScreen> {
                       ),
                       FinishMaxSuggestions(
                         workout: workout,
+                        skip: {for (final m in milestones) if (m.isPr || m.asksForMax) m.exerciseId},
                         onAnswered: (answers) => _maxAnswers = answers,
                       ),
                       const SizedBox(height: 20),

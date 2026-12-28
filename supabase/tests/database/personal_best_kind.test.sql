@@ -1,11 +1,13 @@
--- #231: personal_bests.kind and source_workout_set_id. Existing and new rows
--- default to 'record'; only the three known kinds are accepted; only a
--- 'from_workout' entry may point at a set, and only at the lifter's own.
+-- #231, #249: personal_bests.kind, source_workout_set_id, sets_current_max and
+-- current_max_on. Existing and new rows default to a 'record' that sets the
+-- current max; only the three known kinds are accepted; a PR or a
+-- 'from_workout' entry may point at a set, and only at the lifter's own; an
+-- entry that isn't used as the current max can't say when it became it.
 --
 --   supabase test db        # local stack only; never --linked
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(9);
+select plan(15);
 
 create temp table t on commit drop as
 select (select id from auth.users where email = 'a@a.com') as a,
@@ -55,11 +57,35 @@ select lives_ok(
 select throws_like(
   $$ insert into public.personal_bests (user_id, exercise_id, weight_kg, reps, date, kind, source_workout_set_id)
      select a, squat, 110, 3, current_date, 'current', '00000000-0000-4000-8000-0000000b0021'::uuid from t $$,
-  '%personal_bests_source_set_check%', 'only a from_workout entry may point at a set');
+  '%personal_bests_source_set_check%', 'a typed current max may not point at a set');
 select throws_like(
   $$ insert into public.personal_bests (user_id, exercise_id, weight_kg, reps, date, kind, source_workout_set_id)
      select a, squat, 110, 3, current_date, 'from_workout', '00000000-0000-4000-8000-0000000b0022'::uuid from t $$,
   '%parent_not_owned%', 'it cannot point at another user''s set');
+
+-- A PR and the current max are separate (#249).
+select is(
+  (select sets_current_max from public.personal_bests where id = '00000000-0000-4000-8000-0000000b0031'),
+  true, 'an entry sets the current max unless it says otherwise');
+select lives_ok(
+  $$ insert into public.personal_bests (id, user_id, exercise_id, weight_kg, reps, date, kind, sets_current_max, source_workout_set_id)
+     select '00000000-0000-4000-8000-0000000b0032'::uuid, a, squat, 145, 1, current_date, 'record', false,
+            '00000000-0000-4000-8000-0000000b0021'::uuid from t $$,
+  'a PR from a workout saves without touching the current max');
+select throws_like(
+  $$ insert into public.personal_bests (user_id, exercise_id, weight_kg, reps, date, kind, source_workout_set_id)
+     select a, squat, 145, 1, current_date, 'record', '00000000-0000-4000-8000-0000000b0022'::uuid from t $$,
+  '%parent_not_owned%', 'a PR cannot point at another user''s set');
+select throws_like(
+  $$ update public.personal_bests set current_max_on = current_date where id = '00000000-0000-4000-8000-0000000b0032' $$,
+  '%personal_bests_current_max_on_check%', 'an unused entry cannot say when it became the current max');
+select lives_ok(
+  $$ update public.personal_bests set sets_current_max = true, current_max_on = current_date
+      where id = '00000000-0000-4000-8000-0000000b0032' $$,
+  'the lifter can use it as their current max later');
+select is(
+  (select current_max_on from public.personal_bests where id = '00000000-0000-4000-8000-0000000b0032'),
+  current_date, 'dated the day they did');
 
 reset role;
 -- Deleting the set keeps the max and clears the link.

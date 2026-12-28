@@ -1,13 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/utils/exercise_name.dart';
 import '../../../core/utils/weight_converter.dart';
 import '../../profile/providers/profile_provider.dart';
 import '../../workouts/models/workout.dart';
 import '../models/personal_best.dart';
 import '../providers/personal_bests_provider.dart';
 import '../utils/current_max.dart';
+import '../utils/finish_milestones.dart';
 import '../utils/max_evidence.dart';
 import 'max_suggestion_card.dart';
 import 'update_max_sheet.dart';
@@ -32,9 +32,12 @@ class FinishMaxAnswer {
 /// turns a card into a line saying what Save will do, with Undo, and
 /// [onAnswered] hands the Finish screen every answer so far.
 class FinishMaxSuggestions extends ConsumerStatefulWidget {
-  const FinishMaxSuggestions({super.key, required this.workout, this.onAnswered});
+  const FinishMaxSuggestions({super.key, required this.workout, this.skip = const {}, this.onAnswered});
 
   final Workout workout;
+
+  /// Lifts (by exercise id) a `FinishMilestones` card already covers.
+  final Set<String> skip;
   final ValueChanged<List<FinishMaxAnswer>>? onAnswered;
 
   @override
@@ -68,14 +71,12 @@ class _FinishMaxSuggestionsState extends ConsumerState<FinishMaxSuggestions> {
     final seen = <String>{};
     for (final exercise in widget.workout.exercises) {
       final id = exercise.exerciseId;
-      if (!seen.add(id)) continue;
+      if (!seen.add(id) || widget.skip.contains(id)) continue;
       if (_answers[id] case (_, final text)) {
         cards.add(MaxSuggestionAnswered(key: ValueKey('max_suggestion_answered_$id'), text: text, onUndo: () => _set(id, null)));
         continue;
       }
-      final name = normalizeExerciseName(exercise.exerciseName);
-      final own = entries.where((e) => e.exerciseId == id).toList();
-      final lift = own.isNotEmpty ? own : entries.where((e) => normalizeExerciseName(e.exerciseName) == name).toList();
+      final lift = liftEntries(entries, exerciseId: id, exerciseName: exercise.exerciseName);
       final maxes = liftMaxes(lift, formula);
       if (maxes == null) continue;
       final suggestion = liftSuggestion(
@@ -89,15 +90,15 @@ class _FinishMaxSuggestionsState extends ConsumerState<FinishMaxSuggestions> {
       );
       if (suggestion == null) continue;
       final maxId = maxes.entry.exerciseId;
-      final bestKg = liftBestKg(maxes, formula);
-      final keepsBest = suggestion.lower ? ' Your best stays ${formatWeightForPreference(bestKg, unit)}.' : '';
+      final prKg = suggestion.lower ? maxes.pr?.weightKg : null;
+      final keepsPr = prKg == null ? '' : ' Your all-time PR stays ${formatWeightForPreference(prKg, unit)}.';
       cards.add(
         MaxSuggestionCard(
           key: ValueKey('max_suggestion_$id'),
           exerciseName: exercise.exerciseName,
           suggestion: suggestion,
           unit: unit,
-          bestKg: suggestion.lower ? bestKg : null,
+          prKg: prKg,
           headline: suggestion.lower ? '${exercise.exerciseName} was heavy today' : '${exercise.exerciseName} moved well today',
           datedEvidence: false,
           onUse: () {
@@ -108,7 +109,7 @@ class _FinishMaxSuggestionsState extends ConsumerState<FinishMaxSuggestions> {
                 exerciseId: maxId,
                 save: (n) => n.acceptSuggestedMax(exerciseId: maxId, weightKg: kg, sourceWorkoutSetId: suggestion.sourceSetId),
               ),
-              'Current max becomes ${formatWeightForPreference(kg, unit)} when you save.$keepsBest',
+              'Current max becomes ${formatWeightForPreference(kg, unit)} when you save.$keepsPr',
             );
           },
           onEnterOwn: () async {
@@ -118,6 +119,7 @@ class _FinishMaxSuggestionsState extends ConsumerState<FinishMaxSuggestions> {
               subtitle: 'Your next percentage sets will be figured from it.',
               doneLabel: 'Use this max',
               initialKg: roundSuggestedMaxKg(suggestion.kg, unit),
+              pr: maxes.pr,
             );
             if (entered == null || !mounted) return;
             final reps = entered.reps == 1 ? '' : ' × ${entered.reps}';
@@ -133,7 +135,7 @@ class _FinishMaxSuggestionsState extends ConsumerState<FinishMaxSuggestions> {
                   kind: MaxKind.current,
                 ),
               ),
-              'Current max becomes ${formatWeightForPreference(entered.weightKg, unit)}$reps when you save.$keepsBest',
+              'Current max becomes ${formatWeightForPreference(entered.weightKg, unit)}$reps when you save.$keepsPr',
             );
           },
           onKeep: () => _set(

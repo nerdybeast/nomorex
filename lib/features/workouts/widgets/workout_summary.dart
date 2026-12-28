@@ -15,8 +15,10 @@ import '../models/workout.dart';
 import '../models/workout_exercise.dart';
 import '../models/workout_set.dart';
 import '../utils/set_resolver.dart';
+import '../utils/session_maxes.dart';
 import '../utils/set_result.dart';
 import 'live_set_row.dart';
+import 'session_maxes.dart';
 
 /// A workout session's results: sets done, skipped and the total load, then
 /// every set of every exercise as logged, changed ("was 100 kg"), "as
@@ -36,6 +38,8 @@ class WorkoutSummary extends ConsumerWidget {
     this.oneRepMaxesByName = const {},
     this.onLog,
     this.readOnly = false,
+    this.belowFacts,
+    this.badges = const {},
   });
 
   final Workout workout;
@@ -49,6 +53,12 @@ class WorkoutSummary extends ConsumerWidget {
   /// while saving, and always null when [readOnly].
   final void Function(WorkoutSet set, String label, double? prescribedKg)? onLog;
   final bool readOnly;
+
+  /// Goes between the totals and the sets: what the workout achieved.
+  final Widget? belowFacts;
+
+  /// What some sets achieved, by set id, shown in place of their tags.
+  final Map<String, SetBadge> badges;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -115,6 +125,7 @@ class WorkoutSummary extends ConsumerWidget {
             if (totals.calories > 0) (formatCaloriesRange(totals.calories, null).split(' ').first, 'cal', null),
           ],
         ),
+        ?belowFacts,
         if (needWeight.isNotEmpty) ...[
           const SizedBox(height: 16),
           _NeedsCard(
@@ -176,12 +187,20 @@ class WorkoutSummary extends ConsumerWidget {
                   child: Row(
                     children: [
                       Expanded(
-                        child: Semantics(
-                          header: true,
-                          child: Text(
-                            e.key.exerciseName,
-                            style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
-                          ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Semantics(
+                              header: true,
+                              child: Text(
+                                e.key.exerciseName,
+                                style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
+                              ),
+                            ),
+                            if (readOnly)
+                              for (final max in exerciseSessionMaxes(e.key))
+                                ExerciseSessionMax(max: max, exerciseId: e.key.exerciseId, unit: unit),
+                          ],
                         ),
                       ),
                       Text(
@@ -200,6 +219,7 @@ class WorkoutSummary extends ConsumerWidget {
                   _SummaryRow(
                     line: l,
                     preference: unit,
+                    badge: badges[l.set.id],
                     onTap: onLog == null ? null : () => onLog(l.set, l.label, l.prescribedKg),
                   ),
               ],
@@ -207,6 +227,19 @@ class WorkoutSummary extends ConsumerWidget {
       ],
     );
   }
+}
+
+/// What a set achieved: "PR" with the trophy, or "Best 3" with the medal.
+class SetBadge {
+  const SetBadge.pr()
+      : isPr = true,
+        label = 'PR';
+  const SetBadge.best(int reps)
+      : isPr = false,
+        label = 'Best $reps';
+
+  final bool isPr;
+  final String label;
 }
 
 /// One set as the summary shows it.
@@ -231,13 +264,14 @@ class _SummaryLine {
 }
 
 class _SummaryRow extends ConsumerWidget {
-  const _SummaryRow({required this.line, required this.preference, required this.onTap});
+  const _SummaryRow({required this.line, required this.preference, required this.onTap, this.badge});
 
   final _SummaryLine line;
 
   /// The profile's unit preference: 'kg', 'lbs' or 'both'.
   final String preference;
   final VoidCallback? onTap;
+  final SetBadge? badge;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -292,7 +326,7 @@ class _SummaryRow extends ConsumerWidget {
     return Semantics(
       container: true,
       button: onTap != null,
-      label: '${line.label}: $main${tags.isEmpty ? '' : ', ${tags.join(', ')}'}',
+      label: ['${line.label}: $main', ?badge?.label, ...tags].join(', '),
       excludeSemantics: true,
       child: InkWell(
         key: ValueKey('finish_set_${set.id}'),
@@ -311,7 +345,21 @@ class _SummaryRow extends ConsumerWidget {
                   ),
                 ),
                 Expanded(child: Text(main, style: mainStyle)),
-                if (asLogged)
+                if (badge case final badge?) ...[
+                  Icon(
+                    badge.isPr ? Icons.emoji_events_outlined : Icons.military_tech_outlined,
+                    size: 16,
+                    color: badge.isPr ? p.primaryText : p.info,
+                  ),
+                  const SizedBox(width: 4),
+                  Text(
+                    badge.label,
+                    style: Theme.of(context)
+                        .textTheme
+                        .bodySmall!
+                        .copyWith(color: badge.isPr ? p.primaryText : p.info, fontWeight: FontWeight.w500),
+                  ),
+                ] else if (asLogged)
                   Icon(Icons.check, size: 16, color: p.primaryText)
                 else if (tags.isNotEmpty)
                   Text(tags.join(' · '), style: Theme.of(context).textTheme.bodySmall!.copyWith(color: p.fg2)),

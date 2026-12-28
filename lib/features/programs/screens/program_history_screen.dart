@@ -9,6 +9,10 @@ import '../widgets/program_stats_chips.dart';
 import '../../../shared/widgets/responsive_layout.dart';
 import '../../shell/widgets/breadcrumb_title.dart';
 import '../../../shared/widgets/load_failure.dart';
+import '../../profile/providers/profile_provider.dart';
+import '../../workouts/providers/finished_workouts_provider.dart';
+import '../../workouts/utils/session_maxes.dart';
+import '../../workouts/widgets/session_maxes.dart';
 
 /// Program runs the user has completed or abandoned, most recent first —
 /// the Programs-page counterpart of the Workout history screen.
@@ -18,6 +22,10 @@ class ProgramHistoryScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final historyAsync = ref.watch(finishedProgramInstancesProvider);
+    // Only for each run's maxes, so a card shows without them until (or
+    // unless) they load.
+    final workouts = ref.watch(finishedWorkoutsProvider).asData?.value ?? const [];
+    final unit = ref.watch(unitPreferenceProvider);
 
     return Scaffold(
       appBar: AppBar(title: const BreadcrumbTitle(title: 'Program history')),
@@ -40,6 +48,8 @@ class ProgramHistoryScreen extends ConsumerWidget {
                   padding: const EdgeInsets.only(bottom: 8),
                   child: _HistoryEntryCard(
                     instance: instance,
+                    maxes: runMaxes(workouts.where((w) => w.programInstanceId == instance.id)),
+                    unit: unit,
                     onTap: () => context.push(AppConstants.routeProgramInstanceDetail(instance.id)),
                   ),
                 ),
@@ -52,9 +62,11 @@ class ProgramHistoryScreen extends ConsumerWidget {
 }
 
 class _HistoryEntryCard extends StatelessWidget {
-  const _HistoryEntryCard({required this.instance, this.onTap});
+  const _HistoryEntryCard({required this.instance, required this.maxes, required this.unit, this.onTap});
 
   final ProgramInstance instance;
+  final List<RunMax> maxes;
+  final String unit;
   final VoidCallback? onTap;
 
   @override
@@ -87,6 +99,10 @@ class _HistoryEntryCard extends StatelessWidget {
               if (instance.stats case final stats?) ...[
                 const SizedBox(height: 8),
                 Wrap(spacing: 12, runSpacing: 4, children: programStatsChips(stats)),
+              ],
+              if (maxes.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                RunMaxList(maxes: maxes, unit: unit),
               ],
             ],
           ),

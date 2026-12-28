@@ -95,6 +95,24 @@ void main() {
     expect(find.text('Log your first PR'), findsNothing);
   });
 
+  testWidgets("What's the difference? sits above the cards and opens the explanation", (tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          personalBestsProvider.overrideWith(() => _StubPersonalBestsNotifier(_prs)),
+        ],
+        child: const MaterialApp(home: Scaffold(body: PrsView())),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final link = find.byKey(const Key('max_vs_pr_link'));
+    expect(tester.getBottomLeft(link).dy, lessThanOrEqualTo(tester.getTopLeft(find.byType(MaxCard)).dy));
+    await tester.tap(link);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('max_vs_pr_info')), findsOneWidget);
+  });
+
   testWidgets('a search with no matches names it and offers to clear it', (tester) async {
     await tester.pumpWidget(
       ProviderScope(
@@ -179,42 +197,64 @@ void main() {
 
   final today = DateTime.now();
 
-  testWidgets('shows the current max large and the best beneath it', (tester) async {
+  Text card(WidgetTester tester, String key) => tester.widget<Text>(find.byKey(Key(key)));
+  String text(WidgetTester tester, String key) {
+    final t = card(tester, key);
+    return t.data ?? t.textSpan!.toPlainText();
+  }
+
+  testWidgets('shows the all-time PR large and the current max beneath it', (tester) async {
     await pumpView(tester, _StubPersonalBestsNotifier([
           pb('1', 140, DateTime(2024, 3, 12)),
           pb('2', 120, today, kind: MaxKind.current),
         ]));
     await tester.pumpAndSettle();
 
-    expect(find.text('120 kg'), findsOneWidget);
-    expect(find.textContaining('Current max · as of'), findsOneWidget);
-    expect(find.byKey(const Key('max_card_best')), findsOneWidget);
-    expect(find.textContaining('140 kg', findRichText: true), findsOneWidget);
+    expect(text(tester, 'max_card_pr'), '140 kg');
+    expect(find.text('1 rep · Mar 12, 2024'), findsOneWidget);
+    expect(text(tester, 'max_card_current'), startsWith('Current max 120 kg · '));
     expect(find.byKey(const Key('max_card_stale')), findsNothing);
   });
 
-  testWidgets('a multi-rep current max is estimated and says what it is from', (tester) async {
-    await pumpView(tester, _StubPersonalBestsNotifier([
-          pb('1', 100, today, reps: 5),
-        ]));
+  testWidgets('a multi-rep PR gives an estimated current max', (tester) async {
+    await pumpView(tester, _StubPersonalBestsNotifier([pb('1', 100, today, reps: 5)]));
     await tester.pumpAndSettle();
 
+    expect(text(tester, 'max_card_pr'), '100 kg');
     // Brzycki: 100 × 36 / 32 = 112.5.
-    expect(find.text('112.5 kg (est.)'), findsOneWidget);
-    expect(find.textContaining('From 100 kg × 5'), findsOneWidget);
-    // One entry: nothing to compare against.
-    expect(find.byKey(const Key('max_card_also_best')), findsNothing);
+    expect(text(tester, 'max_card_current'), startsWith('Current max 112.5 kg (est.)'));
   });
 
-  testWidgets('a current max that is also the best says so', (tester) async {
+  testWidgets('a current max that is the PR says so', (tester) async {
     await pumpView(tester, _StubPersonalBestsNotifier([
           pb('1', 100, today.subtract(const Duration(days: 30))),
           pb('2', 110, today),
         ]));
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const Key('max_card_also_best')), findsOneWidget);
-    expect(find.byKey(const Key('max_card_best')), findsNothing);
+    expect(text(tester, 'max_card_current'), 'Current max is the same');
+  });
+
+  testWidgets('a PR past the reps a max can be estimated from still gets a card', (tester) async {
+    await pumpView(tester, _StubPersonalBestsNotifier([pb('1', 60, today, reps: 15)]));
+    await tester.pumpAndSettle();
+
+    expect(text(tester, 'max_card_pr'), '60 kg');
+    expect(text(tester, 'max_card_current'), 'No current max');
+  });
+
+  testWidgets('Yes to an estimate keeps it an estimate, never a PR', (tester) async {
+    final notifier = _SavingPersonalBestsNotifier([
+      pb('1', 140, DateTime(2024, 3, 12)),
+      pb('2', 150, DateTime(2025, 3, 12), kind: MaxKind.fromWorkout),
+    ]);
+    await pumpView(tester, notifier);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('max_card_keep')));
+    await tester.pumpAndSettle();
+
+    expect(notifier.saved.single.kind, MaxKind.fromWorkout);
+    expect(text(tester, 'max_card_pr'), '140 kg');
   });
 
   testWidgets('a max older than 12 weeks asks whether it still holds', (tester) async {
@@ -266,8 +306,8 @@ void main() {
     expect(notifier.saved.single.kind, MaxKind.current);
     expect(notifier.saved.single.weightKg, 120);
     expect(find.text('Update current max'), findsNothing);
-    expect(find.text('120 kg'), findsOneWidget);
-    expect(find.byKey(const Key('max_card_best')), findsOneWidget);
+    expect(text(tester, 'max_card_current'), startsWith('Current max 120 kg'));
+    expect(text(tester, 'max_card_pr'), '140 kg');
   });
 }
 
@@ -289,6 +329,9 @@ class _SavingPersonalBestsNotifier extends PersonalBestsNotifier {
     required DateTime date,
     String? notes,
     MaxKind kind = MaxKind.record,
+    bool setsCurrentMax = true,
+    DateTime? currentMaxOn,
+    String? sourceWorkoutSetId,
   }) async {
     final pr = PersonalBest(
       id: 'new-${saved.length + 1}',

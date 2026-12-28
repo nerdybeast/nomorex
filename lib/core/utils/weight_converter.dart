@@ -95,6 +95,12 @@ String formatTotalWeightForPreference(double weightKg, String preference) => pre
     ? '${formatTotalWeight(weightKg, 'lbs')} / ${formatTotalWeight(weightKg, 'kg')}'
     : formatTotalWeight(weightKg, preference);
 
+/// A weight short enough for a button or a tight row: one unit, lbs for a
+/// 'both' lifter, rounded there as [formatWeightBoth] rounds it.
+String formatShortWeight(double weightKg, String preference) => preference == 'both'
+    ? '${kgToLbs(weightKg).round()} lbs'
+    : formatWeight(weightKg, preference);
+
 /// A signed change in weight by the user's unit preference: "+10 kg",
 /// "−5 lbs", "+22 lbs / +10 kg" for 'both'.
 String formatWeightChangeForPreference(double deltaKg, String preference) {

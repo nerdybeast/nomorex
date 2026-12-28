@@ -20,12 +20,13 @@ typedef OneRepMaxRow = ({
 
 /// Folds `personal_bests` rows into one [OneRepMax] per key.
 ///
-/// The user's *latest* PR entry is their current 1RM, whatever its rep count —
-/// the same entry the My PRs card shows as current. A newer, lighter PR has to
-/// replace an older, heavier one, or a lifter coming back from a layoff keeps
-/// getting programmed off a number they can no longer hit. "Latest" is by
-/// `date`, with `created_at` breaking ties so a second entry on the same day
-/// acts as the correction. A single is used as-is; a multi-rep entry is
+/// The user's *latest* entry that sets the current max is their current 1RM,
+/// whatever its rep count — the same entry `liftMaxes()` shows. A newer,
+/// lighter one has to replace an older, heavier one, or a lifter coming back
+/// from a layoff keeps getting programmed off a number they can no longer hit.
+/// "Latest" is by the date it became the current max ([_currentMaxDate]), with
+/// `created_at` breaking ties so a second entry on the same day acts as the
+/// correction. A single is used as-is; a multi-rep entry is
 /// estimated with [formula]. Rows outside the formulas' usable rep range are
 /// skipped, so the next most recent usable entry wins, and a key with only
 /// 20-rep PRs is absent from the map — the same "no 1RM" state as having no
@@ -58,8 +59,13 @@ Map<String, OneRepMax> foldOneRepMaxes(
   return result;
 }
 
-/// exerciseId -> the user's current 1RM (kg) for that lift: their latest PR
-/// entry, estimated when it isn't a single. See [foldOneRepMaxes].
+/// The date an entry counts as the current max from: `current_max_on` for an
+/// old PR used as the current max later, else the day it was lifted.
+DateTime _currentMaxDate(Map<String, dynamic> row) =>
+    DateTime.parse((row['current_max_on'] ?? row['date']) as String);
+
+/// exerciseId -> the user's current 1RM (kg) for that lift: their latest
+/// entry that sets the current max, estimated when it isn't a single. See [foldOneRepMaxes].
 @Riverpod(keepAlive: true)
 Future<Map<String, OneRepMax>> oneRepMax(Ref ref) async {
   ref.watch(authStateProvider);
@@ -71,17 +77,18 @@ Future<Map<String, OneRepMax>> oneRepMax(Ref ref) async {
 
   final data = await Supabase.instance.client
       .from('personal_bests')
-      .select('exercise_id, weight_kg, reps, date, created_at')
-      .eq('user_id', userId);
+      .select('exercise_id, weight_kg, reps, date, current_max_on, created_at')
+      .eq('user_id', userId)
+      .eq('sets_current_max', true);
 
   return foldOneRepMaxes(
     [
-      for (final row in data as List)
+      for (final row in (data as List).cast<Map<String, dynamic>>())
         (
           key: row['exercise_id'] as String,
           weightKg: (row['weight_kg'] as num).toDouble(),
           reps: (row['reps'] as num).toInt(),
-          date: DateTime.parse(row['date'] as String),
+          date: _currentMaxDate(row),
           createdAt: DateTime.parse(row['created_at'] as String),
         ),
     ],
@@ -112,8 +119,9 @@ Future<Map<String, OneRepMax>> oneRepMaxByName(Ref ref) async {
 
   final data = await Supabase.instance.client
       .from('personal_bests')
-      .select('weight_kg, reps, date, created_at, exercises(name, aliases)')
-      .eq('user_id', userId);
+      .select('weight_kg, reps, date, current_max_on, created_at, exercises(name, aliases)')
+      .eq('user_id', userId)
+      .eq('sets_current_max', true);
   return oneRepMaxesByName(
     [for (final row in data as List) row as Map<String, dynamic>],
     formula,
@@ -137,7 +145,7 @@ Map<String, OneRepMax> oneRepMaxesByName(
           key: key,
           weightKg: (row['weight_kg'] as num).toDouble(),
           reps: (row['reps'] as num).toInt(),
-          date: DateTime.parse(row['date'] as String),
+          date: _currentMaxDate(row),
           createdAt: DateTime.parse(row['created_at'] as String),
         );
     byName.add(keyed(normalizeExerciseName(name)));

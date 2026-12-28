@@ -33,6 +33,9 @@ class _SavingPersonalBestsNotifier extends PersonalBestsNotifier {
     required DateTime date,
     String? notes,
     MaxKind kind = MaxKind.record,
+    bool setsCurrentMax = true,
+    DateTime? currentMaxOn,
+    String? sourceWorkoutSetId,
   }) async {
     saved.add((exerciseId: exerciseId, weightKg: weightKg, reps: reps, kind: kind));
     return 'new-${saved.length}';
@@ -209,7 +212,7 @@ void main() {
 
     await _tapKey(tester, 'max_check_start');
     expect(notifier.saved.single.weightKg, closeTo(126, 0.001));
-    expect(notifier.saved.single.kind, MaxKind.current);
+    expect(notifier.saved.single.kind, MaxKind.fromWorkout);
   });
 
   testWidgets("Enter today's saves what was entered", (tester) async {

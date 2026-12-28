@@ -189,7 +189,8 @@ MaxSuggestion? suggestMax({required double currentKg, required List<MaxEvidence>
 /// isn't argued with by this morning's sets), or when the lifter last kept
 /// it over a suggestion ([keptAt]) if later still.
 DateTime evidenceCutoff(LiftMaxes maxes, DateTime? keptAt) {
-  final setOn = maxes.entry.updatedAt.isAfter(maxes.entry.date) ? maxes.entry.updatedAt : maxes.entry.date;
+  final since = maxes.entry.currentMaxDate;
+  final setOn = maxes.entry.updatedAt.isAfter(since) ? maxes.entry.updatedAt : since;
   return keptAt != null && keptAt.isAfter(setOn) ? keptAt : setOn;
 }
 
@@ -219,14 +220,4 @@ MaxSuggestion? liftSuggestion({
       live: live,
     ),
   );
-}
-
-/// A lift's all-time best as a 1RM, for "Your best stays …": the best entry
-/// when it's above the current max, else the current max itself.
-double liftBestKg(LiftMaxes maxes, OneRepMaxFormula formula) {
-  final best = maxes.best;
-  if (best == null) return maxes.max.kg;
-  return best.reps == 1
-      ? best.weightKg
-      : (estimateOneRepMaxKg(weightKg: best.weightKg, reps: best.reps, formula: formula) ?? maxes.max.kg);
 }

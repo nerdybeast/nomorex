@@ -18,6 +18,7 @@ colors:
   primary-text-dark: "#F5814A"
   primary-subtle-dark: "rgba(200, 71, 15, 0.16)"
   info-dark: "#6AA6F8"
+  info-subtle-dark: "rgba(106, 166, 248, 0.16)"
   danger-dark: "#C93434"
   danger-hover-dark: "#B52E2E"
   danger-text-dark: "#FF7B72"
@@ -38,6 +39,7 @@ colors:
   primary-text-light: "#C2410C"
   primary-subtle-light: "rgba(194, 65, 12, 0.08)"
   info-light: "#1F63D6"
+  info-subtle-light: "rgba(31, 99, 214, 0.08)"
   danger-light: "#C62828"
   danger-hover-light: "#AD2121"
   danger-text-light: "#C62828"
@@ -313,7 +315,7 @@ The world is literal and functional. The gym is in how the app is used, not in h
 
 ## Colors
 
-Near-neutral grays with a single toned-down orange and two information hues that are never used as fills except red for destructive actions. Every color comes in a dark and a light value (suffix `-dark` / `-light`); both themes are built from one set of component rules in `lib/core/theme/app_theme.dart` (`NomorexPalette`).
+Near-neutral grays with a single toned-down orange and two information hues that are never used as fills, except red for destructive actions and a blue wash behind a current-max achievement's heading. Every color comes in a dark and a light value (suffix `-dark` / `-light`); both themes are built from one set of component rules in `lib/core/theme/app_theme.dart` (`NomorexPalette`).
 
 ### Primary
 - **Chalk-line Orange** (`primary`): fills the one main button on a screen, the stepper's + and the switch's on track, always edged in `primary-border`. Labels on it are `on-primary` white in both themes.
@@ -322,7 +324,8 @@ Near-neutral grays with a single toned-down orange and two information hues that
 - **Orange Wash** (`primary-subtle`): a faint translucent wash behind `primary-text`: the selected unit, a selected segment, today's program day, the header band of a program day's main lift or an editor's exercise card. A band or row tint, never a whole-card fill.
 
 ### Secondary
-- **Resolved Blue** (`info`): text only. It marks a weight resolved from the viewer's own or an estimated 1RM, e.g. a percentage set on someone else's public workout. The one other use is the plan label on the sidebar's account card ("Free"); a paid plan there will take `primary-text` instead. Never a button, never a fill.
+- **Resolved Blue** (`info`): text, and the current max wherever it's drawn. It marks a weight resolved from the viewer's own or an estimated 1RM, e.g. a percentage set on someone else's public workout. The one other use is the plan label on the sidebar's account card ("Free"); a paid plan there will take `primary-text` instead. Never a button.
+- **Blue Wash** (`info-subtle`): only the header band of a current-max achievement card, inside an `info` border. Orange stays for all-time PRs, so the two are told apart at a glance.
 
 ### Tertiary
 - **Warning Red** (`danger` / `danger-hover`): destructive button fills only ("Discard", "Delete permanently"); hover darkens.
@@ -484,6 +487,13 @@ A set on the workout screen reads the way the bar gets loaded (`SetPrescriptionL
 ### Your 1RM Row
 The max an exercise's percentages come from, as its own row between the exercise's name and its first set, never a line of its description (`ExerciseMaxRow`): "Your 1RM" in 14/500 `fg-2` on the left, the weight in `weight-md` `fg-1` on the right with its " (est.)". Not blue, which is the load to lift. A basis on another lift names it ("Your Clean & Jerk 1RM"), and "+10 kg since Dec 2" sits under the label. At least 48px tall. With no 1RM there's no row, and a finished session never shows one. In focus mode the same row sits in its own `bg-1` box with a `border-default` edge.
 
+### PRs and Current Max
+Two numbers that never share a list: the **all-time PR** (orange, trophy) and the **current max** (blue when drawn).
+- **PR history:** the all-time PR at 24px mono under a trophy, then the orange Add PR, the screen's one call to action. The current max follows as plain text, `weight-md` with an 18px `fg-2` pencil after the number and no card or button, so it reads as a fact to edit rather than something to do; the whole block is the tap target. It sits in a 280px column beside the PR when there's room. A lift with no current max keeps a secondary Set button. "What's the difference?" is centered under it on a phone, left-aligned in the column. Then the graph, and "Every time you beat your best" as one `ListGroup`, each row with what it added ("+10 lbs").
+- **Graph:** the PR is a solid `primary-text` staircase that only climbs; the current max is a dashed `info` one, drawn only where the two differ. The dash, not just the color, tells them apart.
+- **Maxes card:** the PR in `weight-lg` beside the trophy, a hairline, then the current max in body-small. The "What's the difference?" line is centered above the first card and scrolls with the list.
+- **Achievement card** (Finish screen): a `primary-subtle` band and `primary-border` edge with the trophy for a PR, an `info-subtle` band and `info` edge with the medal for a best that isn't one. The weight at 24px, one line of detail, the climb, then the current-max question with secondary buttons, because Save is the screen's one orange fill. Answering replaces the question with what Save will do and Undo.
+
 ### Focus Mode
 A started workout one set at a time, full screen at every width (`FocusWorkoutScreen`). Top to bottom: exit, clock and pause; a progress bar with one piece per exercise, as wide as its share of the sets, `primary` for the current one and `fg-2` for the rest; the exercise's name, notes and 1RM; "Set 4 of 6" over the set numbers; the set in `focus-reps` and `focus-load`; the Next card; then Skip set and Log set, 52px tall.
 - **The middle stays empty.** It's kept for information to come, so nothing else moves in without a reason. Reps, weight and effort are entered in the log sheet, which "Log set" opens every time; its own button, "Log and next" or "Log and finish", is what saves and moves on.
@@ -547,7 +557,7 @@ Dialogs and sheets on `bg-2` with a `border-default` edge and 14px radius (sheet
 ### Don't:
 - **Don't** put a second orange fill on a screen; use the secondary button.
 - **Don't** use `colorScheme.secondary` expecting a second color: it's orange.
-- **Don't** use `info` blue for a button or fill, or `primary-subtle` as a whole-card background (a header band or a row tint is fine).
+- **Don't** use `info` blue for a button, or `info-subtle` for anything but a current-max achievement, or `primary-subtle` as a whole-card background (a header band or a row tint is fine).
 - **Don't** add a shadow to anything in the page flow, or use gradients, glows, glassmorphism or gym-themed textures.
 - **Don't** fetch fonts at runtime (`google_fonts`); Inter and JetBrains Mono are bundled.
 - **Don't** pack controls tighter on desktop to fit more; wider screens get more room, not more density.

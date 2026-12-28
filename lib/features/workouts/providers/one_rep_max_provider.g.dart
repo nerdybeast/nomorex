@@ -8,14 +8,14 @@ part of 'one_rep_max_provider.dart';
 
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // ignore_for_file: type=lint, type=warning
-/// exerciseId -> the user's current 1RM (kg) for that lift: their latest PR
-/// entry, estimated when it isn't a single. See [foldOneRepMaxes].
+/// exerciseId -> the user's current 1RM (kg) for that lift: their latest
+/// entry that sets the current max, estimated when it isn't a single. See [foldOneRepMaxes].
 
 @ProviderFor(oneRepMax)
 final oneRepMaxProvider = OneRepMaxProvider._();
 
-/// exerciseId -> the user's current 1RM (kg) for that lift: their latest PR
-/// entry, estimated when it isn't a single. See [foldOneRepMaxes].
+/// exerciseId -> the user's current 1RM (kg) for that lift: their latest
+/// entry that sets the current max, estimated when it isn't a single. See [foldOneRepMaxes].
 
 final class OneRepMaxProvider
     extends
@@ -27,8 +27,8 @@ final class OneRepMaxProvider
     with
         $FutureModifier<Map<String, OneRepMax>>,
         $FutureProvider<Map<String, OneRepMax>> {
-  /// exerciseId -> the user's current 1RM (kg) for that lift: their latest PR
-  /// entry, estimated when it isn't a single. See [foldOneRepMaxes].
+  /// exerciseId -> the user's current 1RM (kg) for that lift: their latest
+  /// entry that sets the current max, estimated when it isn't a single. See [foldOneRepMaxes].
   OneRepMaxProvider._()
     : super(
         from: null,
@@ -55,7 +55,7 @@ final class OneRepMaxProvider
   }
 }
 
-String _$oneRepMaxHash() => r'69d41be518cb1bcfc9a3af664d1e7d6ab86dc87e';
+String _$oneRepMaxHash() => r'b37363e5089ba550f0420a6982fef5dcbc74e9b3';
 
 /// Normalized exercise name ([normalizeExerciseName]) -> the user's current
 /// 1RM (kg), by the same latest-entry rule as [oneRepMax].
@@ -140,4 +140,4 @@ final class OneRepMaxByNameProvider
   }
 }
 
-String _$oneRepMaxByNameHash() => r'9491ab052fd2a0872a501e9d93aa9015602d80d3';
+String _$oneRepMaxByNameHash() => r'7d17dee0b760a449ca03b565ef3722a4b100ba1c';

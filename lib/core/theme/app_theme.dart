@@ -23,6 +23,7 @@ class NomorexPalette {
     required this.primaryText,
     required this.primarySubtle,
     required this.info,
+    required this.infoSubtle,
     required this.danger,
     required this.dangerHover,
     required this.onDanger,
@@ -68,9 +69,13 @@ class NomorexPalette {
   /// A faint orange wash behind primary-text (selected unit, today's row).
   final Color primarySubtle;
 
-  /// Blue as text only: a weight resolved from the viewer's own or
-  /// estimated 1RM.
+  /// Blue as text: a weight resolved from the viewer's own or estimated 1RM,
+  /// and the current max on a lift's graph. Never a button.
   final Color info;
+
+  /// A faint blue wash, only for the header band of a current max achievement
+  /// (`MilestoneCard`).
+  final Color infoSubtle;
 
   final Color danger;
   final Color dangerHover;
@@ -103,6 +108,7 @@ class NomorexPalette {
     primaryText: Color(0xFFF5814A),
     primarySubtle: Color(0x29C8470F), // rgba(200, 71, 15, 0.16)
     info: Color(0xFF6AA6F8),
+    infoSubtle: Color(0x296AA6F8), // rgba(106, 166, 248, 0.16)
     danger: Color(0xFFC93434),
     dangerHover: Color(0xFFB52E2E),
     onDanger: Color(0xFFFFFFFF),
@@ -130,6 +136,7 @@ class NomorexPalette {
     primaryText: Color(0xFFC2410C),
     primarySubtle: Color(0x14C2410C), // rgba(194, 65, 12, 0.08)
     info: Color(0xFF1F63D6),
+    infoSubtle: Color(0x141F63D6), // rgba(31, 99, 214, 0.08)
     danger: Color(0xFFC62828),
     dangerHover: Color(0xFFAD2121),
     onDanger: Color(0xFFFFFFFF),

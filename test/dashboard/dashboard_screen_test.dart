@@ -742,7 +742,7 @@ void main() {
       final primary = find.byKey(const Key('get_started_primary'));
       expect(find.descendant(of: primary, matching: find.text('Import a program')), findsOneWidget);
       expect(find.text('No program started'), findsNothing);
-      expect(find.text('RECENT MAXES'), findsNothing);
+      expect(find.text('RECENT PRS'), findsNothing);
 
       await tapKey(tester, 'get_started_primary');
       expect(find.text('import-screen'), findsOneWidget);
@@ -851,7 +851,7 @@ void main() {
     expect(find.text('CURRENT PROGRAMS'), findsOneWidget);
   });
 
-  testWidgets('tapping the Recent maxes empty-state CTA opens Add PR', (
+  testWidgets('tapping the Recent PRs empty-state CTA opens Add PR', (
     tester,
   ) async {
     final router = GoRouter(
@@ -1033,7 +1033,7 @@ void main() {
     },
   );
 
-  testWidgets('a recent PR gets the all-time best chip only when it is the best',
+  testWidgets('Recent PRs shows each lift\'s all-time PR, not a lighter later entry',
       (tester) async {
     PersonalBest pr(String id, String exerciseId, String name, double kg, DateTime date) =>
         PersonalBest(
@@ -1047,8 +1047,8 @@ void main() {
           updatedAt: date,
         );
 
-    // Newest first, as the provider orders them. Back Squat's latest entry is
-    // lighter than an older one; Deadlift's latest is its heaviest.
+    // Back Squat's latest entry is lighter than an older one; Deadlift's
+    // latest is its heaviest.
     final prs = [
       pr('bs-new', 'e1', 'Back Squat', 100, DateTime(2026, 8, 14)),
       pr('dl-new', 'e2', 'Deadlift', 150, DateTime(2026, 8, 10)),
@@ -1077,11 +1077,6 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    Finder chipIn(String name) => find.descendant(
-          of: find.ancestor(of: find.text(name), matching: find.byType(PrCard)),
-          matching: find.byKey(const Key('pr_card_all_time_best')),
-        );
-
     await tester.dragUntilVisible(
       find.text('Deadlift'),
       find.byType(ListView),
@@ -1089,8 +1084,11 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(chipIn('Deadlift'), findsOneWidget);
-    expect(chipIn('Back Squat'), findsNothing);
+    final cards = tester.widgetList<PrCard>(find.byType(PrCard)).toList();
+    expect([for (final c in cards) (c.exerciseName, c.dateDisplay)], [
+      ('Deadlift', 'Aug 10, 2026'),
+      ('Back Squat', 'Jan 1, 2026'),
+    ]);
   });
 
   testWidgets('recent PRs follow the PR date, so back-filled history stays put',
@@ -1229,7 +1227,7 @@ void main() {
       expect(find.byKey(const Key('dashboard_load_failure')), findsOneWidget);
       expect(find.text("Couldn't load PRs"), findsNothing);
       expect(find.text("Couldn't load recent workouts"), findsNothing);
-      expect(find.text('RECENT MAXES'), findsNothing);
+      expect(find.text('RECENT PRS'), findsNothing);
       expect(find.text('Try again'), findsOneWidget);
       expect(find.text('Strong Like Bull'), findsOneWidget);
     });
@@ -1267,7 +1265,7 @@ void main() {
       await pump(tester);
       await tester.pumpAndSettle();
 
-      expect(tester.getSemantics(find.text('RECENT MAXES')), isSemantics(isHeader: true));
+      expect(tester.getSemantics(find.text('RECENT PRS')), isSemantics(isHeader: true));
       handle.dispose();
     });
 

@@ -1,14 +1,18 @@
-/// What a `personal_bests` entry is (#231). Every entry from before #231 is a
-/// [record]. The 1RM percentages resolve from is the latest usable entry
-/// whatever its kind; the kind only changes how it's labelled.
+/// How a `personal_bests` entry was made (#231). Every entry from before #231
+/// is a [record]. The kind doesn't decide what's an all-time PR: `prRecords()`
+/// works that out from every weight the lifter says they lifted ([record] and
+/// [current]), and never from an estimate ([fromWorkout]).
 enum MaxKind {
-  /// A real personal best: the only kind that earns the trophy.
+  /// Entered as a PR (Add PR), or a set logged in a workout: a PR, or one
+  /// the lifter took as their current max.
   record('record'),
 
-  /// "What I can lift now", entered from the Maxes view.
+  /// A current max the lifter typed: a weight they've lifted, so it can turn
+  /// out to be a PR as well.
   current('current'),
 
-  /// A current max taken from logged sets (#234, #235).
+  /// A current max worked out from logged sets (#234, #235): an estimate, so
+  /// never a PR.
   fromWorkout('from_workout');
 
   const MaxKind(this.dbValue);
@@ -34,7 +38,11 @@ class PersonalBest {
     required this.updatedAt,
     this.kind = MaxKind.record,
     this.sourceWorkoutSetId,
-  });
+    this.sourceWorkoutTitle,
+    this.setsCurrentMax = true,
+    this.currentMaxOn,
+    DateTime? createdAt,
+  }) : createdAt = createdAt ?? updatedAt;
 
   final String id;
   final String userId;
@@ -47,12 +55,35 @@ class PersonalBest {
   final DateTime updatedAt;
   final MaxKind kind;
 
-  /// The logged set a [MaxKind.fromWorkout] entry was taken from, while it
-  /// still exists.
+  /// When it was saved. Unlike [updatedAt] it never moves, so it breaks ties
+  /// between entries on one day.
+  final DateTime createdAt;
+
+  /// The logged set it was taken from (a PR or a [MaxKind.fromWorkout]
+  /// entry), while it still exists, and the title of that set's workout.
   final String? sourceWorkoutSetId;
+  final String? sourceWorkoutTitle;
+
+  /// Whether it takes part in working out the current max (#249). A PR the
+  /// lifter kept their current max over doesn't.
+  final bool setsCurrentMax;
+
+  /// The day it became the current max, when that isn't [date]: an old PR
+  /// entered today and used as the current max.
+  final DateTime? currentMaxOn;
+
+  /// The date it counts as the current max from.
+  DateTime get currentMaxDate => currentMaxOn ?? date;
+
+  /// Whether the weight was actually lifted, rather than estimated.
+  bool get isLifted => kind != MaxKind.fromWorkout;
 
   factory PersonalBest.fromJson(Map<String, dynamic> json) {
     final exerciseMap = json['exercises'] as Map<String, dynamic>?;
+    final set = json['workout_sets'] as Map<String, dynamic>?;
+    final workoutExercise = set?['workout_exercises'] as Map<String, dynamic>?;
+    final workout = workoutExercise?['workouts'] as Map<String, dynamic>?;
+    DateTime? date(String key) => json[key] == null ? null : DateTime.parse(json[key] as String);
     return PersonalBest(
       id: json['id'] as String,
       userId: json['user_id'] as String,
@@ -65,6 +96,10 @@ class PersonalBest {
       updatedAt: DateTime.parse(json['updated_at'] as String),
       kind: MaxKind.fromDb(json['kind'] as String?),
       sourceWorkoutSetId: json['source_workout_set_id'] as String?,
+      sourceWorkoutTitle: workout?['title'] as String?,
+      setsCurrentMax: json['sets_current_max'] as bool? ?? true,
+      currentMaxOn: date('current_max_on'),
+      createdAt: date('created_at'),
     );
   }
 }
