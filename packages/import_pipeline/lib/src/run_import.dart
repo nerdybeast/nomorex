@@ -7,6 +7,7 @@ import 'catalog.dart';
 import 'file_check.dart';
 import 'normalize.dart';
 import 'pdf_text.dart';
+import 'pr_prompt.dart';
 import 'prompt.dart';
 
 /// One file to read, in the order the lifter picked it.
@@ -126,7 +127,7 @@ class ImportRunOk extends ImportRunOutcome {
   final ImportType detectedType;
 }
 
-/// The files have no training content.
+/// The files have no training content, or no PRs when asked for those.
 class ImportRunNoWorkout extends ImportRunOutcome {
   const ImportRunNoWorkout({super.usage});
 }
@@ -187,7 +188,8 @@ const _partsAtOnce = 2;
 /// reads in parts from the start when the PDFs' text is dense
 /// ([isDenseImport]), and otherwise after a single reply runs out (images,
 /// whose density can't be told beforehand). A part that runs out is split in
-/// two; a single week that does is [ImportRunCutOff].
+/// two; a single week that does is [ImportRunCutOff]. PRs are always read in
+/// one reply.
 ///
 /// Throws [ImportFileRejected] before any model call when the files don't
 /// fit the provider. A failed model call is rethrown as the provider's
@@ -205,6 +207,11 @@ Future<ImportRunOutcome> runImport(
 }) async {
   final types = checkImportFiles(files, importFileLimitsFor(modelName));
   final reader = _Reader(ai, modelName, labelImportFiles(files, types), catalog, requestedType, use, cancel);
+  if (requestedType == ImportType.prs) {
+    // A list, not weeks, so there's nothing to read in parts by.
+    final result = await reader.generate(kPrImportSystemPrompt, buildPrImportUserPrompt(catalogLines(catalog)));
+    return interpretImportReply(result, catalog, requestedType);
+  }
   final dense = requestedType != ImportType.workout && isDenseImport(files);
   if (!dense) {
     final result = await reader.generate(kImportSystemPrompt, reader.userPrompt());

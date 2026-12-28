@@ -1,7 +1,10 @@
 import 'dart:convert';
 
 import 'catalog.dart';
+import 'exercise_name.dart';
 import 'prompt.dart';
+
+part 'normalize_prs.dart';
 
 /// Turns whatever the model returned into a result that satisfies the set
 /// constraints in the database. Ported from
@@ -640,6 +643,7 @@ NormalizeOutcome normalizeImportResult(
 ]) {
   final raw = _asObject(rawResult);
   if (raw == null) return const NormalizeInvalid();
+  if (requestedType == ImportType.prs) return _normalizePrs(raw, _Context(ExerciseCatalog(catalog)));
 
   final ctx = _Context(ExerciseCatalog(catalog));
   final rawWeeks = [for (final w in _asObjects(raw['weeks'])) ..._splitRawWeek(w)];

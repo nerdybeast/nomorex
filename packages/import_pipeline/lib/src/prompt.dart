@@ -3,11 +3,15 @@ import 'catalog.dart';
 /// What the lifter said the file is, if anything.
 enum ImportType {
   workout,
-  program;
+  program,
+
+  /// Personal records rather than training (#251): its own prompt and result.
+  prs;
 
   static ImportType? fromName(String? name) => switch (name) {
     'workout' => workout,
     'program' => program,
+    'prs' => prs,
     _ => null,
   };
 }

@@ -8,5 +8,6 @@ export 'src/exercise_name.dart';
 export 'src/file_check.dart';
 export 'src/normalize.dart';
 export 'src/pdf_text.dart';
+export 'src/pr_prompt.dart';
 export 'src/prompt.dart';
 export 'src/run_import.dart';
