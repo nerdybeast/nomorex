@@ -29,14 +29,21 @@ enum TrainingAddKind {
     community: CommunityTab.workouts,
   ),
 
-  /// A PR is only ever logged: nothing to import or to find in Community.
-  pr(noun: 'PR', keyPrefix: 'prs', newLabel: 'New PR', newRoute: AppConstants.routeAddPr);
+  /// Logged one at a time or imported; there's none to find in Community.
+  pr(
+    noun: 'PR',
+    keyPrefix: 'prs',
+    newLabel: 'New PR',
+    newRoute: AppConstants.routeAddPr,
+    importRoute: AppConstants.routeAiImportPrs,
+  );
 
   const TrainingAddKind({
     required this.noun,
     required this.keyPrefix,
     required this.newLabel,
     required this.newRoute,
+    this.importRoute = AppConstants.routeAiImport,
     this.community,
   });
 
@@ -44,14 +51,18 @@ enum TrainingAddKind {
   final String keyPrefix;
   final String newLabel;
   final String newRoute;
+  final String importRoute;
   final CommunityTab? community;
+
+  /// "Import a program", "Import PRs".
+  String get importLabel => this == pr ? 'Import PRs' : 'Import a $noun';
 }
 
 enum _AddAction { build, import, community }
 
 /// The add control beside a Training view's search, so it stays in place
 /// however long the list grows. On a phone it's a "+" opening every way to add
-/// (a PR, with only one, goes straight there). Wider, the labelled New button
+/// (a PR, when it can't be imported, has only one, so it goes straight there). Wider, the labelled New button
 /// takes one click, with Import beside it; Community is in the sidebar.
 class TrainingAddControls extends ConsumerWidget {
   const TrainingAddControls({super.key, required this.kind, this.quiet = false});
@@ -65,7 +76,7 @@ class TrainingAddControls extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final tokens = NomorexTokens.of(context);
-    final importable = kind.community != null && ref.watch(aiImportAvailableProvider);
+    final importable = ref.watch(aiImportAvailableProvider);
     const square = Size.square(NomorexSizes.touchTarget);
     final iconStyle = IconButton.styleFrom(
       minimumSize: square,
@@ -80,7 +91,7 @@ class TrainingAddControls extends ConsumerWidget {
         style: iconStyle,
         icon: const Icon(Icons.add),
         tooltip: 'Add a ${kind.noun}',
-        onPressed: kind.community == null
+        onPressed: kind.community == null && !importable
             ? () => context.push(kind.newRoute)
             : () => _showWays(context, importable: importable),
       );
@@ -94,8 +105,8 @@ class TrainingAddControls extends ConsumerWidget {
             key: Key('${kind.keyPrefix}_import'),
             style: iconStyle,
             icon: Icon(kAiImportAction.icon),
-            tooltip: 'Import a ${kind.noun}',
-            onPressed: () => context.push(kAiImportAction.route),
+            tooltip: kind.importLabel,
+            onPressed: () => context.push(kind.importRoute),
           ),
           const SizedBox(width: 8),
         ],
@@ -120,11 +131,12 @@ class TrainingAddControls extends ConsumerWidget {
   Future<void> _showWays(BuildContext context, {required bool importable}) async {
     final action = await showActionSheet<_AddAction>(
       context,
-      title: 'Add a ${kind.noun}',
+      title: kind == TrainingAddKind.pr ? 'Add PRs' : 'Add a ${kind.noun}',
       actions: [
-        SheetAction(_AddAction.build, 'Build a ${kind.noun}', Icons.add),
-        if (importable) SheetAction(_AddAction.import, 'Import a ${kind.noun}', kAiImportAction.icon),
-        SheetAction(_AddAction.community, 'Find in Community', NavSection.community.icon),
+        SheetAction(_AddAction.build, kind == TrainingAddKind.pr ? 'Add a PR' : 'Build a ${kind.noun}', Icons.add),
+        if (importable) SheetAction(_AddAction.import, kind.importLabel, kAiImportAction.icon),
+        if (kind.community != null)
+          SheetAction(_AddAction.community, 'Find in Community', NavSection.community.icon),
       ],
     );
     if (action == null || !context.mounted) return;
@@ -132,7 +144,7 @@ class TrainingAddControls extends ConsumerWidget {
       case _AddAction.build:
         context.push(kind.newRoute);
       case _AddAction.import:
-        context.push(kAiImportAction.route);
+        context.push(kind.importRoute);
       case _AddAction.community:
         openCommunity(context, kind.community!);
     }
@@ -177,6 +189,51 @@ class TrainingStartOptions extends ConsumerWidget {
           title: 'Find a $noun in Community',
           detail: 'Save your own copy of a $noun someone shared.',
           onTap: () => openCommunity(context, kind.community!),
+        ),
+      ],
+    );
+  }
+}
+
+/// An empty Maxes view while PRs can be imported (#251): someone new to the
+/// app usually has theirs written down somewhere. Typing one in is listed only
+/// on a phone, as in [TrainingStartOptions].
+class PrStartOptions extends StatelessWidget {
+  const PrStartOptions({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      key: const Key('prs_start'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SizedBox(height: 12),
+        Semantics(header: true, child: Text('Bring your PRs with you', style: theme.textTheme.titleLarge)),
+        const SizedBox(height: 4),
+        Text(
+          'They turn every %1RM set into a weight on the bar.',
+          style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+        ),
+        const SizedBox(height: 16),
+        ListGroup(
+          children: [
+            StartOptionTile(
+              key: const Key('prs_start_import'),
+              icon: kAiImportAction.icon,
+              title: 'Import PRs',
+              detail: 'From photos of a notebook, a PDF, or screenshots of another app.',
+              onTap: () => context.push(AppConstants.routeAiImportPrs),
+            ),
+            if (isMobile(context))
+              StartOptionTile(
+                key: const Key('prs_start_add'),
+                icon: Icons.add,
+                title: 'Add a PR',
+                detail: 'Type them in, one lift at a time.',
+                onTap: () => context.push(AppConstants.routeAddPr),
+              ),
+          ],
         ),
       ],
     );

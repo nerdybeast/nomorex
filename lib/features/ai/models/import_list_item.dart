@@ -15,7 +15,7 @@ enum ImportItemState {
   /// Read, waiting for the lifter to review it.
   ready,
 
-  /// Reviewed and saved as a workout or program.
+  /// Reviewed and saved as a workout, program or PRs.
   saved,
 
   /// It didn't produce anything ([ImportListItem.failureMessage] says why).
@@ -125,8 +125,14 @@ class ImportListItem {
     return label == null ? 'On this device' : '$label, your key';
   }
 
-  /// `workout` or `program`, once known.
+  /// `workout`, `program` or `prs`, once known.
   String? get type => job?.type ?? run?.requestedType;
+
+  bool get isPrs => type == 'prs';
+
+  /// Read for PRs, and there were none: reading the files again the same way
+  /// won't help, but reading them as training might.
+  bool get noPrsFound => state == ImportItemState.failed && (job?.noPrsFound ?? false);
 
   /// Upload progress (0–1) while uploading; null when unknown.
   double? get uploadProgress {
@@ -145,11 +151,15 @@ class ImportListItem {
     },
     ImportItemState.reading => run?.phase == ImportRunPhase.saving
         ? 'Saving'
+        : isPrs
+        ? 'Reading PRs'
         : isHosted
         ? 'Reading'
         : 'Reading with ${run?.provider?.label ?? CloudAiProvider.fromId(job?.provider ?? '')?.label ?? 'your AI'}',
     ImportItemState.ready => 'Ready to review',
+    ImportItemState.saved when isPrs => 'Saved',
     ImportItemState.saved => type == 'workout' ? 'Saved as a workout' : 'Saved as a program',
+    ImportItemState.failed when noPrsFound => 'No PRs found',
     ImportItemState.failed => run?.failure?.title ?? 'Failed',
     ImportItemState.cancelled => 'Cancelled',
     ImportItemState.stopped => 'Stopped',

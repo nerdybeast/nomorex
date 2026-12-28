@@ -85,7 +85,7 @@ class _AiImportJobAlertsState extends ConsumerState<AiImportJobAlerts> {
           persist: false,
           content: Text(
             ready
-                ? 'Your imported $thing is ready to review.'
+                ? (job.isPrs ? 'Your imported PRs are ready to review.' : 'Your imported $thing is ready to review.')
                 : 'An import failed. ${job.failureMessage(DateTime.now(), maxJobSeconds)}',
           ),
           action: SnackBarAction(

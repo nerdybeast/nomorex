@@ -12,6 +12,7 @@ import '../widgets/max_vs_pr_info.dart';
 import '../providers/max_suggestion_keeps_provider.dart';
 import '../utils/max_evidence.dart';
 import '../utils/pr_records.dart';
+import '../../ai/providers/ai_import_path_provider.dart';
 import '../../workouts/models/workout.dart';
 import '../../workouts/providers/finished_workouts_provider.dart';
 import '../widgets/update_max_sheet.dart';
@@ -151,9 +152,13 @@ class _PrsViewState extends ConsumerState<PrsView> {
               data: (_) {
                 if (grouped.isEmpty) {
                   return ListView(
+                    key: const Key('prs_empty'),
                     padding: shellListPadding(context),
                     children: [
-                      DashboardEmptyStateCard(
+                      if (ref.watch(aiImportAvailableProvider))
+                        const PrStartOptions()
+                      else
+                        DashboardEmptyStateCard(
                         ctaStyle: EmptyStateCtaStyle.link,
                         icon: Icons.emoji_events_outlined,
                         title: 'No maxes yet',

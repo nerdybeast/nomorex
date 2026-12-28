@@ -8,6 +8,7 @@ import '../../../core/constants/app_constants.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../shared/widgets/confirm_dialog.dart';
 import '../../../shared/widgets/list_group.dart';
+import '../models/ai_import_job.dart';
 import '../models/import_list_item.dart';
 import '../providers/ai_import_jobs_provider.dart';
 import '../providers/ai_import_runs_provider.dart';
@@ -15,9 +16,12 @@ import '../providers/ai_import_runs_provider.dart';
 /// The square at the start of an import's row: a spinner while it runs,
 /// then a mark for where it ended up.
 class ImportStatusTile extends StatelessWidget {
-  const ImportStatusTile({super.key, required this.state, this.size = 32});
+  const ImportStatusTile({super.key, required this.state, this.size = 32, this.isPrs = false});
 
   final ImportItemState state;
+
+  /// A PR import ready for review is marked with the PR trophy.
+  final bool isPrs;
   final double size;
 
   @override
@@ -40,7 +44,7 @@ class ImportStatusTile extends StatelessWidget {
         child: CircularProgressIndicator(strokeWidth: 2, color: palette.primary),
       ),
       ImportItemState.uploading => Icon(Icons.upload_outlined, size: iconSize, color: fg),
-      ImportItemState.ready => Icon(Icons.checklist, size: iconSize, color: fg),
+      ImportItemState.ready => Icon(isPrs ? Icons.emoji_events_outlined : Icons.checklist, size: iconSize, color: fg),
       ImportItemState.saved => Icon(Icons.check, size: iconSize, color: fg),
       ImportItemState.failed => Icon(Icons.error_outline, size: iconSize, color: fg),
       ImportItemState.cancelled || ImportItemState.discarded => Icon(Icons.block, size: iconSize, color: fg),
@@ -161,6 +165,8 @@ void openImport(BuildContext context, WidgetRef ref, ImportListItem item) {
   switch (item.state) {
     case ImportItemState.ready when item.jobId != null:
       context.push(AppConstants.routeAiImportReview(item.jobId!));
+    case ImportItemState.saved when item.isPrs:
+      context.go(AppConstants.routePrs);
     case ImportItemState.saved when item.savedProgramId != null:
       context.push(AppConstants.routeProgramDetail(item.savedProgramId!));
     case ImportItemState.saved when item.savedWorkoutId != null:
@@ -183,6 +189,12 @@ Future<void> cancelImport(BuildContext context, WidgetRef ref, ImportListItem it
 
 Future<void> tryImportAgain(BuildContext context, WidgetRef ref, ImportListItem item) async {
   final error = await ref.read(aiImportRunsProvider.notifier).tryAgain(item.importId, job: item.job);
+  if (error != null && context.mounted) _snack(context, error);
+}
+
+/// Reads files that had no PRs again, as a program or workout this time.
+Future<void> readImportAsTraining(BuildContext context, WidgetRef ref, ImportListItem item) async {
+  final error = await ref.read(aiImportRunsProvider.notifier).readAsTraining(item.importId, item.job!);
   if (error != null && context.mounted) _snack(context, error);
 }
 
@@ -235,7 +247,7 @@ Future<void> showImportDetails(BuildContext context, WidgetRef ref, ImportListIt
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(failure?.title ?? item.statusLabel, style: theme.textTheme.titleLarge),
+              Text(item.noPrsFound ? item.statusLabel : failure?.title ?? item.statusLabel, style: theme.textTheme.titleLarge),
               const SizedBox(height: 4),
               Text(
                 '${item.name} · read by ${item.readBy}',
@@ -244,7 +256,8 @@ Future<void> showImportDetails(BuildContext context, WidgetRef ref, ImportListIt
               ),
               const SizedBox(height: 12),
               Text(
-                failure?.message ??
+                (item.noPrsFound ? kNoPrsFoundMessage : null) ??
+                    failure?.message ??
                     item.failureMessage ??
                     switch (item.state) {
                       ImportItemState.cancelled => 'You stopped this import. Its files are kept for 7 days.',
@@ -276,7 +289,17 @@ Future<void> showImportDetails(BuildContext context, WidgetRef ref, ImportListIt
                 ),
                 const SizedBox(height: 8),
               ],
-              if (item.canTryAgain) ...[
+              if (item.canTryAgain && item.noPrsFound) ...[
+                FilledButton(
+                  key: const Key('ai_import_details_read_as_training'),
+                  onPressed: () {
+                    Navigator.of(sheetContext).pop();
+                    readImportAsTraining(context, ref, item);
+                  },
+                  child: const Text('Read as a program or workout'),
+                ),
+                const SizedBox(height: 8),
+              ] else if (item.canTryAgain) ...[
                 FilledButton.icon(
                   key: const Key('ai_import_details_try_again'),
                   style: checkKey ? tokens.secondaryButtonStyle : null,
@@ -347,11 +370,11 @@ class _RowAction extends ConsumerWidget {
     return switch (item.state) {
       _ when item.canCancel => action('Cancel', () => cancelImport(context, ref, item)),
       ImportItemState.ready => action('Review', () => openImport(context, ref, item), accent: true),
-      ImportItemState.saved when item.savedProgramId != null || item.savedWorkoutId != null => action(
+      ImportItemState.saved when item.isPrs || item.savedProgramId != null || item.savedWorkoutId != null => action(
         'Open',
         () => openImport(context, ref, item),
       ),
-      final state when state.didntFinish && item.canTryAgain => action('Try again', () => tryImportAgain(context, ref, item)),
+      final state when state.didntFinish && item.canTryAgain && !item.noPrsFound => action('Try again', () => tryImportAgain(context, ref, item)),
       final state when state.didntFinish => action('Details', () => showImportDetails(context, ref, item)),
       _ => const SizedBox.shrink(),
     };
@@ -391,7 +414,7 @@ class ImportLeading extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final photo = item.run?.pages.where((p) => p.type.isImage).firstOrNull;
-    if (photo == null) return ImportStatusTile(state: item.state, size: size);
+    if (photo == null) return ImportStatusTile(state: item.state, size: size, isPrs: item.isPrs);
     final palette = NomorexTokens.of(context).palette;
     return SizedBox.square(
       dimension: size + 4,
@@ -412,7 +435,7 @@ class ImportLeading extends StatelessWidget {
                 borderRadius: BorderRadius.circular(NomorexSizes.radiusSm + 2),
                 border: Border.all(color: palette.bg1, width: 2),
               ),
-              child: ImportStatusTile(state: item.state, size: 20),
+              child: ImportStatusTile(state: item.state, size: 20, isPrs: item.isPrs),
             ),
           ),
         ],
@@ -533,6 +556,7 @@ class _TableRow extends ConsumerWidget {
       _ when item.state == ImportItemState.failed || item.state == ImportItemState.stopped => item.failureMessage,
       _ when item.type == 'program' => 'Program',
       _ when item.type == 'workout' => 'Workout',
+      _ when item.isPrs => 'PRs',
       _ => null,
     };
     return GroupableTile(

@@ -116,6 +116,7 @@ class _JobRow extends ConsumerWidget {
     final thing = switch (job.type) {
       'program' => 'Program',
       'workout' => 'Workout',
+      'prs' => 'PRs',
       _ => 'Import',
     };
 

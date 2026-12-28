@@ -92,12 +92,13 @@ const kNewItemActions = [
   NewItemAction('New program', Icons.checklist_outlined, AppConstants.routeProgramNew),
 ];
 
-/// The AI import entry at the end of both "New" menus. Shown while
+/// The AI import entry at the end of both "New" menus: programs, workouts
+/// and PRs, chosen on the import screen. Shown while
 /// `aiImportAvailableProvider` is true: whenever a key can be added on this
 /// device or the hosted alpha is switched on. The admin off switch now only
 /// stops the hosted path; with no key, the import screen offers the settings.
 const kAiImportAction = NewItemAction(
-  'Import a program or workout',
+  'Import',
   Icons.document_scanner_outlined,
   AppConstants.routeAiImport,
 );

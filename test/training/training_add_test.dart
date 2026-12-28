@@ -11,7 +11,7 @@ import 'package:nomorex/shared/widgets/archived_toggle.dart';
 
 /// The add control in a search row like the Training views', beside the widest
 /// Archived toggle, with routes that name where each way leads.
-Future<List<CommunityTab?>> _pump(WidgetTester tester, TrainingAddKind kind, Size size) async {
+Future<List<CommunityTab?>> _pump(WidgetTester tester, TrainingAddKind kind, Size size, {bool importable = true}) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
@@ -37,6 +37,7 @@ Future<List<CommunityTab?>> _pump(WidgetTester tester, TrainingAddKind kind, Siz
           ),
         ),
       ),
+      GoRoute(path: AppConstants.routeAiImport, builder: (_, s) => Text('import ${s.uri.queryParameters['type']}')),
       GoRoute(path: kind.newRoute, builder: (_, _) => const Text('new-screen')),
       GoRoute(
         path: AppConstants.routeCommunity,
@@ -49,7 +50,7 @@ Future<List<CommunityTab?>> _pump(WidgetTester tester, TrainingAddKind kind, Siz
   );
   await tester.pumpWidget(
     ProviderScope(
-      overrides: [aiImportAvailableProvider.overrideWithValue(true)],
+      overrides: [aiImportAvailableProvider.overrideWithValue(importable)],
       child: MaterialApp.router(routerConfig: router),
     ),
   );
@@ -70,8 +71,27 @@ void main() {
     expect(asked, contains(CommunityTab.workouts));
   });
 
-  testWidgets("a PR's + goes straight to logging one", (tester) async {
+  testWidgets("a PR's + offers adding one or importing them, with PRs chosen", (tester) async {
     await _pump(tester, TrainingAddKind.pr, phone);
+    await tester.tap(find.byKey(const Key('prs_add')));
+    await tester.pumpAndSettle();
+    expect(find.text('Add a PR'), findsOneWidget);
+    expect(find.text('Find in Community'), findsNothing);
+
+    await tester.tap(find.text('Import PRs'));
+    await tester.pumpAndSettle();
+    expect(find.text('import prs'), findsOneWidget);
+  });
+
+  testWidgets('wide, Import PRs sits beside New PR', (tester) async {
+    await _pump(tester, TrainingAddKind.pr, const Size(900, 800));
+    await tester.tap(find.byTooltip('Import PRs'));
+    await tester.pumpAndSettle();
+    expect(find.text('import prs'), findsOneWidget);
+  });
+
+  testWidgets("a PR's + goes straight to logging one when imports are off", (tester) async {
+    await _pump(tester, TrainingAddKind.pr, phone, importable: false);
     await tester.tap(find.byKey(const Key('prs_add')));
     await tester.pumpAndSettle();
 

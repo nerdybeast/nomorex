@@ -165,7 +165,7 @@ GoRouter router(Ref ref) {
           ),
           GoRoute(
             path: AppConstants.routeAiImport,
-            builder: (_, _) => const AiImportScreen(),
+            builder: (_, state) => AiImportScreen(forPrs: state.uri.queryParameters['type'] == 'prs'),
           ),
           GoRoute(
             path: '/ai-import/review/:jobId',

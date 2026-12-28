@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nomorex/features/shell/nav_section.dart';
 import 'package:nomorex/features/training/screens/training_screen.dart';
+import 'package:nomorex/features/ai/providers/ai_import_path_provider.dart';
 import 'package:nomorex/features/personal_bests/models/personal_best.dart';
 import 'package:nomorex/features/personal_bests/providers/personal_bests_provider.dart';
 import 'package:nomorex/features/personal_bests/screens/prs_view.dart';
@@ -93,6 +94,23 @@ void main() {
     // Wide, New PR beside search is the one way to log.
     expect(find.byKey(const Key('prs_new')), findsOneWidget);
     expect(find.text('Log your first PR'), findsNothing);
+  });
+
+  testWidgets('no maxes leads with importing them while imports are on', (tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          personalBestsProvider.overrideWith(() => _StubPersonalBestsNotifier(const [])),
+          aiImportAvailableProvider.overrideWithValue(true),
+        ],
+        child: const MaterialApp(home: Scaffold(body: PrsView())),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Bring your PRs with you'), findsOneWidget);
+    expect(find.byKey(const Key('prs_start_import')), findsOneWidget);
+    expect(find.byType(DashboardEmptyStateCard), findsNothing);
   });
 
   testWidgets("What's the difference? sits above the cards and opens the explanation", (tester) async {

@@ -32,6 +32,9 @@ class AppConstants {
   // AI import: choose and upload files. Linked from both "New" menus
   // (kAiImportAction).
   static const String routeAiImport = '/ai-import';
+
+  /// The import screen with "PRs" chosen.
+  static const String routeAiImportPrs = '/ai-import?type=prs';
   // Review one finished import job.
   static String routeAiImportReview(String jobId) => '/ai-import/review/$jobId';
   static const String routeShell = '/shell';

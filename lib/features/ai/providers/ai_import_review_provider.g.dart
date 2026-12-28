@@ -61,7 +61,7 @@ final class AiImportReviewNotifierProvider
 }
 
 String _$aiImportReviewNotifierHash() =>
-    r'afb8cb549041fd54f08415a71aedfef705215799';
+    r'126167a389086c82d3348757fc456850bceaede0';
 
 /// One import's review: the job and its result, plus the three ways out of a
 /// review (accept, re-run as the other type, discard). Null when the job
