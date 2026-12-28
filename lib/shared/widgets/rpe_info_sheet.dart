@@ -1,31 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 import '../../core/theme/app_theme.dart';
-import 'responsive_layout.dart';
+import 'info_sheet.dart';
 
 /// "What is RPE?" (#233): what the numbers mean, counted by reps left, why
 /// logging it is worth a tap, and what a target like "3 × 5 · RPE 8" asks
 /// for. One sheet for every place that explains RPE: the Log set sheet's
 /// info icon and the live workout's "What do RPE numbers mean?" link. A
 /// bottom sheet on a phone, a centered panel wider.
-Future<void> showRpeInfoSheet(BuildContext context) {
-  const body = RpeInfoBody();
-  if (isMobile(context)) {
-    return showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: true,
-      builder: (_) => body,
-    );
-  }
-  return showDialog<void>(
-    context: context,
-    builder: (_) => Dialog(
-      clipBehavior: Clip.antiAlias,
-      child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 480), child: body),
-    ),
-  );
-}
+Future<void> showRpeInfoSheet(BuildContext context) => showInfoSheet(context, const RpeInfoBody());
 
 class RpeInfoBody extends StatelessWidget {
   const RpeInfoBody({super.key});

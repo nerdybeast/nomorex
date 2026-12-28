@@ -13,6 +13,7 @@ import '../utils/current_max.dart';
 import '../utils/lift_labels.dart';
 import '../utils/pr_records.dart';
 import '../widgets/current_max_card.dart';
+import '../widgets/max_vs_pr_info.dart';
 import '../widgets/pr_progression.dart';
 import '../widgets/update_max_sheet.dart';
 import '../../../core/theme/app_theme.dart';
@@ -119,7 +120,7 @@ class PrHistoryScreen extends ConsumerWidget {
             if (!wide) {
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [current, const SizedBox(height: 24), prs],
+                children: [current, const SizedBox(height: 4), const MaxVsPrPrompt(), const SizedBox(height: 12), prs],
               );
             }
             return Row(
@@ -127,7 +128,13 @@ class PrHistoryScreen extends ConsumerWidget {
               children: [
                 Expanded(child: prs),
                 const SizedBox(width: 32),
-                SizedBox(width: 280, child: current),
+                SizedBox(
+                  width: 280,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [current, const SizedBox(height: 12), const MaxVsPrPrompt()],
+                  ),
+                ),
               ],
             );
           },

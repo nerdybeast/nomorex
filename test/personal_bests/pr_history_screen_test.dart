@@ -97,6 +97,23 @@ void main() {
     expect(_in(_current, 'Estimated from 138 kg × 3 · Dec 26, 2026'), findsOneWidget);
   });
 
+  for (final (name, size) in [('phone', const Size(390, 1400)), ('wide', const Size(1200, 1400))]) {
+    testWidgets("What's the difference? explains the two numbers ($name)", (tester) async {
+      await _pump(tester, FakePersonalBests([pr2025, current]), size: size);
+      expect(find.text('Current max vs. All-time PR.'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('max_vs_pr_link')));
+      await tester.pumpAndSettle();
+      expect(find.byType(BottomSheet), name == 'phone' ? findsOneWidget : findsNothing);
+      expect(find.text('Current max: what you can lift now'), findsOneWidget);
+      expect(find.text("All-time PR: the most you've ever lifted"), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('max_vs_pr_info_done')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('max_vs_pr_info')), findsNothing);
+    });
+  }
+
   testWidgets('Add PR starts from the all-time PR', (tester) async {
     await _pump(tester, FakePersonalBests([pr2025, current]));
     await tester.tap(find.byKey(const Key('pr_history_add')));
