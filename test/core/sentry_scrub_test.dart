@@ -5,6 +5,8 @@ import 'package:sentry_flutter/sentry_flutter.dart';
 const anthropicKey = 'sk-ant-api03-AbCdEfGhIjKlMnOpQrStUvWxYz0123456789';
 const openaiKey = 'sk-proj-AbCdEfGhIjKlMnOpQrStUvWxYz0123456789';
 const geminiKey = 'AIzaSyAbCdEfGhIjKlMnOpQrStUvWxYz01234567';
+// What AI Studio has issued since May 2026.
+const newGeminiKey = 'AQ.Ab8AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-AbCd';
 
 void main() {
   test('scrubs key headers in any case and leaves the rest', () {
@@ -34,7 +36,7 @@ void main() {
   });
 
   test('scrubs keys that slip into free text', () {
-    for (final key in [anthropicKey, openaiKey, geminiKey]) {
+    for (final key in [anthropicKey, openaiKey, geminiKey, newGeminiKey]) {
       final scrubbed = scrubText('Anthropic API error: invalid key $key (401)');
       expect(scrubbed, isNot(contains(key)));
       expect(scrubbed, contains('[redacted]'));
