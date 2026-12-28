@@ -8,6 +8,7 @@ import '../models/personal_best.dart';
 import '../utils/current_max.dart';
 import '../widgets/max_card.dart';
 import '../widgets/max_suggestion_card.dart';
+import '../widgets/max_vs_pr_info.dart';
 import '../providers/max_suggestion_keeps_provider.dart';
 import '../utils/max_evidence.dart';
 import '../utils/pr_records.dart';
@@ -184,6 +185,8 @@ class _PrsViewState extends ConsumerState<PrsView> {
                 return ListView(
                   padding: shellListPadding(context),
                   children: [
+                    const MaxVsPrPrompt(),
+                    const SizedBox(height: 4),
                     for (final entry in filtered.entries) ...[
                       if ((allTimePr(entry.value), liftMaxes(entry.value, formula)) case (final pr, final maxes)
                           when pr != null || maxes != null)

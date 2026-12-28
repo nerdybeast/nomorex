@@ -95,6 +95,24 @@ void main() {
     expect(find.text('Log your first PR'), findsNothing);
   });
 
+  testWidgets("What's the difference? sits above the cards and opens the explanation", (tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          personalBestsProvider.overrideWith(() => _StubPersonalBestsNotifier(_prs)),
+        ],
+        child: const MaterialApp(home: Scaffold(body: PrsView())),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final link = find.byKey(const Key('max_vs_pr_link'));
+    expect(tester.getBottomLeft(link).dy, lessThanOrEqualTo(tester.getTopLeft(find.byType(MaxCard)).dy));
+    await tester.tap(link);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('max_vs_pr_info')), findsOneWidget);
+  });
+
   testWidgets('a search with no matches names it and offers to clear it', (tester) async {
     await tester.pumpWidget(
       ProviderScope(

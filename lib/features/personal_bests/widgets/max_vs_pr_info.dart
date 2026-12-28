@@ -3,8 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../shared/widgets/info_sheet.dart';
 
-/// "Current max vs. All-time PR. What's the difference?" on PR history: the
-/// question is a link to [MaxVsPrInfoBody].
+/// "Current max vs. All-time PR. What's the difference?" on PR history and
+/// Training's Maxes view: the question is a link to [MaxVsPrInfoBody].
 class MaxVsPrPrompt extends StatelessWidget {
   const MaxVsPrPrompt({super.key, this.alignment = WrapAlignment.center});
 
