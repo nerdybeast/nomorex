@@ -38,6 +38,7 @@ class _SavingNotifier extends PersonalBestsNotifier {
     required String exerciseId,
     required double weightKg,
     required String sourceWorkoutSetId,
+    DateTime? date,
   }) async {
     accepted.add((exerciseId: exerciseId, weightKg: weightKg, source: sourceWorkoutSetId));
     return 'new';
@@ -181,7 +182,7 @@ void main() {
   });
 
   group('Finish screen', () {
-    Future<(_SavingNotifier, List<List<FinishMaxAnswer>>)> pump(WidgetTester tester) async {
+    Future<(_SavingNotifier, List<List<FinishMaxAnswer>>)> pump(WidgetTester tester, {DateTime? finishedAt}) async {
       final notifier = _SavingNotifier([_max]);
       final answers = <List<FinishMaxAnswer>>[];
       await tester.pumpWidget(
@@ -192,7 +193,7 @@ void main() {
           ],
           child: MaterialApp(
             home: Scaffold(
-              body: SingleChildScrollView(child: FinishMaxSuggestions(workout: _squats(), onAnswered: answers.add)),
+              body: SingleChildScrollView(child: FinishMaxSuggestions(workout: _squats(), finishedAt: finishedAt ?? DateTime.now(), onAnswered: answers.add)),
             ),
           ),
         ),
@@ -211,8 +212,13 @@ void main() {
       expect(find.text('Current max becomes 103 kg when you save. Your all-time PR stays 140 kg.'), findsOneWidget);
       expect(notifier.accepted, isEmpty);
 
-      await answers.last.single.save!(notifier);
+      await answers.last.single.save!(notifier, DateTime.now());
       expect(notifier.accepted.single, (exerciseId: 'squat', weightKg: 103.0, source: 'set-1'));
+    });
+
+    testWidgets("a workout finished for an earlier day isn't called today's", (tester) async {
+      await pump(tester, finishedAt: DateTime.now().subtract(const Duration(days: 1)));
+      expect(find.text('Back Squat was heavy'), findsOneWidget);
     });
 
     testWidgets('Keep saves nothing; Undo brings the card back', (tester) async {
@@ -236,7 +242,7 @@ void main() {
             personalBestsProvider.overrideWith(() => notifier),
             unitPreferenceProvider.overrideWithValue('kg'),
           ],
-          child: MaterialApp(home: Scaffold(body: FinishMaxSuggestions(workout: _squats()))),
+          child: MaterialApp(home: Scaffold(body: FinishMaxSuggestions(workout: _squats(), finishedAt: DateTime.now()))),
         ),
       );
       await tester.pumpAndSettle();

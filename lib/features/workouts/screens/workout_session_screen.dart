@@ -8,7 +8,7 @@ import '../../../shared/widgets/responsive_layout.dart';
 import '../../profile/providers/profile_provider.dart';
 import '../../shell/widgets/breadcrumb_title.dart';
 import '../providers/workout_detail_provider.dart';
-import '../utils/workout_timer.dart';
+import '../utils/session_times.dart';
 import '../widgets/workout_summary.dart';
 
 /// One finished session of a workout, opened from Workout history: when it
@@ -48,13 +48,12 @@ class WorkoutSessionScreen extends ConsumerWidget {
               Text(
                 [
                   formatDate((when ?? w.date).toLocal()),
-                  if (w.startedAt != null)
-                    formatDuration(computeElapsed(
-                      startedAt: w.startedAt!,
-                      totalPausedSeconds: w.totalPausedSeconds,
-                      pausedAt: w.pausedAt,
-                      finishedAt: w.finishedAt,
-                    )),
+                  if ((w.startedAt, w.finishedAt) case (final start?, final finish?)) ...[
+                    formatTimeRange(start, finish),
+                    formatHoursMinutes(
+                      SessionTimes(startedAt: start, finishedAt: finish, pausedSeconds: w.totalPausedSeconds).total,
+                    ),
+                  ],
                 ].join(' · '),
                 key: const Key('session_when'),
                 style: tokens.bodySmall,

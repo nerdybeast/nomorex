@@ -120,7 +120,11 @@ List<RunMaxPrompt> runMaxPrompts({
 
     // The lift's sessions in the run since the max was set, newest first.
     final sessions = <RunSession>[];
-    for (final (workout, at) in [(session, now), for (final w in earlier) (w, w.finishedAt ?? w.date)]) {
+    // The session finishes at the time the lifter gave it, which can be
+    // before one that's already saved.
+    final dated = [(session, session.finishedAt ?? now), for (final w in earlier) (w, w.finishedAt ?? w.date)]
+      ..sort((a, b) => b.$2.compareTo(a.$2));
+    for (final (workout, at) in dated) {
       if (sessions.length == kRunPromptSessions) break;
       if (!at.isAfter(cutoff)) continue;
       final sets = [
@@ -143,7 +147,7 @@ List<RunMaxPrompt> runMaxPrompts({
           exerciseName: exercise.exerciseName,
           formula: formula,
           now: now,
-          live: identical(s.workout, session),
+          live: identical(s.workout, session) && session.finishedAt == null,
         ),
     ];
     final suggestion = suggestMax(currentKg: maxes.max.kg, evidence: evidence);
