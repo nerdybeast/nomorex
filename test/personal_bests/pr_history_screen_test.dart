@@ -52,7 +52,7 @@ Future<void> _pump(
 Finder _rows() => find.byWidgetPredicate((w) => w.key is ValueKey<String> && (w.key! as ValueKey<String>).value.startsWith('pr_record_'));
 Finder _in(Key key, String text) => find.descendant(of: find.byKey(key), matching: find.textContaining(text));
 
-const _current = Key('current_max_card');
+const _current = Key('current_max');
 const _allTime = Key('pr_history_all_time');
 
 void main() {
@@ -73,12 +73,28 @@ void main() {
     expect(find.text('Belt only.'), findsOneWidget);
   });
 
-  testWidgets('the current max has its own card', (tester) async {
+  testWidgets('the current max is its own section, below the PR and with no button', (tester) async {
     await _pump(tester, FakePersonalBests([pr2024, pr2025, current]));
 
     expect(_in(_allTime, '140 kg'), findsOneWidget);
     expect(_in(_current, '120 kg'), findsOneWidget);
-    expect(_in(_current, 'Set Dec 12, 2026 · sets your percentages'), findsOneWidget);
+    expect(_in(_current, 'Set Dec 12, 2026'), findsOneWidget);
+    expect(find.descendant(of: find.byKey(_current), matching: find.byType(FilledButton)), findsNothing);
+    expect(tester.getTopLeft(find.byKey(_current)).dy, greaterThan(tester.getBottomLeft(find.byKey(const Key('pr_history_add'))).dy));
+    expect(tester.getSize(find.byKey(const Key('pr_history_update_max'))).height, greaterThanOrEqualTo(48));
+    expect(
+      tester.getSemantics(find.byKey(const Key('pr_history_update_max'))),
+      isSemantics(isButton: true, hasTapAction: true, label: 'Current max\n120 kg\nUpdate current max\nSet Dec 12, 2026'),
+    );
+  });
+
+  testWidgets('a lift with no current max keeps a button to set one', (tester) async {
+    await _pump(tester, FakePersonalBests([squatEntry('f', 100, DateTime(2026, 1, 5), reps: 15)]));
+
+    expect(_in(_current, 'Not set yet'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Set'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('update_max_weight')), findsOneWidget);
   });
 
   testWidgets('a current max that beat the best is a PR as well', (tester) async {
@@ -216,10 +232,7 @@ void main() {
           unit: 'both',
         );
         expect(tester.takeException(), isNull);
-        expect(
-          find.text(width == 'wide' ? 'Update current max' : 'Update'),
-          findsOneWidget,
-        );
+        expect(find.byKey(const Key('pr_history_update_max')), findsOneWidget);
       });
     }
   }

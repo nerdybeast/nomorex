@@ -12,7 +12,7 @@ import '../../exercises/providers/exercises_provider.dart';
 import '../utils/current_max.dart';
 import '../utils/lift_labels.dart';
 import '../utils/pr_records.dart';
-import '../widgets/current_max_card.dart';
+import '../widgets/current_max_section.dart';
 import '../widgets/max_vs_pr_info.dart';
 import '../widgets/pr_progression.dart';
 import '../widgets/update_max_sheet.dart';
@@ -25,8 +25,8 @@ import '../../profile/providers/profile_provider.dart';
 import '../../../shared/widgets/responsive_layout.dart';
 import '../../shell/widgets/breadcrumb_title.dart';
 
-/// Below this much content width the current max sits above the PR; from it
-/// up, in a column beside it.
+/// Below this much content width the current max sits between Add PR and the
+/// graph; from it up, in a column beside them.
 const double _kTwoColumnWidth = 720;
 
 /// One lift's PR history (#249): its all-time PR, the graph, and every time
@@ -97,10 +97,9 @@ class PrHistoryScreen extends ConsumerWidget {
         LayoutBuilder(
           builder: (context, constraints) {
             final wide = constraints.maxWidth >= _kTwoColumnWidth;
-            final current = CurrentMaxCard(
+            final current = CurrentMaxSection(
               maxes: maxes,
               unit: unit,
-              stacked: wide,
               onUpdate: () => showUpdateMaxSheet(
                 context,
                 exerciseId: exerciseId,
@@ -115,14 +114,10 @@ class PrHistoryScreen extends ConsumerWidget {
               records: records,
               unit: unit,
               formula: formula,
+              currentMax: wide ? null : current,
               onDelete: (pr) => _delete(context, ref, pr, entries, unit, formula),
             );
-            if (!wide) {
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [current, const SizedBox(height: 4), const MaxVsPrPrompt(), const SizedBox(height: 12), prs],
-              );
-            }
+            if (!wide) return prs;
             return Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -132,7 +127,11 @@ class PrHistoryScreen extends ConsumerWidget {
                   width: 280,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [current, const SizedBox(height: 12), const MaxVsPrPrompt()],
+                    children: [
+                      current,
+                      const SizedBox(height: 12),
+                      const MaxVsPrPrompt(alignment: WrapAlignment.start),
+                    ],
                   ),
                 ),
               ],
@@ -223,7 +222,8 @@ class _Changes extends StatelessWidget {
   }
 }
 
-/// The all-time PR, Add PR, the graph and the history.
+/// The all-time PR, Add PR, the current max on a phone, the graph and the
+/// history.
 class _PrSection extends StatelessWidget {
   const _PrSection({
     required this.exerciseId,
@@ -231,6 +231,7 @@ class _PrSection extends StatelessWidget {
     required this.records,
     required this.unit,
     required this.formula,
+    required this.currentMax,
     required this.onDelete,
   });
 
@@ -241,6 +242,9 @@ class _PrSection extends StatelessWidget {
   final List<PersonalBest> records;
   final String unit;
   final OneRepMaxFormula formula;
+
+  /// Null when it has a column of its own.
+  final Widget? currentMax;
   final ValueChanged<PersonalBest> onDelete;
 
   @override
@@ -304,7 +308,14 @@ class _PrSection extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [Expanded(child: heading), const SizedBox(width: 16), add],
           ),
-        const SizedBox(height: 24),
+        if (currentMax != null) ...[
+          const SizedBox(height: 20),
+          currentMax!,
+          const SizedBox(height: 4),
+          const MaxVsPrPrompt(),
+          const SizedBox(height: 12),
+        ] else
+          const SizedBox(height: 24),
         PrProgression(entries: entries, formula: formula, unitPreference: unit, now: DateTime.now()),
         if (records.isNotEmpty) ...[
           const SizedBox(height: 28),

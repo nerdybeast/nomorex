@@ -6,14 +6,18 @@ import '../../../shared/widgets/info_sheet.dart';
 /// "Current max vs. All-time PR. What's the difference?" on PR history: the
 /// question is a link to [MaxVsPrInfoBody].
 class MaxVsPrPrompt extends StatelessWidget {
-  const MaxVsPrPrompt({super.key});
+  const MaxVsPrPrompt({super.key, this.alignment = WrapAlignment.center});
+
+  /// Centered across a phone; at the start in the wide layout's column, to line
+  /// up with the current max over it.
+  final WrapAlignment alignment;
 
   @override
   Widget build(BuildContext context) {
     final tokens = NomorexTokens.of(context);
     void open() => showInfoSheet(context, const MaxVsPrInfoBody());
     return Wrap(
-      alignment: WrapAlignment.center,
+      alignment: alignment,
       spacing: 4,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
