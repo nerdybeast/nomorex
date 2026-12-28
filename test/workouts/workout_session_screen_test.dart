@@ -97,7 +97,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Day 3'), findsWidgets);
-    expect(find.text('Dec 2, 2026 · 00:22:54'), findsOneWidget);
+    expect(find.text('Dec 2, 2026 · 10:00 – 10:22\u202FAM · 22 min'), findsOneWidget);
     expect(find.text('Snatches felt fast'), findsOneWidget);
 
     expect(find.text('3/4'), findsWidgets);

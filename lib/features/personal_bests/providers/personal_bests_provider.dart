@@ -1,6 +1,7 @@
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/personal_best.dart';
+import '../utils/current_max.dart';
 import '../../../features/auth/providers/auth_provider.dart';
 import '../../workouts/providers/one_rep_max_provider.dart';
 import '../../analytics/analytics.dart';
@@ -111,13 +112,15 @@ class PersonalBestsNotifier extends _$PersonalBestsNotifier {
       );
 
   /// Uses a suggested current max (#234): saves [weightKg] as a single,
-  /// dated today, as a [MaxKind.fromWorkout] entry pointing at the logged set
-  /// that pointed to it ([sourceWorkoutSetId]). Returns the new row's id, for
+  /// as a [MaxKind.fromWorkout] entry pointing at the logged set that pointed
+  /// to it ([sourceWorkoutSetId]), dated today or the day of the workout it
+  /// came from ([date]), and the current max from today either way. Returns the new row's id, for
   /// Undo ([deletePr]).
   Future<String?> acceptSuggestedMax({
     required String exerciseId,
     required double weightKg,
     required String sourceWorkoutSetId,
+    DateTime? date,
   }) async {
     final userId = Supabase.instance.client.auth.currentUser?.id;
     if (userId == null) return null;
@@ -129,7 +132,8 @@ class PersonalBestsNotifier extends _$PersonalBestsNotifier {
           'exercise_id': exerciseId,
           'weight_kg': weightKg,
           'reps': 1,
-          'date': _dateOnly(DateTime.now()),
+          'date': _dateOnly(date ?? DateTime.now()),
+          if (date != null) 'current_max_on': ?_dateOnlyOrNull(currentMaxOnFor(date)),
           'kind': MaxKind.fromWorkout.dbValue,
           'source_workout_set_id': sourceWorkoutSetId,
         })
@@ -162,5 +166,7 @@ class PersonalBestsNotifier extends _$PersonalBestsNotifier {
     await future;
   }
 }
+
+String? _dateOnlyOrNull(DateTime? date) => date == null ? null : _dateOnly(date);
 
 String _dateOnly(DateTime date) => date.toIso8601String().split('T').first;

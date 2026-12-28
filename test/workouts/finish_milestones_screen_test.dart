@@ -36,13 +36,14 @@ WorkoutSet _set(String id, double lbs, int reps, {bool logged = true}) => Workou
       actualReps: logged ? reps : null,
     );
 
-Workout _workout(List<WorkoutSet> sets, {String id = 'w1'}) => Workout(
+Workout _workout(List<WorkoutSet> sets, {String id = 'w1', DateTime? pausedAt}) => Workout(
       id: id,
       userId: 'u1',
       title: 'Squat Day',
       date: _today,
       updatedAt: _today,
       workoutGroupId: 'g',
+      pausedAt: pausedAt,
       exercises: [
         WorkoutExercise(
           id: 'we',
@@ -64,7 +65,12 @@ class _Detail extends WorkoutDetailNotifier {
   Future<Workout> build(String workoutId) async => _workout;
 
   @override
-  Future<void> finishWorkout({String? sessionNotes, Map<String, ResolvedLoad> resolved = const {}}) async =>
+  Future<void> finishWorkout({
+    String? sessionNotes,
+    Map<String, ResolvedLoad> resolved = const {},
+    DateTime? startedAt,
+    DateTime? finishedAt,
+  }) async =>
       _log.add('finished');
 
   @override
@@ -101,6 +107,7 @@ Future<List<String>> _pump(
   FakePersonalBests maxes,
   List<WorkoutSet> sets, {
   List<Workout> finished = const [],
+  DateTime? pausedAt,
   ThemeData? theme,
   Size size = const Size(390, 1600),
 }) async {
@@ -117,7 +124,7 @@ Future<List<String>> _pump(
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
-        workoutDetailProvider('w1').overrideWith(() => _Detail(_workout(sets), log)),
+        workoutDetailProvider('w1').overrideWith(() => _Detail(_workout(sets, pausedAt: pausedAt), log)),
         personalBestsProvider.overrideWith(() => maxes),
         finishedWorkoutsProvider.overrideWith(() => _Finished(finished)),
         oneRepMaxProvider.overrideWith((ref) async => const <String, OneRepMax>{}),
@@ -165,6 +172,17 @@ void main() {
     final saved = maxes.added.single;
     expect((saved.kind, saved.setsCurrentMax, saved.sourceWorkoutSetId), (MaxKind.record, true, 's1'));
     expect(find.text('detail'), findsOneWidget);
+  });
+
+  testWidgets("a PR is dated the day the workout finished, and used as the max from today", (tester) async {
+    final maxes = FakePersonalBests([pr, current]);
+    final yesterday = DateTime.now().subtract(const Duration(days: 1));
+    await _pump(tester, maxes, record, pausedAt: yesterday);
+    await _tap(tester, const Key('milestone_use'));
+    await _save(tester);
+    final saved = maxes.added.single;
+    expect(DateUtils.isSameDay(saved.date, yesterday), isTrue);
+    expect(DateUtils.isSameDay(saved.currentMaxOn, DateTime.now()), isTrue);
   });
 
   testWidgets('a PR is saved without an answer, leaving the current max alone', (tester) async {

@@ -25,7 +25,12 @@ class _Detail extends WorkoutDetailNotifier {
   Future<Workout> build(String workoutId) async => _workout;
 
   @override
-  Future<void> finishWorkout({String? sessionNotes, Map<String, ResolvedLoad> resolved = const {}}) async {
+  Future<void> finishWorkout({
+    String? sessionNotes,
+    Map<String, ResolvedLoad> resolved = const {},
+    DateTime? startedAt,
+    DateTime? finishedAt,
+  }) async {
     onFinish();
   }
 }
@@ -43,6 +48,7 @@ class _Maxes extends PersonalBestsNotifier {
     required String exerciseId,
     required double weightKg,
     required String sourceWorkoutSetId,
+    DateTime? date,
   }) async {
     accepted.add((exerciseId: exerciseId, weightKg: weightKg, source: sourceWorkoutSetId));
     return 'new';

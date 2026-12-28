@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:nomorex/core/utils/date_formatter.dart';
 import 'package:nomorex/features/profile/providers/profile_provider.dart';
 import 'package:nomorex/features/workouts/models/workout.dart';
 import 'package:nomorex/features/workouts/models/workout_exercise.dart';
@@ -13,18 +14,25 @@ import 'package:nomorex/features/workouts/screens/finish_workout_screen.dart';
 import 'package:nomorex/features/workouts/utils/set_result.dart';
 
 class _StubWorkoutDetailNotifier extends WorkoutDetailNotifier {
-  _StubWorkoutDetailNotifier(this._workout, {this.onFinish, this.onDiscard, this.onResolved});
+  _StubWorkoutDetailNotifier(this._workout, {this.onFinish, this.onDiscard, this.onResolved, this.onTimes});
   Workout _workout;
   final void Function(String? sessionNotes)? onFinish;
   final void Function(Map<String, ResolvedLoad> resolved)? onResolved;
   final VoidCallback? onDiscard;
+  final void Function(DateTime? startedAt, DateTime? finishedAt)? onTimes;
 
   @override
   Future<Workout> build(String workoutId) async => _workout;
 
   @override
-  Future<void> finishWorkout({String? sessionNotes, Map<String, ResolvedLoad> resolved = const {}}) async {
+  Future<void> finishWorkout({
+    String? sessionNotes,
+    Map<String, ResolvedLoad> resolved = const {},
+    DateTime? startedAt,
+    DateTime? finishedAt,
+  }) async {
     onResolved?.call(resolved);
+    onTimes?.call(startedAt, finishedAt);
     onFinish?.call(sessionNotes);
   }
 
@@ -125,7 +133,7 @@ GoRouter _router(Widget destination) => GoRouter(
 );
 
 void main() {
-  testWidgets('shows the frozen duration computed from pausedAt', (
+  testWidgets('shows the total, start and finish, from when it was paused', (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -141,7 +149,11 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('01:02:03'), findsOneWidget);
+    expect(find.text('1 h 2 min'), findsOneWidget);
+    expect(find.text(formatTime(DateTime(2026, 8, 11, 10))), findsOneWidget);
+    expect(find.text(formatTime(DateTime(2026, 8, 11, 11, 2))), findsOneWidget);
+    expect(find.byKey(const Key('finish_long')), findsNothing);
+    expect(find.byKey(const Key('finish_short')), findsNothing);
   });
 
   testWidgets(
@@ -327,6 +339,160 @@ void main() {
       expect(resolved!.keys, ['e']);
       expect(resolved!['e']!.toJson('e'),
           {'set_id': 'e', 'weight_kg': 72.5, 'one_rep_max_kg': 100.0, 'one_rep_max_estimated': false});
+    });
+  });
+
+  group('times', () {
+    final start = DateTime(2026, 8, 11, 17, 2, 30);
+
+    Workout workout({required DateTime finish, DateTime? logged, int paused = 0}) => Workout(
+      id: 'w1',
+      userId: 'u1',
+      title: 'Workout 1',
+      date: DateTime(2026, 8, 11),
+      updatedAt: start,
+      workoutGroupId: 'g1',
+      status: 'paused',
+      startedAt: start,
+      pausedAt: finish,
+      totalPausedSeconds: paused,
+      exercises: [
+        if (logged != null)
+          WorkoutExercise(id: 'we1', workoutId: 'w1', exerciseId: 'e1', exerciseName: 'Back Squat', position: 0, sets: [
+            WorkoutSet(
+              id: 'a',
+              workoutExerciseId: 'we1',
+              position: 0,
+              weightMode: 'absolute',
+              absoluteWeightKg: 100,
+              targetReps: 5,
+              status: SetStatus.done,
+              actualReps: 5,
+              actualWeightKg: 100,
+              loggedAt: logged,
+            ),
+          ]),
+      ],
+    );
+
+    Future<List<(DateTime?, DateTime?)>> pump(WidgetTester tester, Workout w, {Size size = const Size(390, 1200)}) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final saved = <(DateTime?, DateTime?)>[];
+      final router = _router(const FinishWorkoutScreen(workoutId: 'w1'));
+      await tester.pumpWidget(ProviderScope(
+        overrides: [
+          ..._baseOverrides,
+          workoutDetailProvider('w1')
+              .overrideWith(() => _StubWorkoutDetailNotifier(w, onTimes: (s, f) => saved.add((s, f)))),
+        ],
+        child: MaterialApp.router(routerConfig: router),
+      ));
+      await tester.pumpAndSettle();
+      router.push('/w1/finish');
+      await tester.pumpAndSettle();
+      return saved;
+    }
+
+    Future<void> tap(WidgetTester tester, String key) async {
+      await tester.ensureVisible(find.byKey(Key(key)));
+      await tester.tap(find.byKey(Key(key)));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('unchanged times are left to the server', (tester) async {
+      final saved = await pump(tester, workout(finish: DateTime(2026, 8, 11, 18, 0, 10)));
+      expect(find.text('58 min'), findsOneWidget);
+      await tap(tester, 'finish_time_start');
+      await tap(tester, 'session_time_save');
+      await tap(tester, 'finish_save');
+      expect(saved, [(null, null)]);
+    });
+
+    testWidgets('the start moves in 5-minute steps, and only it is saved', (tester) async {
+      final saved = await pump(tester, workout(finish: DateTime(2026, 8, 11, 18, 0, 10)));
+      await tap(tester, 'finish_time_start');
+      for (var i = 0; i < 3; i++) {
+        await tester.tap(find.byIcon(Icons.remove));
+        await tester.pump();
+      }
+      expect(find.text('Save · 1 h 13 min total'), findsOneWidget);
+      await tap(tester, 'session_time_save');
+      expect(find.text('1 h 13 min'), findsOneWidget);
+      await tap(tester, 'finish_save');
+      expect(saved, [(DateTime(2026, 8, 11, 16, 47), null)]);
+    });
+
+    testWidgets('a time can be typed, on a wide screen too', (tester) async {
+      final saved = await pump(tester, workout(finish: DateTime(2026, 8, 11, 18, 0, 10)), size: const Size(1200, 1000));
+      await tap(tester, 'finish_time_finish');
+      expect(find.byType(Dialog), findsOneWidget);
+      await tester.enterText(
+        find.descendant(of: find.byKey(const Key('session_time_stepper')), matching: find.byType(TextField)),
+        '5:48',
+      );
+      await tester.pump();
+      expect(find.text('Save · 46 min total'), findsOneWidget);
+      await tap(tester, 'session_time_save');
+      await tap(tester, 'finish_save');
+      expect(saved, [(null, DateTime(2026, 8, 11, 17, 48))]);
+    });
+
+    testWidgets("the finish can't go before the start", (tester) async {
+      await pump(tester, workout(finish: DateTime(2026, 8, 11, 18)));
+      await tap(tester, 'finish_time_finish');
+      await tester.enterText(
+        find.descendant(of: find.byKey(const Key('session_time_stepper')), matching: find.byType(TextField)),
+        '4:00 PM',
+      );
+      await tester.pump();
+      expect(find.text('Save · 1 min total'), findsOneWidget);
+      expect(find.textContaining('It has to be after the start'), findsOneWidget);
+    });
+
+    testWidgets("the finish can't be later than now", (tester) async {
+      final now = DateTime.now();
+      await pump(tester, Workout(
+        id: 'w1', userId: 'u1', title: 'W', date: now, updatedAt: now, workoutGroupId: 'g1', status: 'paused',
+        startedAt: now.subtract(const Duration(hours: 1)), pausedAt: now,
+      ));
+      await tap(tester, 'finish_time_finish');
+      expect(find.text("It can't be later than now"), findsOneWidget);
+      expect(tester.widget<IconButton>(find.widgetWithIcon(IconButton, Icons.add)).onPressed, isNull);
+    });
+
+    testWidgets('a workout left open overnight is fixed by the last logged set', (tester) async {
+      final last = DateTime(2026, 8, 11, 18, 4, 20);
+      final saved = await pump(tester, workout(finish: DateTime(2026, 8, 12, 7, 14), logged: last));
+      expect(find.text('Did this really take 14 h 12 min?'), findsOneWidget);
+      expect(find.text('Aug 11'), findsOneWidget);
+      expect(find.text('Aug 12'), findsOneWidget);
+      await tap(tester, 'finish_use_last_logged');
+      expect(find.byKey(const Key('finish_long')), findsNothing);
+      expect(find.text('1 h 2 min'), findsOneWidget);
+      expect(find.text('Aug 12'), findsNothing);
+      await tap(tester, 'finish_save');
+      expect(saved, [(null, last)]);
+    });
+
+    testWidgets('with nothing logged, the long reminder has no shortcut and does not block Save', (tester) async {
+      final saved = await pump(tester, workout(finish: DateTime(2026, 8, 12, 7, 14)));
+      expect(find.byKey(const Key('finish_long')), findsOneWidget);
+      expect(find.byKey(const Key('finish_use_last_logged')), findsNothing);
+      await tap(tester, 'finish_save');
+      expect(saved, [(null, null)]);
+    });
+
+    testWidgets('a very short workout asks for its real times', (tester) async {
+      await pump(tester, workout(finish: DateTime(2026, 8, 11, 17, 3, 40)));
+      expect(find.text('Only 1 min?'), findsOneWidget);
+    });
+
+    testWidgets('paused time comes off the total and is shown', (tester) async {
+      await pump(tester, workout(finish: DateTime(2026, 8, 11, 18), paused: 600));
+      expect(find.text('48 min'), findsOneWidget);
+      expect(find.text('after 10 min paused'), findsOneWidget);
     });
   });
 }

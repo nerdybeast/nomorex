@@ -20,7 +20,8 @@ class FinishMaxAnswer {
 
   /// The lifter's exercise the max belongs to.
   final String exerciseId;
-  final Future<void> Function(PersonalBestsNotifier notifier)? save;
+  /// Given the workout's finish as saved, which dates the entry.
+  final Future<void> Function(PersonalBestsNotifier notifier, DateTime finishedAt)? save;
 }
 
 /// The Finish screen's suggested current maxes (#234): one card per lift
@@ -32,9 +33,13 @@ class FinishMaxAnswer {
 /// turns a card into a line saying what Save will do, with Undo, and
 /// [onAnswered] hands the Finish screen every answer so far.
 class FinishMaxSuggestions extends ConsumerStatefulWidget {
-  const FinishMaxSuggestions({super.key, required this.workout, this.skip = const {}, this.onAnswered});
+  const FinishMaxSuggestions({super.key, required this.workout, required this.finishedAt, this.skip = const {}, this.onAnswered});
 
   final Workout workout;
+
+  /// When the workout finished, as the Finish screen shows it: what its sets
+  /// are dated by.
+  final DateTime finishedAt;
 
   /// Lifts (by exercise id) a `FinishMilestones` card already covers.
   final Set<String> skip;
@@ -66,6 +71,7 @@ class _FinishMaxSuggestionsState extends ConsumerState<FinishMaxSuggestions> {
     final formula = ref.watch(oneRepMaxFormulaProvider);
     final unit = ref.watch(unitPreferenceProvider);
     final now = DateTime.now();
+    final today = DateUtils.isSameDay(widget.finishedAt, now) ? ' today' : '';
 
     final cards = <Widget>[];
     final seen = <String>{};
@@ -85,7 +91,7 @@ class _FinishMaxSuggestionsState extends ConsumerState<FinishMaxSuggestions> {
         exerciseId: id,
         exerciseName: exercise.exerciseName,
         formula: formula,
-        now: now,
+        now: widget.finishedAt,
         live: true,
       );
       if (suggestion == null) continue;
@@ -99,7 +105,7 @@ class _FinishMaxSuggestionsState extends ConsumerState<FinishMaxSuggestions> {
           suggestion: suggestion,
           unit: unit,
           prKg: prKg,
-          headline: suggestion.lower ? '${exercise.exerciseName} was heavy today' : '${exercise.exerciseName} moved well today',
+          headline: suggestion.lower ? '${exercise.exerciseName} was heavy$today' : '${exercise.exerciseName} moved well$today',
           datedEvidence: false,
           onUse: () {
             final kg = roundSuggestedMaxKg(suggestion.kg, unit);
@@ -107,7 +113,12 @@ class _FinishMaxSuggestionsState extends ConsumerState<FinishMaxSuggestions> {
               id,
               FinishMaxAnswer(
                 exerciseId: maxId,
-                save: (n) => n.acceptSuggestedMax(exerciseId: maxId, weightKg: kg, sourceWorkoutSetId: suggestion.sourceSetId),
+                save: (n, finishedAt) => n.acceptSuggestedMax(
+                  exerciseId: maxId,
+                  weightKg: kg,
+                  sourceWorkoutSetId: suggestion.sourceSetId,
+                  date: finishedAt,
+                ),
               ),
               'Current max becomes ${formatWeightForPreference(kg, unit)} when you save.$keepsPr',
             );
@@ -127,11 +138,12 @@ class _FinishMaxSuggestionsState extends ConsumerState<FinishMaxSuggestions> {
               id,
               FinishMaxAnswer(
                 exerciseId: maxId,
-                save: (n) => n.addPr(
+                save: (n, finishedAt) => n.addPr(
                   exerciseId: maxId,
                   weightKg: entered.weightKg,
                   reps: entered.reps,
-                  date: DateTime.now(),
+                  date: finishedAt,
+                  currentMaxOn: currentMaxOnFor(finishedAt),
                   kind: MaxKind.current,
                 ),
               ),

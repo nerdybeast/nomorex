@@ -6,12 +6,14 @@ import '../../../core/constants/app_constants.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/distance_converter.dart';
 import '../providers/workout_detail_provider.dart';
-import '../widgets/elapsed_timer.dart';
 import '../widgets/live_set_row.dart';
+import '../widgets/session_times_editor.dart';
 import '../widgets/workout_summary.dart';
+import '../models/workout.dart';
 import '../models/workout_set.dart';
 import '../providers/one_rep_max_provider.dart';
 import '../utils/focus_sequence.dart';
+import '../utils/session_times.dart';
 import '../utils/set_result.dart';
 import '../../profile/providers/profile_provider.dart';
 import '../../../core/utils/date_formatter.dart';
@@ -21,6 +23,7 @@ import '../../personal_bests/providers/max_suggestion_keeps_provider.dart';
 import '../../personal_bests/widgets/finish_max_suggestions.dart';
 import '../../personal_bests/providers/personal_bests_provider.dart';
 import '../../personal_bests/models/personal_best.dart';
+import '../../personal_bests/utils/current_max.dart';
 import '../../personal_bests/utils/finish_milestones.dart';
 import '../../personal_bests/widgets/finish_milestones.dart';
 import '../../programs/utils/run_max_prompt.dart';
@@ -29,11 +32,13 @@ import '../providers/finished_workouts_provider.dart';
 import '../../../core/utils/one_rep_max_formula.dart';
 import '../../../core/utils/weight_converter.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
 
 // By the time this screen is reached, WorkoutDetailScreen has already paused
 // the workout (via the Finish button), freezing the clock server-side — so
-// the duration shown here is static regardless of how long the user spends
-// writing notes before tapping Save.
+// the finish time shown here is that moment, regardless of how long the user
+// spends writing notes before tapping Save. The lifter can correct it and the
+// start (#254); corrected times are kept here and saved with the workout.
 class FinishWorkoutScreen extends ConsumerStatefulWidget {
   const FinishWorkoutScreen({super.key, required this.workoutId});
   final String workoutId;
@@ -46,6 +51,20 @@ class _FinishWorkoutScreenState extends ConsumerState<FinishWorkoutScreen> {
   final _notesController = TextEditingController();
   bool _initializedNotes = false;
   bool _busy = false;
+
+  /// Times the lifter corrected; null while they're as recorded.
+  DateTime? _startedAt;
+  DateTime? _finishedAt;
+  final _openedAt = DateTime.now();
+
+  /// The last set logged before this screen opened. Read once, because
+  /// correcting a set here logs it again, now.
+  DateTime? _lastLogged;
+
+  /// When the workout finished, in local time: as corrected, or when it was
+  /// paused to come here.
+  DateTime _finishOf(Workout workout) =>
+      (_finishedAt ?? workout.pausedAt ?? workout.finishedAt ?? _openedAt).toLocal();
 
   /// Suggested maxes answered here, done once the workout is saved.
   List<FinishMaxAnswer> _maxAnswers = const [];
@@ -74,7 +93,10 @@ class _FinishWorkoutScreenState extends ConsumerState<FinishWorkoutScreen> {
   ///
   /// [milestones] go first (#249). A PR is saved whatever was answered: "Keep"
   /// and no answer only leave the current max alone.
-  Future<void> _applyMaxAnswers(List<FinishMilestone> milestones) async {
+  ///
+  /// Everything is dated [finishedAt], so a PR from a workout finished for
+  /// yesterday is yesterday's; a max the lifter chose counts from today.
+  Future<void> _applyMaxAnswers(List<FinishMilestone> milestones, DateTime finishedAt) async {
     final covered = {for (final m in milestones) if (m.isPr || m.asksForMax) m.maxExerciseId};
     final messenger = ScaffoldMessenger.of(context);
     final notifier = ref.read(personalBestsProvider.notifier);
@@ -91,8 +113,9 @@ class _FinishWorkoutScreenState extends ConsumerState<FinishWorkoutScreen> {
             exerciseId: m.maxExerciseId,
             weightKg: m.weightKg,
             reps: m.reps,
-            date: DateTime.now(),
+            date: finishedAt,
             setsCurrentMax: use,
+            currentMaxOn: use ? currentMaxOnFor(finishedAt) : null,
             sourceWorkoutSetId: m.setId,
           );
         }
@@ -101,7 +124,8 @@ class _FinishWorkoutScreenState extends ConsumerState<FinishWorkoutScreen> {
             exerciseId: m.maxExerciseId,
             weightKg: weightKg,
             reps: reps,
-            date: DateTime.now(),
+            date: finishedAt,
+            currentMaxOn: currentMaxOnFor(finishedAt),
             kind: MaxKind.current,
           );
         }
@@ -115,7 +139,7 @@ class _FinishWorkoutScreenState extends ConsumerState<FinishWorkoutScreen> {
       if (covered.contains(answer.exerciseId)) continue;
       _answeredLifts.add(answer.exerciseId);
       try {
-        await answer.save?.call(notifier);
+        await answer.save?.call(notifier, finishedAt);
         await keeps.keep(answer.exerciseId, DateTime.now());
       } catch (e, st) {
         await Sentry.captureException(e, stackTrace: st);
@@ -147,7 +171,7 @@ class _FinishWorkoutScreenState extends ConsumerState<FinishWorkoutScreen> {
   /// its latest sessions in the run keep coming in hard (or easy). Lifts
   /// answered on this screen are left out. Never stops the screen from
   /// closing: anything that fails to load just asks nothing.
-  Future<void> _askRunMaxes() async {
+  Future<void> _askRunMaxes(DateTime finishedAt) async {
     final keepsNotifier = ref.read(maxSuggestionKeepsProvider.notifier);
     final notifier = ref.read(personalBestsProvider.notifier);
     final List<RunMaxPrompt> prompts;
@@ -192,12 +216,14 @@ class _FinishWorkoutScreenState extends ConsumerState<FinishWorkoutScreen> {
               exerciseId: prompt.exerciseId,
               weightKg: weightKg,
               sourceWorkoutSetId: prompt.suggestion.sourceSetId,
+              date: finishedAt,
             ),
           RunMaxEntered(:final weightKg, :final reps) => await notifier.addPr(
               exerciseId: prompt.exerciseId,
               weightKg: weightKg,
               reps: reps,
-              date: DateTime.now(),
+              date: finishedAt,
+              currentMaxOn: currentMaxOnFor(finishedAt),
               kind: MaxKind.current,
             ),
           RunMaxKeep() => null,
@@ -236,6 +262,7 @@ class _FinishWorkoutScreenState extends ConsumerState<FinishWorkoutScreen> {
       final workout = await ref.read(workoutDetailProvider(widget.workoutId).future);
       final byId = await ref.read(oneRepMaxProvider.future);
       final byName = await ref.read(oneRepMaxByNameProvider.future);
+      final finishedAt = _finishOf(workout);
       // Read before the save, against the maxes the lifter saw. Not knowing
       // them must never stop a workout from being saved.
       var milestones = const <FinishMilestone>[];
@@ -254,9 +281,11 @@ class _FinishWorkoutScreenState extends ConsumerState<FinishWorkoutScreen> {
       await notifier.finishWorkout(
         sessionNotes: notes.isEmpty ? null : notes,
         resolved: resolvedPercentageLoads(workout.exercises, byExerciseId: byId, byExerciseName: byName),
+        startedAt: _startedAt,
+        finishedAt: _finishedAt,
       );
-      await _applyMaxAnswers(milestones);
-      await _askRunMaxes();
+      await _applyMaxAnswers(milestones, finishedAt);
+      await _askRunMaxes(finishedAt);
       // pop, not go(routeWorkoutDetail(...)): this screen is always reached
       // by pushing on top of WorkoutDetailScreen, which go() would discard
       // from the stack — leaving the AppBar with no back button and no
@@ -264,6 +293,15 @@ class _FinishWorkoutScreenState extends ConsumerState<FinishWorkoutScreen> {
       // reveals that same WorkoutDetailScreen, already showing "finished"
       // since finishWorkout() above already refreshed its provider.
       if (mounted) context.pop();
+    } on PostgrestException catch (e) {
+      // The server's own check of corrected times (finish_workout_session):
+      // reachable when this device's clock is wrong.
+      if (!e.message.startsWith('invalid_times:')) rethrow;
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text("Those times can't be saved. Check the start and finish, then try again.")),
+        );
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -374,6 +412,7 @@ class _FinishWorkoutScreenState extends ConsumerState<FinishWorkoutScreen> {
           if (!_initializedNotes) {
             _notesController.text = workout.sessionNotes ?? '';
             _initializedNotes = true;
+            _lastLogged = lastLoggedAt(workout, before: workout.pausedAt ?? _openedAt);
           }
           final milestones = entries == null
               ? const <FinishMilestone>[]
@@ -409,10 +448,19 @@ class _FinishWorkoutScreenState extends ConsumerState<FinishWorkoutScreen> {
                               ?.copyWith(color: colorScheme.onSurfaceVariant),
                         ),
                         const SizedBox(height: 4),
-                        ElapsedTimer(
-                          startedAt: workout.startedAt!,
-                          totalPausedSeconds: workout.totalPausedSeconds,
-                          pausedAt: workout.pausedAt,
+                        SessionTimesEditor(
+                          times: SessionTimes(
+                            startedAt: _startedAt ?? workout.startedAt!,
+                            finishedAt: _finishOf(workout),
+                            pausedSeconds: workout.totalPausedSeconds,
+                          ),
+                          lastLogged: _lastLogged,
+                          onChanged: _busy
+                              ? null
+                              : ({startedAt, finishedAt}) => setState(() {
+                                  _startedAt = startedAt ?? _startedAt;
+                                  _finishedAt = finishedAt ?? _finishedAt;
+                                }),
                         ),
                         const SizedBox(height: 20),
                       ],
@@ -454,6 +502,7 @@ class _FinishWorkoutScreenState extends ConsumerState<FinishWorkoutScreen> {
                       ),
                       FinishMaxSuggestions(
                         workout: workout,
+                        finishedAt: _finishOf(workout),
                         skip: {for (final m in milestones) if (m.isPr || m.asksForMax) m.exerciseId},
                         onAnswered: (answers) => _maxAnswers = answers,
                       ),

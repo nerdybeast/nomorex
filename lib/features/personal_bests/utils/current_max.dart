@@ -74,3 +74,12 @@ String timeAgoLabel(DateTime date, DateTime now) {
   final years = months ~/ 12;
   return years == 1 ? '1 year ago' : '$years years ago';
 }
+
+/// The day an entry dated [date] becomes the current max when the lifter
+/// chooses it today: today when [date] is an earlier day, or null when it's
+/// the same one (`PersonalBest.currentMaxOn`). Without it, a max from a
+/// workout finished for yesterday would lose to one set this morning.
+DateTime? currentMaxOnFor(DateTime date, {DateTime? now}) {
+  final today = now ?? DateTime.now();
+  return DateTime(date.year, date.month, date.day).isBefore(DateTime(today.year, today.month, today.day)) ? today : null;
+}

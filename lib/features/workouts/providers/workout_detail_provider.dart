@@ -301,7 +301,15 @@ class WorkoutDetailNotifier extends _$WorkoutDetailNotifier {
   /// [resolved] is what the app resolved for each percentage set (by set
   /// id): the load and the 1RM it came from, which the server can't work out
   /// itself, so the saved workout keeps both after the lifter's 1RM changes.
-  Future<void> finishWorkout({String? sessionNotes, Map<String, ResolvedLoad> resolved = const {}}) async {
+  ///
+  /// [startedAt] and [finishedAt] are times the lifter corrected; leave them
+  /// null to keep the recorded start and finish when the workout was paused.
+  Future<void> finishWorkout({
+    String? sessionNotes,
+    Map<String, ResolvedLoad> resolved = const {},
+    DateTime? startedAt,
+    DateTime? finishedAt,
+  }) async {
     final current = await future;
     await _db.rpc('finish_workout', params: {
       'p_workout_id': workoutId,
@@ -310,6 +318,8 @@ class WorkoutDetailNotifier extends _$WorkoutDetailNotifier {
       'p_resolved': [
         for (final e in resolved.entries) e.value.toJson(e.key),
       ],
+      'p_started_at': ?startedAt?.toUtc().toIso8601String(),
+      'p_finished_at': ?finishedAt?.toUtc().toIso8601String(),
     });
     ref.read(analyticsProvider).logEvent(AnalyticsEvents.workoutFinished, {
       'from_program': current.programInstanceId != null ? 1 : 0,
