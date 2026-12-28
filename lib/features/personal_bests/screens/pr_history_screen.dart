@@ -131,7 +131,7 @@ class PrHistoryScreen extends ConsumerWidget {
                 SizedBox(
                   width: 280,
                   child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [current, const SizedBox(height: 12), const MaxVsPrPrompt()],
                   ),
                 ),

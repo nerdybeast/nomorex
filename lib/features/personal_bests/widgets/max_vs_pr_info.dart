@@ -13,6 +13,7 @@ class MaxVsPrPrompt extends StatelessWidget {
     final tokens = NomorexTokens.of(context);
     void open() => showInfoSheet(context, const MaxVsPrInfoBody());
     return Wrap(
+      alignment: WrapAlignment.end,
       spacing: 4,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
