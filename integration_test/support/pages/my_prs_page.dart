@@ -24,7 +24,7 @@ class MyPrsPage {
   Future<void> expectLoadedWithoutError() async {
     await waitUntilLoaded();
 
-    final empty = find.text('No maxes yet');
+    final empty = find.byKey(const Key('prs_empty'));
     final cards = find.byType(MaxCard);
     final deadline = DateTime.now().add(const Duration(seconds: 30));
     while (DateTime.now().isBefore(deadline)) {

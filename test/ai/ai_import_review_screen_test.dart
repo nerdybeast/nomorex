@@ -37,8 +37,8 @@ class FakeReviewNotifier extends AiImportReviewNotifier {
     if (server.acceptError case final e?) throw e;
     server.accepted.add(reviewed);
     return server.review!.type == 'program'
-        ? (workoutId: null, programId: 'p-new')
-        : (workoutId: 'w-new', programId: null);
+        ? (workoutId: null, programId: 'p-new', prCount: null)
+        : (workoutId: 'w-new', programId: null, prCount: null);
   }
 
   @override

@@ -159,22 +159,22 @@ const NUMBER = String.raw`\d+(?:\.\d+)?`;
 const SINGLE = new RegExp(`^(${NUMBER})\\s*%?$`);
 const RANGE = new RegExp(`^(${NUMBER})\\s*%?\\s*(?:-|–|—|to)\\s*(${NUMBER})\\s*%?$`, 'i');
 
-const asObject = (v: unknown): Raw | undefined =>
+export const asObject = (v: unknown): Raw | undefined =>
   v && typeof v === 'object' && !Array.isArray(v) ? v as Raw : undefined;
-const asArray = (v: unknown): unknown[] => Array.isArray(v) ? v : [];
-const asObjects = (v: unknown): Raw[] => asArray(v).filter((x): x is Raw => asObject(x) !== undefined);
+export const asArray = (v: unknown): unknown[] => Array.isArray(v) ? v : [];
+export const asObjects = (v: unknown): Raw[] => asArray(v).filter((x): x is Raw => asObject(x) !== undefined);
 
-function asText(v: unknown): string | undefined {
+export function asText(v: unknown): string | undefined {
   if (typeof v === 'number') return String(v);
   if (typeof v !== 'string') return undefined;
   const t = v.trim();
   return t ? t.slice(0, MAX_TEXT) : undefined;
 }
 
-const isPresent = (v: unknown) => v !== undefined && v !== null && v !== '';
+export const isPresent = (v: unknown) => v !== undefined && v !== null && v !== '';
 
 /** A number, or a range written in one field such as "5-8" or "67-72.5%". */
-function parseValue(v: unknown): { low?: number; high?: number } {
+export function parseValue(v: unknown): { low?: number; high?: number } {
   if (typeof v === 'number') return Number.isFinite(v) ? { low: v } : {};
   if (typeof v !== 'string') return {};
   const t = v.trim();
@@ -184,7 +184,7 @@ function parseValue(v: unknown): { low?: number; high?: number } {
   return single ? { low: Number(single[1]) } : {};
 }
 
-function normalizeUnit(v: unknown): 'kg' | 'lb' | undefined {
+export function normalizeUnit(v: unknown): 'kg' | 'lb' | undefined {
   const t = asText(v)?.toLowerCase().replace(/\.$/, '');
   if (t === undefined) return undefined;
   if (['kg', 'kgs', 'kilo', 'kilos', 'kilogram', 'kilograms'].includes(t)) return 'kg';
@@ -318,7 +318,7 @@ function normalizeWeekday(v: unknown): string | undefined {
   return t && t.length >= 3 ? WEEKDAYS.find((d) => d.startsWith(t.slice(0, 3))) : undefined;
 }
 
-class Catalog {
+export class Catalog {
   private byName = new Map<string, CatalogExercise>();
 
   constructor(exercises: CatalogExercise[]) {

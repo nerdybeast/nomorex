@@ -3,6 +3,10 @@
 /// as failed, because its worker is dead even if the sweep hasn't marked it.
 enum AiImportJobState { processing, ready, failed }
 
+/// Shown when files read for PRs had none.
+const kNoPrsFoundMessage =
+    "These files have no lifted weights that look like PRs. If it's a training plan, read it as one instead.";
+
 /// How long a run with the lifter's own key may stay `processing` before it
 /// counts as dead. The server's `ai_import_run_deadline()` uses the same 20
 /// minutes, and the app's read gives up before it (`AiImportRunsNotifier`).
@@ -26,6 +30,7 @@ class AiImportJob {
     this.acceptedProgramId,
     this.savedName,
     this.resultTitle,
+    this.prCount,
   });
 
   factory AiImportJob.fromJson(Map<String, dynamic> json) => AiImportJob(
@@ -43,6 +48,7 @@ class AiImportJob {
     acceptedProgramId: json['accepted_program_id'] as String?,
     savedName: _embedded(json['saved_workout'], 'title') ?? _embedded(json['saved_program'], 'name'),
     resultTitle: _embedded(json['result'], 'title'),
+    prCount: json['accepted_pr_count'] as int? ?? int.tryParse(_embedded(json['result'], 'prCount') ?? ''),
   );
 
   /// The columns [AiImportJob.fromJson] reads.
@@ -53,9 +59,9 @@ class AiImportJob {
   /// the result or of what it was saved as. Only the result's title is read,
   /// never the whole payload.
   static const historyColumns =
-      '$columns, source, accepted_workout_id, accepted_program_id, '
+      '$columns, source, accepted_workout_id, accepted_program_id, accepted_pr_count, '
       'saved_workout:workouts!accepted_workout_id(title), saved_program:programs!accepted_program_id(name), '
-      'result:ai_import_results(title:payload->>title)';
+      'result:ai_import_results(title:payload->>title, prCount:payload->>prCount)';
 
   final String id;
   final String importId;
@@ -85,6 +91,9 @@ class AiImportJob {
   /// The title the model gave a ready import.
   final String? resultTitle;
 
+  /// How many PRs a PR import saved, or found while it waits for review.
+  final int? prCount;
+
   /// Whether the import has a name of its own yet: what it was saved as, or
   /// the title it was read with.
   bool get hasTitle => [savedName, resultTitle].any((n) => n != null && n.trim().isNotEmpty);
@@ -94,11 +103,22 @@ class AiImportJob {
     for (final name in [savedName, resultTitle]) {
       if (name != null && name.trim().isNotEmpty) return name.trim();
     }
-    return source?.label ?? 'Import';
+    final files = source?.label;
+    if (prCount case final n?) {
+      final prs = n == 1 ? '1 PR' : '$n PRs';
+      return files == null ? prs : '$prs from $files';
+    }
+    return files ?? 'Import';
   }
 
-  /// `workout` or `program`: what the user asked for, else what was found.
+  /// `workout`, `program` or `prs`: what the user asked for, else what was
+  /// found.
   String? get type => requestedType ?? detectedType;
+
+  bool get isPrs => type == 'prs';
+
+  /// It read the files for PRs and found none.
+  bool get noPrsFound => isPrs && status == 'failed' && failureCode == 'no_workout_found';
 
   /// When a processing job is treated as dead: [maxJobSeconds] for a hosted
   /// run, [kOwnKeyMaxJobSeconds] for one read in the app, which can read a
@@ -126,9 +146,11 @@ class AiImportJob {
   String failureMessage(DateTime now, int maxJobSeconds) {
     if (isStale(now, maxJobSeconds)) return 'The import stopped before it finished. Try again.';
     return switch (failureCode) {
+      'no_workout_found' when isPrs => kNoPrsFoundMessage,
       'no_workout_found' => "We couldn't find a workout or program in those files.",
       'invalid_file' => "One of the files wasn't a JPEG, PNG, WebP or PDF, or was over the size limit.",
       'unreadable_file' => "The files couldn't be read. A password-protected PDF can't be imported.",
+      'timeout' when isPrs => 'There was too much in these files to read in one go. Import a few pages at a time.',
       'timeout' => 'There was too much in these files to import in one go. Split the file and import a few weeks at a time.',
       'model_error' => 'The AI service was unavailable. Try again later.',
       'key_refused' => "${_providerLabel ?? 'Your AI'} didn't accept your key. Check it in AI assistant settings.",

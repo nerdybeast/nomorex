@@ -15,6 +15,8 @@ The key is read from the environment and never written anywhere. Use your own
 key, not the project's.
 
 - `--expected` defaults to the first file's name with `.expected.json`.
+- `--type prs` reads the files for PRs. There is no answer key for those yet, so it
+  reports the run; add `--out` to see what was read.
 - `--model` overrides the provider's default model.
 - `--out result.json` saves the normalized result for a closer look.
 - `--runs 3` repeats the run, since models vary from run to run.

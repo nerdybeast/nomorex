@@ -27,7 +27,7 @@ Future<void> main(List<String> args) async {
     ..addOption('model', help: 'Model id without the namespace, such as claude-haiku-5-5.')
     ..addOption('expected', help: 'Answer key. Defaults to the first file with .expected.json.')
     ..addOption('catalog', defaultsTo: 'benchmark/catalog.json')
-    ..addOption('type', allowed: ['workout', 'program'])
+    ..addOption('type', allowed: ['workout', 'program', 'prs'])
     ..addOption('out', help: 'Save the last run\'s normalized result here.')
     ..addOption('runs', defaultsTo: '1')
     ..addFlag('help', abbr: 'h', negatable: false);

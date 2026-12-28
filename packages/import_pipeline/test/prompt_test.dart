@@ -41,6 +41,13 @@ void main() {
     }
   });
 
+  test('the PR prompt matches the hosted function word for word', () {
+    final ts = File('../../supabase/functions/ai/ai_import/pr_prompt.ts').readAsStringSync();
+    expect(ts, contains('`$kPrImportSystemPrompt`'));
+    expect(ts, contains('Find the PRs in the attached files.'));
+    expect(buildPrImportUserPrompt(['Back Squat']), 'Exercise catalog:\nBack Squat\n\nFind the PRs in the attached files.');
+  });
+
   test('the hosted function reads in parts on the same thresholds', () {
     final ts = File('../../supabase/functions/ai/ai_import/parts.ts').readAsStringSync();
     expect(ts, contains('DENSE_TEXT_CHARS = $kDenseImportTextChars;'));

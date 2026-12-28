@@ -99,7 +99,7 @@ class ImportRun {
   /// The provider reading it with the lifter's key; null on the hosted path.
   final CloudAiProvider? provider;
 
-  /// `workout` or `program` when the lifter asked for one (a re-run).
+  /// `prs`, or `workout` or `program` when the lifter asked for one (a re-run).
   final String? requestedType;
 
   /// Files uploaded so far.
@@ -138,6 +138,10 @@ ImportSource importSourceOf(List<ImportPage> pages) {
     names: isPdf ? [for (final p in pages) ?p.name] : const [],
   );
 }
+
+/// Asks `rerunFromCache` to leave the type to the model, rather than reuse
+/// the one the files were last read as.
+const kImportAnyTraining = 'auto';
 
 /// The imports being uploaded or read on this device, by import id, newest
 /// last. Several run side by side; each finishes even if the screen that
@@ -373,11 +377,13 @@ class AiImportRunsNotifier extends _$AiImportRunsNotifier {
             jobId,
             run,
             'no_workout_found',
-            ImportFailure(
-              "We couldn't find a workout or program",
-              '${cloud.label} read the files but found no training in them. Check they are the right files.',
-              action: ImportFailureAction.none,
-            ),
+            run.requestedType == 'prs'
+                ? const ImportFailure('No PRs found', kNoPrsFoundMessage, action: ImportFailureAction.none)
+                : ImportFailure(
+                    "We couldn't find a workout or program",
+                    '${cloud.label} read the files but found no training in them. Check they are the right files.',
+                    action: ImportFailureAction.none,
+                  ),
           );
         case ImportRunInvalidOutput():
           _report(
@@ -401,8 +407,11 @@ class AiImportRunsNotifier extends _$AiImportRunsNotifier {
             'timeout',
             ImportFailure(
               'Too much to import in one go',
-              'There was more in these files than ${cloud.label} can read, even a few weeks at a time. '
-                  'Split the file and import each part on its own.',
+              run.requestedType == 'prs'
+                  ? 'There were more PRs in these files than ${cloud.label} can read at once. '
+                        'Import a few pages at a time.'
+                  : 'There was more in these files than ${cloud.label} can read, even a few weeks at a time. '
+                        'Split the file and import each part on its own.',
               action: ImportFailureAction.none,
             ),
           );
@@ -521,14 +530,23 @@ class AiImportRunsNotifier extends _$AiImportRunsNotifier {
       return error;
     }
     if (job == null) return null;
+    return _rerun(importId, job, job.requestedType);
+  }
+
+  /// Reads the files of a PR import that found none again, leaving it to the
+  /// model whether they're a program or a workout. Returns why it couldn't, or
+  /// null.
+  Future<String?> readAsTraining(String importId, AiImportJob job) => _rerun(importId, job, null);
+
+  Future<String?> _rerun(String importId, AiImportJob job, String? requestedType) async {
     if (job.provider != 'hosted') {
-      final started = await rerunFromCache(importId, job.requestedType);
+      final started = await rerunFromCache(importId, requestedType ?? kImportAnyTraining);
       return started ? null : "This device no longer has the files, so it can't read them again.";
     }
     try {
-      await startImport(importId, requestedType: job.requestedType);
+      await startImport(importId, requestedType: requestedType);
       ref.read(analyticsProvider).logEvent(AnalyticsEvents.aiImportStarted, {
-        'requested_type': job.requestedType ?? 'auto',
+        'requested_type': requestedType ?? 'auto',
         'rerun': 1,
         'provider': 'hosted',
       });
@@ -546,8 +564,9 @@ class AiImportRunsNotifier extends _$AiImportRunsNotifier {
     }
   }
 
-  /// Reads a cached import's files again, as [requestedType] if given, with
-  /// the provider chosen now. Returns false, changing nothing, when this
+  /// Reads a cached import's files again, as [requestedType] if given (the
+  /// type they were last read as otherwise; [kImportAnyTraining] lets the
+  /// model decide), with the provider chosen now. Returns false, changing nothing, when this
   /// device no longer has them. The new run replaces the import's current one.
   Future<bool> rerunFromCache(String importId, String? requestedType) async {
     if (state[importId] case final run? when run.phase != ImportRunPhase.failed) return true;
@@ -565,7 +584,7 @@ class AiImportRunsNotifier extends _$AiImportRunsNotifier {
       phase: ImportRunPhase.reading,
       startedAt: DateTime.now(),
       provider: cloud,
-      requestedType: requestedType ?? cached.requestedType,
+      requestedType: requestedType == kImportAnyTraining ? null : requestedType ?? cached.requestedType,
     );
     _put(run);
     unawaited(_runLocally(run, rerun: true));

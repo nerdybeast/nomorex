@@ -4,9 +4,12 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../auth/providers/auth_provider.dart';
 import '../../exercises/providers/exercises_provider.dart';
+import '../../personal_bests/providers/personal_bests_provider.dart';
 import '../../programs/providers/programs_provider.dart';
+import '../../workouts/providers/one_rep_max_provider.dart';
 import '../../workouts/providers/workouts_provider.dart';
 import '../models/ai_import_result.dart';
+import '../models/pr_import_result.dart';
 import 'ai_import_intake_provider.dart';
 import 'ai_import_jobs_provider.dart';
 import '../../analytics/analytics.dart';
@@ -23,8 +26,10 @@ class AiImportReview {
     required this.status,
     this.type,
     this.result,
+    this.prs,
     this.acceptedWorkoutId,
     this.acceptedProgramId,
+    this.acceptedPrCount,
     this.provider = 'hosted',
   });
 
@@ -32,22 +37,26 @@ class AiImportReview {
     // A one-to-one embed comes back as an object, but tolerate a list.
     final embedded = json['ai_import_results'];
     final row = embedded is List ? embedded.firstOrNull : embedded;
-    final payload = row is Map ? row['payload'] : null;
+    final stored = row is Map ? row['payload'] : null;
+    final payload = stored is Map ? Map<String, dynamic>.from(stored) : null;
+    final forPrs = payload?['type'] == 'prs';
     return AiImportReview(
       jobId: json['id'] as String,
       importId: json['import_id'] as String,
       status: json['status'] as String,
       type: (json['requested_type'] ?? json['detected_type']) as String?,
-      result: payload is Map ? AiImportResult.fromJson(Map<String, dynamic>.from(payload)) : null,
+      result: payload == null || forPrs ? null : AiImportResult.fromJson(payload),
+      prs: payload != null && forPrs ? PrImportResult.fromJson(payload) : null,
       acceptedWorkoutId: json['accepted_workout_id'] as String?,
       acceptedProgramId: json['accepted_program_id'] as String?,
+      acceptedPrCount: json['accepted_pr_count'] as int?,
       provider: json['provider'] as String? ?? 'hosted',
     );
   }
 
   static const columns =
       'id, import_id, status, provider, requested_type, detected_type, accepted_workout_id, '
-      'accepted_program_id, ai_import_results(payload)';
+      'accepted_program_id, accepted_pr_count, ai_import_results(payload)';
 
   final String jobId;
   final String importId;
@@ -55,10 +64,14 @@ class AiImportReview {
   final String? type;
 
   /// Present only while the job is `ready`; the result is deleted once the
-  /// job is accepted, discarded or replaced.
+  /// job is accepted, discarded or replaced. A PR import has [prs] instead.
   final AiImportResult? result;
+  final PrImportResult? prs;
   final String? acceptedWorkoutId;
   final String? acceptedProgramId;
+
+  /// How many PRs an accepted PR import saved.
+  final int? acceptedPrCount;
 
   /// `hosted`, or the provider the app read it with (see `AiImportJob.provider`).
   final String provider;
@@ -69,7 +82,7 @@ class AiImportReview {
 }
 
 /// Where an accepted import was saved. Exactly one is set.
-typedef AcceptedImport = ({String? workoutId, String? programId});
+typedef AcceptedImport = ({String? workoutId, String? programId, int? prCount});
 
 /// One import's review: the job and its result, plus the three ways out of a
 /// review (accept, re-run as the other type, discard). Null when the job
@@ -89,7 +102,7 @@ class AiImportReviewNotifier extends _$AiImportReviewNotifier {
     final today = DateFormat('yyyy-MM-dd').format(DateTime.now());
     final saved = await acceptImport(jobId, reviewed, today);
     ref.read(analyticsProvider).logEvent(AnalyticsEvents.aiImportAccepted, {
-      'content_type': saved.programId != null ? 'program' : 'workout',
+      'content_type': saved.prCount != null ? 'prs' : (saved.programId != null ? 'program' : 'workout'),
       'provider': state.value?.provider ?? 'hosted',
     });
     // Saved, so the uploaded files aren't needed again.
@@ -100,6 +113,11 @@ class AiImportReviewNotifier extends _$AiImportReviewNotifier {
     ref.invalidate(workoutsProvider);
     ref.invalidate(programsProvider);
     ref.invalidate(exercisesProvider);
+    if (saved.prCount != null) {
+      ref.invalidate(personalBestsProvider);
+      ref.invalidate(oneRepMaxProvider);
+      ref.invalidate(oneRepMaxByNameProvider);
+    }
     ref.invalidate(aiImportJobsProvider);
     return saved;
   }
@@ -139,7 +157,11 @@ class AiImportReviewNotifier extends _$AiImportReviewNotifier {
       params: {'p_job_id': jobId, 'p_reviewed': reviewed, 'p_today': today},
     );
     final map = result as Map;
-    return (workoutId: map['workout_id'] as String?, programId: map['program_id'] as String?);
+    return (
+      workoutId: map['workout_id'] as String?,
+      programId: map['program_id'] as String?,
+      prCount: map['pr_count'] as int?,
+    );
   }
 
   Future<String> startImport(String importId, String type) => callStartAiImport(importId, requestedType: type);

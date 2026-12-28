@@ -24,7 +24,7 @@ import '../utils/import_file_check.dart';
 import '../utils/import_messages.dart';
 import '../widgets/import_list.dart';
 
-/// Import a workout or program from photos or PDFs, and see every import:
+/// Import a workout, a program or PRs from photos or PDFs, and see every import:
 /// the ones running (several can at once), the ones waiting for review, and
 /// what became of the rest. Reached from the "New" menus (`kAiImportAction`)
 /// and the sidebar's Imports section.
@@ -41,11 +41,30 @@ import '../widgets/import_list.dart';
 ///   import it shows the notice naming Anthropic, and when the user can't
 ///   start one right now it says why in place of the picker.
 /// - **Neither** ([ImportPath.needsKey]): it offers the AI assistant settings.
-class AiImportScreen extends ConsumerWidget {
-  const AiImportScreen({super.key});
+///
+/// The switch at the top says what the files hold (#251): PRs have their own
+/// reading and review, so the lifter says so rather than the model guessing.
+/// [forPrs] is what it starts on.
+class AiImportScreen extends ConsumerStatefulWidget {
+  const AiImportScreen({super.key, this.forPrs = false});
+
+  final bool forPrs;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<AiImportScreen> createState() => _AiImportScreenState();
+}
+
+class _AiImportScreenState extends ConsumerState<AiImportScreen> {
+  late bool _forPrs = widget.forPrs;
+
+  @override
+  void didUpdateWidget(AiImportScreen old) {
+    super.didUpdateWidget(old);
+    if (old.forPrs != widget.forPrs) _forPrs = widget.forPrs;
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final path = ref.watch(aiImportPathProvider);
     final wide = !isMobile(context);
     final intake = ref.watch(aiImportIntakeProvider);
@@ -63,6 +82,7 @@ class AiImportScreen extends ConsumerWidget {
         state: intake,
         limits: limits,
         provider: provider,
+        forPrs: _forPrs,
         wide: wide,
         firstImport: !hasImports,
         droppable: wide && kImportDropSupported,
@@ -123,11 +143,24 @@ class AiImportScreen extends ConsumerWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  if (top is _DropZone) ...[
+                    SegmentedButton<bool>(
+                      key: const Key('ai_import_type'),
+                      segments: const [
+                        ButtonSegment(value: false, label: Text('Program or workout')),
+                        ButtonSegment(value: true, label: Text('PRs')),
+                      ],
+                      selected: {_forPrs},
+                      showSelectedIcon: false,
+                      onSelectionChanged: intake.isBusy ? null : (s) => setState(() => _forPrs = s.first),
+                    ),
+                    const SizedBox(height: 16),
+                  ],
                   top,
                   if (showList) ...[
                     if (!hasImports && top is _DropZone && intake.pages.isEmpty) ...[
                       const SizedBox(height: 24),
-                      _HowItWorks(wide: wide),
+                      _HowItWorks(wide: wide, forPrs: _forPrs),
                     ],
                     SizedBox(height: wide ? 32 : 24),
                     _ImportsSection(wide: wide),
@@ -162,6 +195,7 @@ class _Composer extends ConsumerWidget {
     required this.limits,
     required this.wide,
     required this.firstImport,
+    required this.forPrs,
     this.provider,
     this.droppable = false,
   });
@@ -173,6 +207,9 @@ class _Composer extends ConsumerWidget {
   final AiImportLimits limits;
   final bool wide;
   final bool firstImport;
+
+  /// The files hold PRs rather than a program or workout.
+  final bool forPrs;
 
   /// Set when the files are read in the app with this provider's key.
   final CloudAiProvider? provider;
@@ -190,7 +227,7 @@ class _Composer extends ConsumerWidget {
         await ref.read(aiImportNoticeProvider.notifier).accept(provider);
       }
     }
-    await ref.read(aiImportIntakeProvider.notifier).submit();
+    await ref.read(aiImportIntakeProvider.notifier).submit(requestedType: forPrs ? 'prs' : null);
   }
 
   @override
@@ -205,25 +242,29 @@ class _Composer extends ConsumerWidget {
     final pdfsFull = state.pages.length >= limits.maxPdfPages;
     final muted = theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant);
 
+    // Three share a phone's width, so the stock padding would wrap "Camera".
+    final pickerStyle = tokens.secondaryButtonStyle.copyWith(
+      padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 8)),
+    );
     final pickers = [
       if (canTakePhoto)
         FilledButton.icon(
           key: const Key('ai_import_take_photo'),
-          style: tokens.secondaryButtonStyle,
+          style: pickerStyle,
           onPressed: editable && !state.isPdf && !imagesFull ? notifier.takePhoto : null,
           icon: const Icon(Icons.photo_camera_outlined),
           label: const Text('Camera'),
         ),
       FilledButton.icon(
         key: const Key('ai_import_choose_images'),
-        style: tokens.secondaryButtonStyle,
+        style: pickerStyle,
         onPressed: editable && !state.isPdf && !imagesFull ? notifier.chooseImages : null,
         icon: const Icon(Icons.photo_library_outlined),
         label: const Text('Photos'),
       ),
       FilledButton.icon(
         key: const Key('ai_import_choose_pdf'),
-        style: tokens.secondaryButtonStyle,
+        style: pickerStyle,
         onPressed: editable && !state.hasImages && !pdfsFull ? notifier.choosePdfs : null,
         icon: const Icon(Icons.picture_as_pdf_outlined),
         label: const Text('PDFs'),
@@ -278,14 +319,18 @@ class _Composer extends ConsumerWidget {
         crossAxisAlignment: wide ? CrossAxisAlignment.start : CrossAxisAlignment.center,
         children: [
           Text(
-            'Import a workout or program',
+            forPrs ? 'Import your PRs' : 'Import a workout or program',
             style: theme.textTheme.titleMedium,
             textAlign: wide ? TextAlign.start : TextAlign.center,
           ),
           const SizedBox(height: 6),
           Text(
-            "Photos of a whiteboard or a printed plan, or a coach's PDF. NoMoreX turns it into something you can "
-            'edit and log.${droppable ? ' Choose them, or drop them here.' : ''}',
+            '${forPrs
+                    ? 'Photos of a notebook or whiteboard, a PDF, or screenshots of another app. We find each lift, its '
+                          'weight and its date, and you check them before anything is saved.'
+                    : "Photos of a whiteboard or a printed plan, or a coach's PDF. NoMoreX turns it into something you "
+                          'can edit and log.'}'
+            '${droppable ? ' Choose them, or drop them here.' : ''}',
             style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
             textAlign: wide ? TextAlign.start : TextAlign.center,
           ),
@@ -350,7 +395,7 @@ class _Composer extends ConsumerWidget {
       onPressed: editable && state.pages.isNotEmpty ? () => _import(context, ref) : null,
       child: submitting
           ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2))
-          : Text('Import ${state.filesLabel}'),
+          : Text(forPrs ? 'Find PRs in ${state.filesLabel}' : 'Import ${state.filesLabel}'),
     );
     final clear = TextButton(
       key: const Key('ai_import_clear'),
@@ -364,7 +409,7 @@ class _Composer extends ConsumerWidget {
         padding: const EdgeInsets.fromLTRB(16, 4, 4, 4),
         child: Row(
           children: [
-            Expanded(child: Text('New import', style: theme.textTheme.titleSmall)),
+            Expanded(child: Text(forPrs ? 'New PR import' : 'New import', style: theme.textTheme.titleSmall)),
             Text(count, key: const Key('ai_import_pages_count'), style: tokens.eyebrow),
             const SizedBox(width: 4),
             TextButton(
@@ -385,7 +430,8 @@ class _Composer extends ConsumerWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               ?preparing,
-              if (state.mayNotFitOneReply) ...[
+              // About programs, which run to weeks; a list of PRs doesn't.
+              if (state.mayNotFitOneReply && !forPrs) ...[
                 Row(
                   key: const Key('ai_import_long_pdf_warning'),
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -551,7 +597,9 @@ class _Sheets extends StatelessWidget {
 
 /// What happens after picking files, for someone who hasn't imported yet.
 class _HowItWorks extends StatelessWidget {
-  const _HowItWorks({required this.wide});
+  const _HowItWorks({required this.wide, required this.forPrs});
+
+  final bool forPrs;
 
   final bool wide;
 
@@ -573,7 +621,7 @@ class _HowItWorks extends StatelessWidget {
     final steps = [
       step(Icons.upload_outlined, 'Pick the files.', 'Start another any time; they run side by side.'),
       step(Icons.schedule, "It's read in a minute or two.", 'Progress shows below.'),
-      step(Icons.check, "You review it before it's saved.", 'Fix exercises, weights or days first.'),
+      step(Icons.check, "You review it before it's saved.", forPrs ? 'Fix lifts, weights or dates first.' : 'Fix exercises, weights or days first.'),
     ];
     return Semantics(
       container: true,
@@ -823,7 +871,7 @@ class _NoticeState extends ConsumerState<_Notice> {
         const SizedBox(height: 12),
         const Text(
           'Imports are read by Claude, an AI model made by Anthropic. The photos or PDF you upload are '
-          'sent to Anthropic, which reads them to find the workout or program in them.',
+          'sent to Anthropic, which reads them to find the workout, program or PRs in them.',
         ),
         const SizedBox(height: 12),
         const Text(

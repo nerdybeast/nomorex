@@ -47,7 +47,12 @@ class _StubIntake extends AiImportIntakeNotifier {
   ImportIntakeState build() => initial;
 
   @override
-  Future<void> submit({String? requestedType}) async => runs();
+  Future<void> submit({String? requestedType}) async {
+    requested.add(requestedType);
+    runs();
+  }
+
+  final requested = <String?>[];
 }
 
 class _StubHistory extends AiImportHistoryNotifier {
@@ -65,6 +70,14 @@ class _StubRuns extends AiImportRunsNotifier {
 
   @override
   Future<void> cancel(String importId, {String? jobId}) async => cancelled.add(importId);
+
+  @override
+  Future<String?> readAsTraining(String importId, AiImportJob job) async {
+    asTraining.add(importId);
+    return null;
+  }
+
+  final asTraining = <String>[];
 
   @override
   Future<String?> tryAgain(String importId, {AiImportJob? job}) async {
@@ -128,6 +141,7 @@ Future<({_StubIntake intake, _StubRuns runs})> _pump(
   ImportIntakeState state = const ImportIntakeState(),
   List<ImportListItem> items = const [],
   Map<String, Object> prefs = const {},
+  bool forPrs = false,
 }) async {
   SharedPreferences.setMockInitialValues(prefs);
   final intake = _StubIntake(state);
@@ -139,7 +153,7 @@ Future<({_StubIntake intake, _StubRuns runs})> _pump(
         path: '/home',
         builder: (context, _) => TextButton(onPressed: () => context.push('/ai-import'), child: const Text('open')),
       ),
-      GoRoute(path: '/ai-import', builder: (_, _) => const AiImportScreen()),
+      GoRoute(path: '/ai-import', builder: (_, _) => AiImportScreen(forPrs: forPrs)),
       GoRoute(path: '/profile/ai-assistant', builder: (_, _) => const Scaffold(body: Text('AI assistant settings'))),
       GoRoute(path: '/shell/training', builder: (_, _) => const Scaffold(body: Text('Training'))),
       GoRoute(path: '/ai-import/review/:jobId', builder: (_, s) => Scaffold(body: Text('Review ${s.pathParameters['jobId']}'))),
@@ -191,6 +205,66 @@ void main() {
       await tester.tap(find.byKey(const Key('ai_import_by_hand')));
       await tester.pumpAndSettle();
       expect(find.text('Training'), findsOneWidget);
+    });
+  });
+
+  group('PRs', () {
+    testWidgets('the switch changes what the files are read for', (tester) async {
+      final it = await _pump(
+        tester,
+        path: ImportPath.hosted,
+        forPrs: true,
+        state: ImportIntakeState(pages: [_jpeg(), _jpeg()]),
+      );
+      await tester.tap(find.text('Find PRs in 2 photos'));
+      await tester.pump();
+      expect(it.intake.requested.last, 'prs');
+
+      await tester.tap(find.text('Program or workout'));
+      await tester.pump();
+      await tester.tap(find.text('Import 2 photos'));
+      await tester.pump();
+      expect(it.intake.requested.last, isNull);
+    });
+
+    testWidgets('files with none offer to be read as a program or workout', (tester) async {
+      final job = AiImportJob(
+        id: 'j',
+        importId: 'none',
+        status: 'failed',
+        startedAt: _now,
+        requestedType: 'prs',
+        failureCode: 'no_workout_found',
+        source: const ImportSource(isPdf: true, count: 1, names: ['week-1.pdf']),
+      );
+      final it = await _pump(
+        tester,
+        path: ImportPath.hosted,
+        items: importListItems(jobs: [job], runs: const {}, cachedIds: const {}, now: _now, maxJobSeconds: 180),
+      );
+      expect(find.textContaining('No PRs found'), findsOneWidget);
+      await tester.ensureVisible(find.text('Details'));
+      await tester.tap(find.text('Details'));
+      await tester.pumpAndSettle();
+      expect(find.text('Try again'), findsNothing);
+      await tester.tap(find.byKey(const Key('ai_import_details_read_as_training')));
+      await tester.pumpAndSettle();
+      expect(it.runs.asTraining, ['none']);
+    });
+
+    test('are named by how many there are', () {
+      AiImportJob job(String status, Map<String, dynamic> rest) => AiImportJob.fromJson({
+        'id': 'j',
+        'import_id': 'i',
+        'status': status,
+        'started_at': '2026-12-27T10:00:00Z',
+        'requested_type': 'prs',
+        'source': {'kind': 'images', 'count': 2},
+        ...rest,
+      });
+      expect(job('ready', {'result': {'title': null, 'prCount': '9'}}).displayName, '9 PRs from 2 photos');
+      expect(job('accepted', {'accepted_pr_count': 1}).displayName, '1 PR from 2 photos');
+      expect(job('processing', {}).displayName, '2 photos');
     });
   });
 

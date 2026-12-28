@@ -3,6 +3,7 @@ import { genkit, UserFacingError } from 'genkit';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { UserContext } from '../auth.ts';
 import { defineStartAiImport, type JobRuntime } from './start_ai_import.ts';
+import { PR_SYSTEM_PROMPT } from '../ai_import/pr_prompt.ts';
 import { PLAN_PROMPT } from '../ai_import/prompt.ts';
 import { DENSE_TEXT_CHARS, joinParts, MAX_IMPORT_CALLS, parsePlan, planParts } from '../ai_import/parts.ts';
 import { estimatePdfTextChars } from '../ai_import/pdf_text.ts';
@@ -37,7 +38,7 @@ interface Options {
   ) => Promise<string | { text: string; finishReason: 'stop' | 'length' }>;
   finishReason?: 'stop' | 'length';
   deadlineMs?: number;
-  requestedType?: 'workout' | 'program';
+  requestedType?: 'workout' | 'program' | 'prs';
   source?: { kind: 'images' | 'pdfs'; count: number; names?: string[] };
 }
 
@@ -275,6 +276,26 @@ Deno.test('a re-run tells the model the requested type', async () => {
   assertEquals(t.rpcs[0].params.p_requested_type, 'program');
   assertEquals(t.modelCalls[0].text.includes('this file is a program'), true);
   assertEquals((t.finishes()[0].p_result as { type: string }).type, 'program');
+});
+
+Deno.test('PRs are read with their own prompt, in one reply however dense the file', async () => {
+  const pr = { name: 'Back Squat', weight: 315, unit: 'lb', dateText: 'Aug 2024', date: '2024-08' };
+  const t = setup({
+    requestedType: 'prs',
+    reply: () => Promise.resolve(JSON.stringify({ type: 'prs', prs: [pr] })),
+  });
+  await t.run();
+  assertEquals(t.rpcs[0].params.p_requested_type, 'prs');
+  assertEquals(t.modelCalls.length, 1);
+  assertEquals(t.modelCalls[0].system, PR_SYSTEM_PROMPT);
+  assertEquals(t.modelCalls[0].text.includes('Back Squat'), true);
+  const [finish] = t.finishes();
+  assertEquals(finish.p_detected_type, 'prs');
+  assertEquals((finish.p_result as { prs: { date: string }[] }).prs[0].date, '2024-08-01');
+
+  const none = setup({ requestedType: 'prs', reply: () => Promise.resolve('{"type":"none"}') });
+  await none.run();
+  assertEquals(none.finishes()[0].p_failure_code, 'no_workout_found');
 });
 
 Deno.test('the files are named on the job, and left out when not given', async () => {

@@ -476,6 +476,26 @@ void main() {
       expect(runs.saves.single.requestedType, 'program');
     });
 
+    test('files with no PRs can be read again as training', () async {
+      await setUpWith(keys: {CloudAiProvider.gemini: 'AIza-test'});
+      const importId = '77777777-7777-4777-8777-777777777777';
+      await cache.save(CachedImport(importId: importId, provider: 'gemini', pages: [_jpeg()], requestedType: 'prs'));
+      final job = AiImportJob(
+        id: 'j0',
+        importId: importId,
+        status: 'failed',
+        failureCode: 'no_workout_found',
+        requestedType: 'prs',
+        startedAt: DateTime(2026),
+        provider: 'gemini',
+      );
+
+      expect(await notifier().readAsTraining(importId, job), isNull);
+      await pumpEventQueue();
+      expect(runs.reads.single.requestedType, isNull);
+      expect(runs.begins.single.requestedType, isNull);
+    });
+
     test('is refused when the device no longer has the files', () async {
       await setUpWith(keys: {CloudAiProvider.gemini: 'AIza-test'});
       expect(await notifier().rerunFromCache('66666666-6666-4666-8666-666666666666', 'program'), isFalse);
