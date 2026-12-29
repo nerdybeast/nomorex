@@ -51,7 +51,8 @@ bool isConnectivityError(Object error) => switch (error) {
 /// Whether an own-key run's model error is one to report. The lifter can act
 /// on the rest (key, credit, rate limit, connection, length), and a refusal
 /// or an outage is the provider's, not ours.
-bool shouldReportModelError(AiProviderException error) => error.code == AiErrorCode.unknown;
+bool shouldReportModelError(AiProviderException error) =>
+    error.code == AiErrorCode.unknown || error.code == AiErrorCode.modelNotFound;
 
 /// Reports an unexpected import failure to Sentry, tagged with its [stage]
 /// and the provider (`hosted`, or the lifter's own: `anthropic`, `openai`,

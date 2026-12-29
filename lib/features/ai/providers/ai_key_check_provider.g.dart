@@ -54,6 +54,52 @@ final class AiKeyCheckerProvider
 
 String _$aiKeyCheckerHash() => r'82a1b0490627164daf888a0aeff0522cd0be2b09';
 
+/// Overridden in tests so nothing reaches a provider.
+
+@ProviderFor(aiModelChecker)
+final aiModelCheckerProvider = AiModelCheckerProvider._();
+
+/// Overridden in tests so nothing reaches a provider.
+
+final class AiModelCheckerProvider
+    extends $FunctionalProvider<AiModelChecker, AiModelChecker, AiModelChecker>
+    with $Provider<AiModelChecker> {
+  /// Overridden in tests so nothing reaches a provider.
+  AiModelCheckerProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'aiModelCheckerProvider',
+        isAutoDispose: false,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$aiModelCheckerHash();
+
+  @$internal
+  @override
+  $ProviderElement<AiModelChecker> $createElement($ProviderPointer pointer) =>
+      $ProviderElement(pointer);
+
+  @override
+  AiModelChecker create(Ref ref) {
+    return aiModelChecker(ref);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(AiModelChecker value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<AiModelChecker>(value),
+    );
+  }
+}
+
+String _$aiModelCheckerHash() => r'55fa85a9813c573c52a908f66b28ab2a8609e988';
+
 /// Saves, tests and removes keys for the settings screen, and remembers the
 /// last check per provider until the screen closes.
 

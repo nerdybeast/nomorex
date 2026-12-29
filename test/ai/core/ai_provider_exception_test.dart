@@ -53,6 +53,10 @@ void main() {
       expect(codeOf(TimeoutException('slow')), AiErrorCode.unavailable);
     });
 
+    test('a model the provider does not have', () {
+      expect(codeOf(ex(StatusCode.notFound, 'model: claude-sonet-5-6')), AiErrorCode.modelNotFound);
+    });
+
     test('network failures, even wrapped', () {
       expect(codeOf(http.ClientException('Failed host lookup')), AiErrorCode.network);
       expect(

@@ -15,6 +15,8 @@ import 'features/analytics/providers/analytics_provider.dart';
 import 'features/analytics/utils/screen_tracking.dart';
 import 'features/admin/providers/current_roles_provider.dart';
 import 'features/admin/screens/admin_ai_imports_screen.dart';
+import 'features/admin/screens/admin_ai_model_screen.dart';
+import 'features/admin/screens/admin_ai_models_screen.dart';
 import 'features/admin/screens/admin_audit_log_screen.dart';
 import 'features/admin/screens/admin_exercises_screen.dart';
 import 'features/admin/screens/admin_users_screen.dart';
@@ -156,6 +158,17 @@ GoRouter router(Ref ref) {
               GoRoute(
                 path: 'ai-imports',
                 builder: (_, _) => const AdminAiImportsScreen(),
+              ),
+              GoRoute(
+                path: 'ai-models',
+                builder: (_, _) => const AdminAiModelsScreen(),
+                routes: [
+                  GoRoute(path: 'new', builder: (_, _) => const AdminAiModelScreen()),
+                  GoRoute(
+                    path: ':modelId',
+                    builder: (_, state) => AdminAiModelScreen(modelId: state.pathParameters['modelId']),
+                  ),
+                ],
               ),
               GoRoute(
                 path: 'audit-log',

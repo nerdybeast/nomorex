@@ -27,6 +27,9 @@ class AppConstants {
   static const String routeAdmin = '/admin';
   static const String routeAdminUsers = '/admin/users';
   static const String routeAdminAiImports = '/admin/ai-imports';
+  static const String routeAdminAiModels = '/admin/ai-models';
+  static const String routeAdminAiModelNew = '/admin/ai-models/new';
+  static String routeAdminAiModel(String id) => '/admin/ai-models/$id';
   static const String routeAdminExercises = '/admin/exercises';
   static const String routeAdminAuditLog = '/admin/audit-log';
   // AI import: choose and upload files. Linked from both "New" menus

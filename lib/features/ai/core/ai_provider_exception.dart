@@ -16,6 +16,9 @@ enum AiErrorCode {
   /// Too many requests in a short time.
   rateLimited,
 
+  /// The provider has no such model, or this account can't use it.
+  modelNotFound,
+
   /// The provider is down or overloaded.
   unavailable,
 
@@ -68,6 +71,8 @@ String aiErrorMessage(AiErrorCode code, CloudAiProvider? provider) {
           ? "The on-device model couldn't be used."
           : 'Your $name account is out of credit or over its usage limit. Check your plan on $name\'s site.',
     AiErrorCode.rateLimited => '${name ?? 'The model'} is getting too many requests. Wait a minute, then try again.',
+    AiErrorCode.modelNotFound =>
+      "${name ?? 'This device'} doesn't have this model, or your account can't use it.",
     AiErrorCode.unavailable => "${name ?? 'The on-device model'} isn't available right now. Try again in a moment.",
     AiErrorCode.network => "Couldn't reach ${name ?? 'the model'}. Check your connection and try again.",
     AiErrorCode.tooLong => 'That was too much for ${name ?? 'the on-device model'} to read in one go.',
@@ -129,6 +134,7 @@ AiErrorCode _codeFor(Object error) {
 
   return switch (error.status) {
     StatusCode.unauthenticated || StatusCode.permissionDenied => AiErrorCode.invalidKey,
+    StatusCode.notFound => AiErrorCode.modelNotFound,
     // Gemini's free tier words its per-minute limit as a quota too.
     StatusCode.resourceExhausted =>
       mentions(billingWords) && !mentions(['per minute', 'perminute', 'per_minute'])

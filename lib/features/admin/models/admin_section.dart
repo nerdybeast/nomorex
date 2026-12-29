@@ -36,6 +36,12 @@ const kAdminSections = [
     route: AppConstants.routeAdminExercises,
   ),
   AdminSection(
+    title: 'AI models',
+    subtitle: 'Add, test and turn off the models lifters use with their own key',
+    icon: Icons.auto_awesome_outlined,
+    route: AppConstants.routeAdminAiModels,
+  ),
+  AdminSection(
     title: 'AI imports',
     subtitle: 'Turn importing from photos and PDFs on or off for everyone',
     icon: Icons.document_scanner_outlined,
