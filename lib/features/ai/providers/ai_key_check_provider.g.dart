@@ -97,7 +97,7 @@ final class AiKeyCheckNotifierProvider
 }
 
 String _$aiKeyCheckNotifierHash() =>
-    r'c45d2c25f2bb1493090efc7caa9207adaa4f0832';
+    r'd88cb052433ef67ba0eae7b3254c2bc1fac3c7b3';
 
 /// Saves, tests and removes keys for the settings screen, and remembers the
 /// last check per provider until the screen closes.

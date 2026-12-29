@@ -429,9 +429,11 @@ class _CheckResult extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = NomorexTokens.of(context);
     final (Widget icon, String text, Color color) = switch (check) {
-      KeyCheckRunning() => (
+      KeyCheckRunning(:final waitingForNewKey) => (
         const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2)),
-        'Checking the key…',
+        waitingForNewKey
+            ? "Google hasn't accepted this key yet. New keys can take a minute to start working, so NoMoreX keeps trying."
+            : 'Checking the key…',
         tokens.palette.fg2,
       ),
       KeyCheckPassed() => (Icon(Icons.check, size: 16, color: tokens.palette.fg1), 'Key works', tokens.palette.fg1),

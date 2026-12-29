@@ -123,6 +123,8 @@ AiErrorCode _codeFor(Object error) {
   bool mentions(List<String> words) => words.any(text.contains);
   // Anthropic reports an empty balance as a 400; OpenAI and Gemini as a 429.
   const billingWords = ['credit balance', 'billing', 'insufficient_quota', 'quota'];
+  // Gemini reports a mistyped key as a 400, not a 401.
+  const badKeyWords = ['api key not valid'];
   const tooLongWords = ['too long', 'context length', 'context window', 'maximum context', 'too many tokens'];
 
   return switch (error.status) {
@@ -133,7 +135,9 @@ AiErrorCode _codeFor(Object error) {
           ? AiErrorCode.billing
           : AiErrorCode.rateLimited,
     StatusCode.invalidArgument || StatusCode.failedPrecondition || StatusCode.outOfRange =>
-      mentions(['unsupported language'])
+      mentions(badKeyWords)
+          ? AiErrorCode.invalidKey
+          : mentions(['unsupported language'])
           ? AiErrorCode.unsupportedLanguage
           : mentions(billingWords)
           ? AiErrorCode.billing

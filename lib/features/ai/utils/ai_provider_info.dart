@@ -25,13 +25,14 @@ extension CloudAiProviderInfo on CloudAiProvider {
 
   Uri get getKeyUrl => Uri.parse(switch (this) {
     CloudAiProvider.gemini => 'https://aistudio.google.com/apikey',
-    CloudAiProvider.anthropic => 'https://console.anthropic.com/settings/keys',
+    CloudAiProvider.anthropic => 'https://platform.claude.com/settings/keys',
     CloudAiProvider.openai => 'https://platform.openai.com/api-keys',
   });
 
   /// How the provider's keys start, as a hint in the empty field.
   String get keyHint => switch (this) {
-    CloudAiProvider.gemini => 'AIza…',
+    // Keys made before May 2026 start with AIza.
+    CloudAiProvider.gemini => 'AQ.…',
     CloudAiProvider.anthropic => 'sk-ant-…',
     CloudAiProvider.openai => 'sk-…',
   };

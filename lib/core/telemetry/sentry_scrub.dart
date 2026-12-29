@@ -17,6 +17,7 @@ final _keyPattern = RegExp(
   r'sk-ant-[A-Za-z0-9_\-]{10,}'
   r'|sk-(?:proj-|svcacct-)?[A-Za-z0-9_\-]{20,}'
   r'|AIza[0-9A-Za-z_\-]{30,}'
+  r'|\bAQ\.[0-9A-Za-z_\-.]{20,}'
   r'|(?<=[?&](?:key|api_key|apikey)=)[^&#\s]+'
   r'|(?<=\b(?:Bearer|x-api-key:|x-goog-api-key:)\s*)[A-Za-z0-9_\-.]{12,}',
   caseSensitive: false,

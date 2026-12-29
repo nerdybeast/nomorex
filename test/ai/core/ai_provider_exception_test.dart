@@ -15,6 +15,13 @@ void main() {
     test('a refused key', () {
       expect(codeOf(ex(StatusCode.unauthenticated)), AiErrorCode.invalidKey);
       expect(codeOf(ex(StatusCode.permissionDenied)), AiErrorCode.invalidKey);
+      // Gemini: a mistyped key is a 400.
+      expect(
+        codeOf(
+          ex(StatusCode.invalidArgument, 'Google AI Error: API key not valid. Please pass a valid API key.'),
+        ),
+        AiErrorCode.invalidKey,
+      );
     });
 
     test('billing, however each provider words it', () {
