@@ -5,6 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:genkit/genkit.dart';
 import 'package:import_pipeline/import_pipeline.dart' show ImportRunNoWorkout, ImportRunOk, ImportRunOutcome, ImportType;
+import 'package:nomorex/features/ai/core/ai_model.dart';
+import 'package:nomorex/features/ai/core/ai_models_provider.dart';
 import 'package:nomorex/features/ai/core/ai_provider.dart';
 import 'package:nomorex/features/ai/core/ai_provider_exception.dart';
 import 'package:nomorex/features/ai/core/ai_settings_provider.dart';
@@ -48,6 +50,9 @@ class _Script {
   Object? readError;
   Completer<void>? holdRead;
   Object? saveError;
+
+  /// Runs as the job is opened, and can refuse it.
+  void Function(String? model)? onBegin;
 }
 
 /// Records every network call, and fails or blocks on demand.
@@ -60,6 +65,7 @@ class _FakeRuns extends AiImportRunsNotifier {
   final removed = <List<String>>[];
   final starts = <({String importId, String? requestedType, ImportSource? source})>[];
   final begins = <({String importId, String provider, String? requestedType, ImportSource? source})>[];
+  final begunModels = <String?>[];
   final reads = <({String modelName, int pages, String? requestedType})>[];
   final saves = <({String jobId, String importId, String detectedType, String? requestedType})>[];
   final fails = <(String, String)>[];
@@ -103,8 +109,11 @@ class _FakeRuns extends AiImportRunsNotifier {
     required CloudAiProvider provider,
     String? requestedType,
     ImportSource? source,
+    String? model,
   }) async {
     calls.add('begin');
+    begunModels.add(model);
+    if (script.onBegin case final onBegin?) onBegin(model);
     begins.add((importId: importId, provider: provider.id, requestedType: requestedType, source: source));
     return 'job-${begins.length}';
   }
@@ -175,6 +184,7 @@ void main() {
   late _Script script;
   late _FakeRuns runs;
   late MemoryImportFileCache cache;
+  late FakeModelServer models;
   late ProviderContainer container;
 
   Future<void> setUpWith({Map<CloudAiProvider, String>? keys, bool hostedOn = false, bool failingStore = false}) async {
@@ -182,6 +192,7 @@ void main() {
     script = _Script();
     runs = _FakeRuns(script);
     cache = MemoryImportFileCache();
+    models = FakeModelServer();
     container = ProviderContainer(
       overrides: [
         currentAuthUserProvider.overrideWithValue(null),
@@ -195,7 +206,7 @@ void main() {
           ),
         ),
         aiImportJobsProvider.overrideWith(_NoJobs.new),
-        ...aiDeviceOverrides(keys: FakeAiKeyStore(keys: keys, failing: failingStore), cache: cache),
+        ...aiDeviceOverrides(keys: FakeAiKeyStore(keys: keys, failing: failingStore), cache: cache, models: models),
         aiImportRunsProvider.overrideWith(() => runs),
       ],
     );
@@ -238,6 +249,72 @@ void main() {
       final limits = await container.read(aiImportIntakeLimitsProvider.future);
       expect(limits.maxPdfBytes, 14000000, reason: "Gemini's inline request limit");
       expect(limits.maxTotalBytes, 14000000);
+    });
+  });
+
+  group('the chosen model', () {
+    const claude = CloudAiProvider.anthropic;
+    const sonnet = AiModel(
+      provider: claude,
+      apiName: 'claude-sonnet-5-5',
+      displayName: 'Claude Sonnet 5.5',
+      isRecommended: true,
+    );
+    const haiku = AiModel(provider: claude, apiName: 'claude-haiku-5-5', displayName: 'Claude Haiku 5.5');
+
+    Future<void> pickHaiku() async {
+      await setUpWith(keys: {claude: 'sk-ant-test'});
+      models.models = [sonnet, haiku];
+      await container.read(aiModelPicksProvider.notifier).pick(claude, haiku);
+    }
+
+    test('reads the files and is named to the server', () async {
+      await pickHaiku();
+      await notifier().start([_jpeg()]);
+      await pumpEventQueue();
+      expect(runs.begunModels, ['anthropic/claude-haiku-5-5']);
+      expect(runs.reads.single.modelName, 'anthropic/claude-haiku-5-5');
+    });
+
+    test('Recommended follows the list, not the built-in name', () async {
+      await setUpWith(keys: {claude: 'sk-ant-test'});
+      models.models = const [
+        AiModel(provider: claude, apiName: 'claude-sonnet-5-6', displayName: 'Claude Sonnet 5.6', isRecommended: true),
+      ];
+      await notifier().start([_jpeg()]);
+      await pumpEventQueue();
+      expect(runs.reads.single.modelName, 'anthropic/claude-sonnet-5-6');
+    });
+
+    test('turned off since the list was read: says so, keeps the files, and Try again uses Recommended', () async {
+      await pickHaiku();
+      script.onBegin = (model) {
+        if (model != 'anthropic/claude-haiku-5-5') return;
+        models.models = [sonnet];
+        throw const PostgrestException(message: "model_unavailable: x can't be used for imports", code: 'P0001');
+      };
+      await notifier().start([_jpeg()]);
+      await pumpEventQueue();
+      final run = state().values.single;
+      expect(run.phase, ImportRunPhase.failed);
+      expect(run.failure?.title, 'Claude Haiku 5.5 is no longer available');
+      expect(run.failure?.message, contains('with Claude Sonnet 5.5'));
+      expect(run.failure?.action, ImportFailureAction.tryAgain);
+      expect(runs.reads, isEmpty);
+      expect(runs.reports, isEmpty, reason: 'an admin turned it off; nothing is broken');
+
+      expect(await notifier().rerunFromCache(run.importId, null), isTrue);
+      await pumpEventQueue();
+      expect(runs.reads.single.modelName, 'anthropic/claude-sonnet-5-5');
+      expect(state(), isEmpty);
+    });
+
+    test('refused with nothing else to use points to AI assistant', () async {
+      await setUpWith(keys: {claude: 'sk-ant-test'});
+      script.onBegin = (_) => throw const PostgrestException(message: 'model_unavailable: x', code: 'P0001');
+      await notifier().start([_jpeg()]);
+      await pumpEventQueue();
+      expect(state().values.single.failure?.action, ImportFailureAction.changeModel);
     });
   });
 
@@ -410,6 +487,7 @@ void main() {
         AiErrorCode.rateLimited: ImportFailureAction.tryAgain,
         AiErrorCode.network: ImportFailureAction.tryAgain,
         AiErrorCode.tooLong: ImportFailureAction.none,
+        AiErrorCode.modelNotFound: ImportFailureAction.changeModel,
       };
       for (final MapEntry(key: code, value: action) in cases.entries) {
         final failure = importFailureFor(

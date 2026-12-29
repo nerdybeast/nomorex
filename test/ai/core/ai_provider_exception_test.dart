@@ -55,6 +55,11 @@ void main() {
 
     test('a model the provider does not have', () {
       expect(codeOf(ex(StatusCode.notFound, 'model: claude-sonet-5-6')), AiErrorCode.modelNotFound);
+      expect(
+        codeOf(ex(StatusCode.permissionDenied, 'Project `proj_1` does not have access to model `gpt-6`')),
+        AiErrorCode.modelNotFound,
+        reason: "the key is fine, so it isn't refused",
+      );
     });
 
     test('network failures, even wrapped', () {

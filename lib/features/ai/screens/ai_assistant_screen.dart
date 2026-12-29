@@ -11,6 +11,7 @@ import '../../../shared/widgets/list_group.dart';
 import '../../../shared/widgets/responsive_layout.dart';
 import '../../shell/widgets/breadcrumb_title.dart';
 import '../core/ai_generate.dart';
+import '../core/ai_models_provider.dart';
 import '../core/ai_provider.dart';
 import '../core/ai_provider_exception.dart';
 import '../core/ai_settings_provider.dart';
@@ -19,16 +20,32 @@ import '../core/genkit_provider.dart';
 import '../core/model_router_provider.dart';
 import '../providers/ai_key_check_provider.dart';
 import '../utils/ai_provider_info.dart';
+import '../widgets/ai_model_moved_notice.dart';
+import '../widgets/ai_model_picker.dart';
 
 /// Profile → AI assistant (#186): what runs on this device, and which cloud
-/// provider reads imports with the lifter's own key.
-class AiAssistantScreen extends ConsumerWidget {
+/// provider and model reads imports with the lifter's own key.
+class AiAssistantScreen extends ConsumerStatefulWidget {
   const AiAssistantScreen({super.key});
 
   static const maxWidth = 640.0;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<AiAssistantScreen> createState() => _AiAssistantScreenState();
+}
+
+class _AiAssistantScreenState extends ConsumerState<AiAssistantScreen> {
+  @override
+  void initState() {
+    super.initState();
+    // An admin may have changed the models since they were read.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) refreshAiModels(ref);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final tokens = NomorexTokens.of(context);
     final settings = ref.watch(aiSettingsProvider);
     // Null until this build can ask the device (Stages 7 and 8).
@@ -38,7 +55,7 @@ class AiAssistantScreen extends ConsumerWidget {
       body: SafeArea(
         child: ListView(
           key: const Key('ai_assistant_list'),
-          padding: contentPadding(context, top: 20, bottom: 40, maxWidth: maxWidth),
+          padding: contentPadding(context, top: 20, bottom: 40, maxWidth: AiAssistantScreen.maxWidth),
           children: [
             Text(
               'Choose who helps with names, descriptions, exercise suggestions and imports.',
@@ -52,7 +69,7 @@ class AiAssistantScreen extends ConsumerWidget {
               _ => const Center(child: Padding(padding: EdgeInsets.all(24), child: CircularProgressIndicator())),
             },
             const SizedBox(height: 24),
-            _SharingGroup(provider: settings.value?.provider, showsOnDevice: checksOnDevice),
+            _SharingGroup(provider: settings.value?.activeCloud, showsOnDevice: checksOnDevice),
           ],
         ),
       ),
@@ -220,56 +237,123 @@ class _KeyStorageUnavailable extends StatelessWidget {
   }
 }
 
-class _ImportsGroup extends ConsumerWidget {
+/// Each provider's key and model, in its own box. Opening one only shows it:
+/// imports keep using the provider marked "In use" until another is chosen.
+class _ImportsGroup extends ConsumerStatefulWidget {
   const _ImportsGroup({required this.settings});
 
   final AiSettings settings;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_ImportsGroup> createState() => _ImportsGroupState();
+}
+
+class _ImportsGroupState extends ConsumerState<_ImportsGroup> {
+  late CloudAiProvider? _open = widget.settings.activeCloud;
+
+  @override
+  Widget build(BuildContext context) {
+    final settings = widget.settings;
     if (!settings.keyStorageAvailable) return const _KeyStorageUnavailable();
     final tokens = NomorexTokens.of(context);
-    final selected = settings.provider;
     return ListGroup(
       header: ListGroupHeader(
         title: 'Imports',
         trailing: Text('Read with your own key', style: Theme.of(context).textTheme.bodySmall?.copyWith(color: tokens.fg3)),
       ),
       children: [
-        RadioGroup<CloudAiProvider>(
-          groupValue: selected,
-          onChanged: (p) {
-            if (p != null) ref.read(aiSettingsProvider.notifier).selectProvider(p);
-          },
-          child: Column(
+        for (final p in CloudAiProvider.values)
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              for (final p in CloudAiProvider.values) ...[
-                if (p != CloudAiProvider.values.first) const Divider(),
-                RadioListTile<CloudAiProvider>(
-                  key: Key('ai_provider_${p.id}'),
-                  value: p,
-                  title: Text(p.label),
-                  subtitle: Text(p.summary),
-                  secondary: settings.savedKeys.contains(p)
-                      ? const _Pill(icon: Icons.key_outlined, label: 'Key saved')
-                      : null,
+              _ProviderRow(
+                provider: p,
+                open: _open == p,
+                inUse: settings.activeCloud == p,
+                saved: settings.savedKeys.contains(p),
+                onTap: () => setState(() => _open = _open == p ? null : p),
+              ),
+              if (_open == p)
+                _KeyPanel(
+                  key: ValueKey(p),
+                  provider: p,
+                  saved: settings.savedKeys.contains(p),
+                  active: settings.activeCloud,
                 ),
-              ],
             ],
           ),
-        ),
-        if (selected != null)
-          _KeyPanel(key: ValueKey(selected), provider: selected, saved: settings.savedKeys.contains(selected)),
       ],
     );
   }
 }
 
+/// A provider's name row, which opens and closes its box.
+class _ProviderRow extends StatelessWidget {
+  const _ProviderRow({
+    required this.provider,
+    required this.open,
+    required this.inUse,
+    required this.saved,
+    required this.onTap,
+  });
+
+  final CloudAiProvider provider;
+  final bool open;
+  final bool inUse;
+  final bool saved;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = NomorexTokens.of(context);
+    return MergeSemantics(
+      child: Semantics(
+        button: true,
+        expanded: open,
+        child: Material(
+          color: inUse ? tokens.palette.primarySubtle : Colors.transparent,
+          child: InkWell(
+            key: Key('ai_provider_${provider.id}'),
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(provider.label, style: Theme.of(context).textTheme.titleSmall),
+                        const SizedBox(height: 2),
+                        Text(provider.summary, style: tokens.bodySmall),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  if (inUse)
+                    const _Pill(icon: Icons.check, label: 'In use', accent: true)
+                  else if (saved)
+                    const _Pill(icon: Icons.key_outlined, label: 'Key saved'),
+                  const SizedBox(width: 4),
+                  Icon(open ? Icons.expand_less : Icons.expand_more, size: 20, color: tokens.fg3),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _KeyPanel extends ConsumerStatefulWidget {
-  const _KeyPanel({super.key, required this.provider, required this.saved});
+  const _KeyPanel({super.key, required this.provider, required this.saved, required this.active});
 
   final CloudAiProvider provider;
   final bool saved;
+
+  /// The provider imports use now, or null while none can run.
+  final CloudAiProvider? active;
 
   @override
   ConsumerState<_KeyPanel> createState() => _KeyPanelState();
@@ -290,7 +374,9 @@ class _KeyPanelState extends ConsumerState<_KeyPanel> {
     final confirmed = await showConfirmDialog(
       context,
       title: 'Remove ${_provider.label} key?',
-      message: "It's deleted from this device. Imports with ${_provider.label} stop until you add a key again.",
+      message: widget.active == _provider
+          ? "It's deleted from this device. Imports with ${_provider.label} stop until you add a key again."
+          : "It's deleted from this device.",
       confirmLabel: 'Remove key',
     );
     if (confirmed) {
@@ -312,6 +398,7 @@ class _KeyPanelState extends ConsumerState<_KeyPanel> {
     final tokens = NomorexTokens.of(context);
     final check = ref.watch(aiKeyCheckProvider)[_provider];
     final running = check is KeyCheckRunning;
+    final inUse = widget.active == _provider;
     final textTheme = Theme.of(context).textTheme;
 
     final getKey = TextButton.icon(
@@ -358,16 +445,34 @@ class _KeyPanelState extends ConsumerState<_KeyPanel> {
                 : 'Saved on this device only. NoMoreX never sees it.',
             style: textTheme.bodySmall?.copyWith(color: tokens.fg3),
           ),
-          const SizedBox(height: 12),
-          if (widget.saved)
+          if (widget.saved) ...[
+            const SizedBox(height: 16),
+            AiModelMovedNotice(provider: _provider, inUse: inUse),
+            AiModelPicker(provider: _provider),
+          ],
+          if (check != null) ...[const SizedBox(height: 12), _CheckResult(check: check)],
+          const SizedBox(height: 16),
+          if (widget.saved) ...[
+            if (!inUse) ...[
+              FilledButton(
+                key: const Key('ai_use_provider'),
+                onPressed: () => ref.read(aiSettingsProvider.notifier).selectProvider(_provider),
+                child: Text('Use ${_provider.label} for imports'),
+              ),
+              const SizedBox(height: 8),
+            ],
             Wrap(
+              alignment: WrapAlignment.spaceBetween,
               spacing: 12,
               runSpacing: 8,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 FilledButton(
                   key: const Key('ai_test_key'),
-                  style: tokens.secondaryButtonStyle,
+                  // Beside Remove key, not the full width.
+                  style: tokens.secondaryButtonStyle.copyWith(
+                    minimumSize: const WidgetStatePropertyAll(Size(0, NomorexSizes.controlHeightLg)),
+                  ),
                   onPressed: running ? null : () => ref.read(aiKeyCheckProvider.notifier).test(_provider),
                   child: const Text('Test key'),
                 ),
@@ -378,21 +483,24 @@ class _KeyPanelState extends ConsumerState<_KeyPanel> {
                   child: const Text('Remove key'),
                 ),
               ],
-            )
-          else
-            Align(
-              alignment: Alignment.centerLeft,
-              child: FilledButton(
-                key: const Key('ai_save_key'),
-                onPressed: running
-                    ? null
-                    : () => ref.read(aiKeyCheckProvider.notifier).saveAndTest(_provider, _controller.text),
-                child: const Text('Save and test key'),
-              ),
             ),
-          if (check != null) ...[const SizedBox(height: 10), _CheckResult(check: check)],
-          const SizedBox(height: 4),
-          Align(alignment: Alignment.centerLeft, child: getKey),
+          ] else ...[
+            FilledButton(
+              key: const Key('ai_save_key'),
+              onPressed: running
+                  ? null
+                  : () => ref.read(aiKeyCheckProvider.notifier).saveAndTest(_provider, _controller.text),
+              child: const Text('Save and test key'),
+            ),
+            const SizedBox(height: 4),
+            Center(child: getKey),
+            if (widget.active case final active?)
+              Text(
+                'Imports keep using ${active.label} until you switch.',
+                textAlign: TextAlign.center,
+                style: textTheme.bodySmall?.copyWith(color: tokens.fg3),
+              ),
+          ],
           if (_provider == CloudAiProvider.gemini) ...[
             const SizedBox(height: 8),
             const _GeminiFreeTierNote(),
@@ -436,7 +544,11 @@ class _CheckResult extends StatelessWidget {
             : 'Checking the key…',
         tokens.palette.fg2,
       ),
-      KeyCheckPassed() => (Icon(Icons.check, size: 16, color: tokens.palette.fg1), 'Key works', tokens.palette.fg1),
+      KeyCheckPassed(:final modelName) => (
+        Icon(Icons.check, size: 16, color: tokens.palette.fg1),
+        'Key works with $modelName.',
+        tokens.palette.fg1,
+      ),
       KeyCheckFailed(:final message) => (
         Icon(Icons.error_outline, size: 16, color: tokens.palette.dangerText),
         message,
@@ -589,12 +701,14 @@ class _IconTile extends StatelessWidget {
   }
 }
 
-/// A small outlined status marker ("Ready", "Key saved"). Not a button.
+/// A small outlined status marker ("Ready", "Key saved"), or an accented one
+/// for the provider in use. Not a button.
 class _Pill extends StatelessWidget {
-  const _Pill({required this.icon, required this.label});
+  const _Pill({required this.icon, required this.label, this.accent = false});
 
   final IconData icon;
   final String label;
+  final bool accent;
 
   @override
   Widget build(BuildContext context) {
@@ -603,15 +717,18 @@ class _Pill extends StatelessWidget {
       height: 24,
       padding: const EdgeInsets.symmetric(horizontal: 8),
       decoration: BoxDecoration(
-        border: Border.all(color: tokens.palette.borderDefault),
+        border: Border.all(color: accent ? tokens.palette.primaryBorder : tokens.palette.borderDefault),
         borderRadius: BorderRadius.circular(999),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 14, color: tokens.palette.fg2),
+          Icon(icon, size: 14, color: accent ? tokens.palette.primaryText : tokens.palette.fg2),
           const SizedBox(width: 4),
-          Text(label, style: tokens.bodySmall.copyWith(fontSize: 12, height: 1)),
+          Text(
+            label,
+            style: tokens.bodySmall.copyWith(fontSize: 12, height: 1, color: accent ? tokens.palette.primaryText : null),
+          ),
         ],
       ),
     );

@@ -4,6 +4,8 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../core/ai_generate.dart';
 import '../core/ai_key_store.dart';
+import '../core/ai_model.dart';
+import '../core/ai_models_provider.dart';
 import '../core/ai_provider.dart';
 import '../core/ai_provider_exception.dart';
 import '../core/ai_settings_provider.dart';
@@ -12,15 +14,6 @@ import '../core/plugins/cloud_plugins.dart';
 import '../utils/ai_provider_info.dart';
 
 part 'ai_key_check_provider.g.dart';
-
-/// Checks a key with a tiny request on the provider's cheapest model. Listing
-/// models would cost nothing, but Anthropic's plugin hides a refused key
-/// there; a real request also catches an empty balance. Throws
-/// [AiProviderException].
-typedef AiKeyChecker = Future<void> Function(CloudAiProvider provider, String key);
-
-Future<void> _checkKey(CloudAiProvider provider, String key) =>
-    _tinyRequest(key, cloudRoute(provider, ModelTier.fast));
 
 Future<void> _tinyRequest(String key, AiRoute route) async {
   final ai = Genkit(plugins: [await loadCloudPlugin(route.cloud!, key)], promptDir: null, isDevEnv: false);
@@ -36,12 +29,9 @@ Future<void> _tinyRequest(String key, AiRoute route) async {
   }
 }
 
-/// Overridden in tests so nothing reaches a provider.
-@Riverpod(keepAlive: true)
-AiKeyChecker aiKeyChecker(Ref ref) => _checkKey;
-
 /// Checks that [key] can use the model [apiName], with one tiny request.
-/// Throws [AiProviderException].
+/// Listing models would cost nothing, but Anthropic's plugin hides a refused
+/// key there; a real request also catches an empty balance. Throws [AiProviderException].
 typedef AiModelChecker = Future<void> Function(CloudAiProvider provider, String key, String apiName);
 
 /// Overridden in tests so nothing reaches a provider.
@@ -83,7 +73,10 @@ class KeyCheckRunning extends KeyCheck {
 }
 
 class KeyCheckPassed extends KeyCheck {
-  const KeyCheckPassed();
+  const KeyCheckPassed(this.modelName);
+
+  /// The model it was checked with.
+  final String modelName;
 }
 
 class KeyCheckFailed extends KeyCheck {
@@ -105,9 +98,12 @@ class AiKeyCheckNotifier extends _$AiKeyCheckNotifier {
     if (check != null) state = {...state, provider: check};
   }
 
-  /// Tests [key] first, and saves it unless the provider refused it: a key
-  /// that fails only for a moment (offline, an outage, no credit yet) is
-  /// still worth keeping. A new Gemini key is tried again for about a minute
+  /// Forgets the last check, once another model is chosen.
+  void clear(CloudAiProvider provider) => _set(provider, null);
+
+  /// Tests [key] with the chosen model first, and saves it unless the provider
+  /// refused it: a key that fails only for a moment (offline, an outage, no
+  /// credit yet) or only for this model is still worth keeping. A new Gemini key is tried again for about a minute
   /// ([kNewKeyRetryDelays]) before it counts as refused.
   Future<void> saveAndTest(CloudAiProvider provider, String key) async {
     final trimmed = key.trim();
@@ -126,15 +122,20 @@ class AiKeyCheckNotifier extends _$AiKeyCheckNotifier {
   }
 
   Future<void> _saveAndTest(CloudAiProvider provider, String trimmed) async {
-    KeyCheck result = const KeyCheckPassed();
+    final choice = await ref.read(aiModelChoiceProvider(provider).future);
+    KeyCheck result = KeyCheckPassed(choice.current.displayName);
     try {
-      await _checkNewKey(provider, trimmed);
+      await _checkNewKey(provider, trimmed, choice.current.apiName);
     } on AiProviderException catch (e) {
       if (e.code == AiErrorCode.invalidKey) {
         _set(provider, KeyCheckFailed(_refused(provider)));
         return;
       }
-      result = KeyCheckFailed('Saved, but the test failed. ${e.message}');
+      result = KeyCheckFailed(
+        e.code == AiErrorCode.modelNotFound
+            ? _modelRefused(provider, choice)
+            : 'Saved, but the test failed. ${e.message}',
+      );
     }
     try {
       await ref.read(aiSettingsProvider.notifier).saveKey(provider, trimmed);
@@ -144,30 +145,38 @@ class AiKeyCheckNotifier extends _$AiKeyCheckNotifier {
     _set(provider, result);
   }
 
-  Future<void> _checkNewKey(CloudAiProvider provider, String key) async {
-    final check = ref.read(aiKeyCheckerProvider);
+  Future<void> _checkNewKey(CloudAiProvider provider, String key, String model) async {
+    final check = ref.read(aiModelCheckerProvider);
     for (final delay in kNewKeyRetryDelays) {
       try {
-        return await check(provider, key);
+        return await check(provider, key, model);
       } on AiProviderException catch (e) {
         if (!_mayNotBeActiveYet(e)) rethrow;
       }
       _set(provider, const KeyCheckRunning(waitingForNewKey: true));
       await Future<void>.delayed(delay);
     }
-    await check(provider, key);
+    await check(provider, key, model);
   }
 
-  /// Tests the saved key.
+  /// Tests the saved key with the chosen model.
   Future<void> test(CloudAiProvider provider) async {
     _set(provider, const KeyCheckRunning());
+    final choice = await ref.read(aiModelChoiceProvider(provider).future);
     try {
       final key = await ref.read(aiKeyStoreProvider).read(provider);
       if (key == null) throw AiProviderException(AiErrorCode.invalidKey, provider: provider);
-      await ref.read(aiKeyCheckerProvider)(provider, key);
-      _set(provider, const KeyCheckPassed());
+      await ref.read(aiModelCheckerProvider)(provider, key, choice.current.apiName);
+      _set(provider, KeyCheckPassed(choice.current.displayName));
     } on AiProviderException catch (e) {
-      _set(provider, KeyCheckFailed(e.code == AiErrorCode.invalidKey ? _refused(provider) : e.message));
+      _set(
+        provider,
+        KeyCheckFailed(switch (e.code) {
+          AiErrorCode.invalidKey => _refused(provider),
+          AiErrorCode.modelNotFound => _modelRefused(provider, choice),
+          _ => e.message,
+        }),
+      );
     } on KeyStorageUnavailableException {
       _set(provider, const KeyCheckFailed("This device couldn't read the saved key."));
     }
@@ -176,6 +185,10 @@ class AiKeyCheckNotifier extends _$AiKeyCheckNotifier {
   // The general message points to these settings, which is where this is.
   static String _refused(CloudAiProvider provider) =>
       "${provider.label} didn't accept this key. Check that you copied all of it, or make a new one.";
+
+  static String _modelRefused(CloudAiProvider provider, AiModelChoice choice) =>
+      "Your key works, but it can't use ${choice.current.displayName}. "
+      '${choice.models.length > 1 ? 'Pick another model, or check' : 'Check'} your ${provider.company} account.';
 
   Future<void> remove(CloudAiProvider provider) async {
     await ref.read(aiSettingsProvider.notifier).removeKey(provider);

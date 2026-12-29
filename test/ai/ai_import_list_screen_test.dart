@@ -142,6 +142,7 @@ Future<({_StubIntake intake, _StubRuns runs})> _pump(
   List<ImportListItem> items = const [],
   Map<String, Object> prefs = const {},
   bool forPrs = false,
+  FakeModelServer? models,
 }) async {
   SharedPreferences.setMockInitialValues(prefs);
   final intake = _StubIntake(state);
@@ -164,7 +165,7 @@ Future<({_StubIntake intake, _StubRuns runs})> _pump(
     ProviderScope(
       overrides: [
         currentAuthUserProvider.overrideWithValue(null),
-        ...aiDeviceOverrides(),
+        ...aiDeviceOverrides(models: models),
         aiImportPathProvider.overrideWithValue(path),
         modelForTaskProvider(AiTask.import).overrideWithValue(path == ImportPath.local ? _gemini : null),
         aiImportIntakeLimitsProvider.overrideWith((ref) async => _limits),
@@ -205,6 +206,34 @@ void main() {
       await tester.tap(find.byKey(const Key('ai_import_by_hand')));
       await tester.pumpAndSettle();
       expect(find.text('Training'), findsOneWidget);
+    });
+  });
+
+  group('a picked model that is gone', () {
+    const prefs = {
+      'ai_model_pick_u1_gemini': ['gemini-old', 'Gemini Old'],
+    };
+    final notice = find.byKey(const Key('ai_model_moved'));
+
+    testWidgets('is said above the picker, until OK', (tester) async {
+      await _pump(tester, path: ImportPath.local, prefs: prefs);
+      expect(find.textContaining('Your imports now use Gemini 3.5 Flash.', findRichText: true), findsOneWidget);
+      await tester.tap(find.byKey(const Key('ai_model_moved_ok')));
+      await tester.pumpAndSettle();
+      expect(notice, findsNothing);
+    });
+
+    testWidgets('Change model opens AI assistant', (tester) async {
+      await _pump(tester, path: ImportPath.local, prefs: prefs);
+      await tester.tap(find.byKey(const Key('ai_model_moved_change')));
+      await tester.pumpAndSettle();
+      expect(find.text('AI assistant settings'), findsOneWidget);
+    });
+
+    testWidgets('is not said when the list never loaded', (tester) async {
+      await _pump(tester, path: ImportPath.local, prefs: prefs, models: FakeModelServer()..offline = true);
+      expect(notice, findsNothing);
+      expect(find.textContaining('Read with Gemini Old'), findsOneWidget);
     });
   });
 
@@ -271,7 +300,7 @@ void main() {
   group('with a key', () {
     testWidgets('names the provider and counts the files on the button', (tester) async {
       await _pump(tester, path: ImportPath.local, state: ImportIntakeState(pages: [_jpeg(), _jpeg()]));
-      expect(find.textContaining('Read with Gemini · your key'), findsOneWidget);
+      expect(find.textContaining('Read with Gemini 3.5 Flash · your key'), findsOneWidget);
       expect(find.text('Import 2 photos'), findsOneWidget);
       expect(find.byKey(const Key('ai_import_use_own_key')), findsNothing, reason: 'already using one');
     });

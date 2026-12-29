@@ -6,6 +6,7 @@ import 'package:genkit_apple_intelligence/genkit_apple_intelligence.dart';
 import 'package:genkit_mlkit_genai/genkit_mlkit_genai.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
+import 'ai_models_provider.dart';
 import 'ai_settings_provider.dart';
 import 'ai_task.dart';
 import 'plugins/apple_plugin.dart';
@@ -195,9 +196,13 @@ OnDeviceTokenCounter? onDeviceTokenCounter(Ref ref) {
 AiRoute? modelForTask(Ref ref, AiTask task) {
   final settings = ref.watch(aiSettingsProvider).value;
   final onDevice = ref.watch(onDeviceAvailabilityProvider);
+  final cloud = task.cloud ? settings?.activeCloud : null;
   return routeTask(
     task,
-    cloud: settings?.activeCloud,
+    cloud: cloud,
+    // The built-in model until the list is read. An import waits for it
+    // (`importRoute`), so this only affects what shows meanwhile.
+    cloudModel: cloud == null ? null : ref.watch(aiModelChoiceProvider(cloud)).value?.current.apiName,
     onDevice: onDevice ?? OnDeviceStatus.unsupported,
     // Off until the settings load, so a lifter who turned suggestions off
     // never gets a model call from the moment before the switch is read.
