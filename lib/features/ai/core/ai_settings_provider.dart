@@ -120,8 +120,8 @@ class AiSettingsNotifier extends _$AiSettingsNotifier {
     }
   }
 
-  /// Saves [key] for [provider], and chooses [provider] if nothing is chosen
-  /// yet. Throws [KeyStorageUnavailableException] if the device can't store it.
+  /// Saves [key] for [provider], and chooses [provider] if imports have no key
+  /// to run with yet. Throws [KeyStorageUnavailableException] if the device can't store it.
   Future<void> saveKey(CloudAiProvider provider, String key) async {
     final trimmed = key.trim();
     if (trimmed.isEmpty) throw ArgumentError.value(key, 'key', 'must not be empty');
@@ -130,7 +130,7 @@ class AiSettingsNotifier extends _$AiSettingsNotifier {
     state = AsyncData(
       current.copyWith(savedKeys: {...current.savedKeys, provider}, keyRevision: current.keyRevision + 1),
     );
-    if (current.provider == null) await selectProvider(provider);
+    if (current.activeCloud == null) await selectProvider(provider);
   }
 
   /// Removes [provider]'s key from this device.

@@ -41,7 +41,8 @@ enum ModelTier {
   standard,
 }
 
-/// The model each provider uses for each tier. The plugins resolve names they
+/// The models built into the app, used until the list in `ai_models` has loaded
+/// (`aiModelChoiceProvider`). The plugins resolve names they
 /// don't know, so a newer model needs no plugin bump. Stage 5's benchmark
 /// (#187) settles the OpenAI and Gemini picks.
 const Map<CloudAiProvider, Map<ModelTier, String>> kCloudModels = {
@@ -146,7 +147,8 @@ class AiRoute {
 /// The router: which model runs [task], or null when nothing can, in which
 /// case the feature hides itself.
 ///
-/// [cloud] is the chosen cloud provider, passed only when its key is saved.
+/// [cloud] is the chosen cloud provider, passed only when its key is saved, and
+/// [cloudModel] the model chosen for it; without one, the built-in model runs.
 /// The on-device model is preferred where a task allows both, since it's free
 /// and keeps everything on the device.
 ///
@@ -154,6 +156,7 @@ class AiRoute {
 AiRoute? routeTask(
   AiTask task, {
   CloudAiProvider? cloud,
+  String? cloudModel,
   OnDeviceStatus onDevice = OnDeviceStatus.unsupported,
   bool suggestions = true,
 }) {
@@ -161,14 +164,11 @@ AiRoute? routeTask(
   if (task.onDevice && onDevice.isReady) {
     return AiRoute(provider: AiRoute.onDeviceId, modelName: onDevice.modelName!);
   }
-  if (task.cloud && cloud != null) return cloudRoute(cloud, task.tier);
+  if (task.cloud && cloud != null) return cloudModelRoute(cloud, cloudModel ?? kCloudModels[cloud]![task.tier]!);
   return null;
 }
 
-/// [cloud]'s model for [tier]. Use [routeTask] for features; this is for the
-/// settings screen's key check, which isn't a task.
-AiRoute cloudRoute(CloudAiProvider cloud, ModelTier tier) => cloudModelRoute(cloud, kCloudModels[cloud]![tier]!);
-
-/// The route to [cloud]'s model [apiName], as the provider writes it.
+/// The route to [cloud]'s model [apiName], as the provider writes it. Use
+/// [routeTask] for features; this is for checking keys and models.
 AiRoute cloudModelRoute(CloudAiProvider cloud, String apiName) =>
     AiRoute(provider: cloud.id, modelName: '${kCloudNamespaces[cloud]}/$apiName', cloud: cloud);

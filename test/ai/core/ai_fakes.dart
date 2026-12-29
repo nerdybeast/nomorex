@@ -2,6 +2,8 @@ import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:genkit/genkit.dart';
 import 'package:genkit_mlkit_genai/genkit_mlkit_genai.dart';
 import 'package:nomorex/features/ai/core/ai_key_store.dart';
+import 'package:nomorex/features/ai/core/ai_model.dart';
+import 'package:nomorex/features/ai/core/ai_models_provider.dart';
 import 'package:nomorex/features/ai/core/ai_provider.dart';
 import 'package:nomorex/features/ai/core/model_router_provider.dart';
 import 'package:nomorex/features/ai/utils/import_file_cache.dart';
@@ -73,12 +75,58 @@ ModelResponse textResponse(String text, {FinishReason finishReason = FinishReaso
   message: Message(role: Role.model, content: [TextPart(text: text)]),
 );
 
+/// The `ai_models` rows the signed-in lifter would get. By default, the ones
+/// the app has built in.
+class FakeModelServer {
+  FakeModelServer([List<AiModel>? models]) : models = models ?? AiModelCatalog.builtIn().models;
+
+  List<AiModel> models;
+  String? userId = 'u1';
+  bool offline = false;
+  int reads = 0;
+}
+
+class _FakeAiModels extends AiModelsNotifier {
+  _FakeAiModels(this.server);
+
+  final FakeModelServer server;
+
+  @override
+  String? watchUserId() => server.userId;
+
+  @override
+  Future<List<Map<String, dynamic>>> fetchRows() async {
+    server.reads++;
+    if (server.offline) throw StateError('offline');
+    return [for (final m in server.models) m.toJson()];
+  }
+}
+
+class _FakeAiModelPicks extends AiModelPicksNotifier {
+  _FakeAiModelPicks(this.server);
+
+  final FakeModelServer server;
+
+  @override
+  String? watchUserId() => server.userId;
+}
+
+List<Override> aiModelOverrides([FakeModelServer? server]) {
+  final s = server ?? FakeModelServer();
+  return [
+    aiModelsProvider.overrideWith(() => _FakeAiModels(s)),
+    aiModelPicksProvider.overrideWith(() => _FakeAiModelPicks(s)),
+  ];
+}
+
 /// What any test touching AI needs instead of the device: keys in memory
 /// ([keys], none by default, so imports take the hosted path or offer the
-/// settings), imports cached in memory and no Gemini Nano. Tests also need
+/// settings), the models in [models], imports cached in memory and no Gemini
+/// Nano. Tests also need
 /// `SharedPreferences.setMockInitialValues`.
-List<Override> aiDeviceOverrides({FakeAiKeyStore? keys, ImportFileCache? cache}) => [
+List<Override> aiDeviceOverrides({FakeAiKeyStore? keys, ImportFileCache? cache, FakeModelServer? models}) => [
   aiKeyStoreProvider.overrideWithValue(keys ?? FakeAiKeyStore()),
   importFileCacheProvider.overrideWithValue(cache ?? MemoryImportFileCache()),
   mlKitGenAiProvider.overrideWithValue(const UnavailableMlKit()),
+  ...aiModelOverrides(models),
 ];

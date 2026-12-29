@@ -230,6 +230,7 @@ Future<void> showImportDetails(BuildContext context, WidgetRef ref, ImportListIt
   final checkKey =
       failure?.action == ImportFailureAction.checkKey ||
       failure?.action == ImportFailureAction.switchProvider ||
+      failure?.action == ImportFailureAction.changeModel ||
       code == 'key_refused' ||
       code == 'quota';
   return showModalBottomSheet<void>(

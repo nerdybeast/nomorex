@@ -15,6 +15,7 @@ import '../../analytics/providers/analytics_provider.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../exercises/providers/exercises_provider.dart';
 import '../core/ai_provider.dart';
+import '../core/ai_models_provider.dart';
 import '../core/ai_provider_exception.dart';
 import '../core/ai_settings_provider.dart';
 import '../core/ai_task.dart';
@@ -63,6 +64,9 @@ enum ImportFailureAction {
 
   /// Out of credit or quota: try later, or choose another provider.
   switchProvider,
+
+  /// The chosen model can't be used: pick another in AI assistant.
+  changeModel,
 
   /// Nothing to do but discard (no workout found in the files).
   none,
@@ -333,6 +337,7 @@ class AiImportRunsNotifier extends _$AiImportRunsNotifier {
         provider: cloud,
         requestedType: run.requestedType,
         source: run.source,
+        model: route.modelName,
       );
       _put((_run(run.importId) ?? run).copyWith(jobId: jobId));
       ref.invalidate(aiImportJobsProvider);
@@ -425,6 +430,9 @@ class AiImportRunsNotifier extends _$AiImportRunsNotifier {
       );
     } on PostgrestException catch (e, st) {
       debugPrint('[ai_import] recording the run failed: ${e.code} ${e.message}');
+      if (e.message.startsWith('model_unavailable')) {
+        return await _fail(jobId, run, 'model_error', await _modelUnavailable(cloud, route));
+      }
       final tooMany = e.message.startsWith('too_many_pending');
       if (!tooMany) {
         _report(e, st, stage: ImportErrorStage.localRun, provider: cloud.id, failureCode: 'internal_error');
@@ -459,6 +467,27 @@ class AiImportRunsNotifier extends _$AiImportRunsNotifier {
       ref.invalidate(cachedImportIdsProvider);
       await _syncWakelock();
     }
+  }
+
+  /// The server refused [route]'s model, so it was turned off since the list
+  /// was read. Re-reads the list, and says what trying again would use.
+  Future<ImportFailure> _modelUnavailable(CloudAiProvider cloud, AiRoute route) async {
+    final choice = aiModelChoiceProvider(cloud);
+    final refused = (await ref.read(choice.future)).current;
+    ref.invalidate(aiModelsProvider);
+    final next = (await ref.read(choice.future)).current;
+    final title = '${refused.displayName} is no longer available';
+    return cloudModelRoute(cloud, next.apiName) == route
+        ? ImportFailure(
+            title,
+            'Choose another model in AI assistant, then try again. Your files are still on this device.',
+            action: ImportFailureAction.changeModel,
+          )
+        : ImportFailure(
+            title,
+            'Try again to read these files with ${next.displayName}, or choose another model in AI assistant. '
+            'Prices differ between models.',
+          );
   }
 
   /// Records a failed own-key run: on its job when it has one, else on the run.
@@ -630,9 +659,11 @@ class AiImportRunsNotifier extends _$AiImportRunsNotifier {
     // modelForTaskProvider's rule, read once: the route is fixed for the run
     // it starts.
     final settings = await ref.read(aiSettingsProvider.future);
+    final cloud = settings.activeCloud;
     return routeTask(
       AiTask.import,
-      cloud: settings.activeCloud,
+      cloud: cloud,
+      cloudModel: cloud == null ? null : (await ref.read(aiModelChoiceProvider(cloud).future)).current.apiName,
       onDevice: ref.read(onDeviceAvailabilityProvider) ?? OnDeviceStatus.unsupported,
       suggestions: settings.suggestions,
     );
@@ -652,12 +683,14 @@ class AiImportRunsNotifier extends _$AiImportRunsNotifier {
   Future<String> startImport(String importId, {String? requestedType, ImportSource? source}) =>
       callStartAiImport(importId, requestedType: requestedType, source: source);
 
-  /// Opens the job for a run with the lifter's own key and returns its ID.
+  /// Opens the job for a run with the lifter's own key and returns its ID. The
+  /// server refuses a [model] this lifter can't use (`model_unavailable`).
   Future<String> beginRun({
     required String importId,
     required CloudAiProvider provider,
     String? requestedType,
     ImportSource? source,
+    String? model,
   }) async {
     final jobId = await Supabase.instance.client.rpc(
       'ai_import_begin',
@@ -666,6 +699,7 @@ class AiImportRunsNotifier extends _$AiImportRunsNotifier {
         'p_provider': provider.id,
         'p_requested_type': requestedType,
         'p_source': source?.toJson(),
+        'p_model': model,
       },
     );
     return jobId as String;
@@ -796,6 +830,11 @@ ImportFailure importFailureFor(AiProviderException error, CloudAiProvider provid
       'There was more in these files than $name can take at once. '
           'Split the file and import a few weeks at a time.',
       action: ImportFailureAction.none,
+    ),
+    AiErrorCode.modelNotFound => ImportFailure(
+      "Your $name key can't use this model",
+      'Choose another model in AI assistant, then try again. Your files are still on this device.',
+      action: ImportFailureAction.changeModel,
     ),
     _ => ImportFailure("The import didn't finish", error.message),
   };

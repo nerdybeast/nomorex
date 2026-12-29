@@ -133,6 +133,8 @@ AiErrorCode _codeFor(Object error) {
   const tooLongWords = ['too long', 'context length', 'context window', 'maximum context', 'too many tokens'];
 
   return switch (error.status) {
+    // OpenAI's answer when a project can't use a model; the key itself is fine.
+    StatusCode.permissionDenied when mentions(['model_not_found', 'access to model']) => AiErrorCode.modelNotFound,
     StatusCode.unauthenticated || StatusCode.permissionDenied => AiErrorCode.invalidKey,
     StatusCode.notFound => AiErrorCode.modelNotFound,
     // Gemini's free tier words its per-minute limit as a quota too.

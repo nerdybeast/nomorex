@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:nomorex/core/theme/app_theme.dart';
 import 'package:nomorex/core/utils/external_link.dart';
 import 'package:nomorex/features/ai/core/ai_key_store.dart';
+import 'package:nomorex/features/ai/core/ai_model.dart';
 import 'package:nomorex/features/ai/core/ai_provider.dart';
 import 'package:nomorex/features/ai/core/ai_provider_exception.dart';
 import 'package:nomorex/features/ai/core/ai_settings_provider.dart';
@@ -22,15 +23,17 @@ const phone = Size(390, 1600);
 const desktop = Size(1280, 1600);
 
 class Harness {
-  Harness({Map<CloudAiProvider, String>? keys, bool failingStore = false, this.checkError, this.download})
+  Harness({Map<CloudAiProvider, String>? keys, bool failingStore = false, this.checkError, this.download, this.models})
     : store = FakeAiKeyStore(keys: keys, failing: failingStore);
 
   /// Replaces the on-device download, so nothing reaches a platform.
   final FakeDownload? download;
 
+  final FakeModelServer? models;
   final FakeAiKeyStore store;
   AiProviderException? checkError;
   final checked = <(CloudAiProvider, String)>[];
+  final checkedModels = <String>[];
   final opened = <Uri>[];
 
   Future<void> pump(
@@ -45,10 +48,12 @@ class Harness {
       ProviderScope(
         overrides: [
           aiKeyStoreProvider.overrideWithValue(store),
+          ...aiModelOverrides(models),
           onDeviceAvailabilityProvider.overrideWithValue(onDevice),
           if (download case final download?) onDeviceDownloadProvider.overrideWith(() => download),
-          aiKeyCheckerProvider.overrideWithValue((provider, key) async {
+          aiModelCheckerProvider.overrideWithValue((provider, key, model) async {
             checked.add((provider, key));
+            checkedModels.add(model);
             if (checkError != null) throw checkError!;
           }),
           externalLinkOpenerProvider.overrideWithValue((uri) async {
@@ -93,13 +98,15 @@ void main() {
         await h.pump(tester, size: size);
         await choose(tester, CloudAiProvider.anthropic);
         expect(find.text('Claude API key'), findsOneWidget);
-        expect(find.text('Imports with Claude'), findsOneWidget);
+        expect(find.text('In use'), findsNothing, reason: 'opening a box chooses nothing');
 
         await enterKeyAndSave(tester, 'sk-ant-api03-abcdefghijklmnop');
+        expect(find.text('Imports with Claude'), findsOneWidget);
+        expect(h.checkedModels, ['claude-sonnet-5-5']);
         expect(h.checked.single, (CloudAiProvider.anthropic, 'sk-ant-api03-abcdefghijklmnop'));
         expect(h.store.keys[CloudAiProvider.anthropic], 'sk-ant-api03-abcdefghijklmnop');
-        expect(find.text('Key works'), findsOneWidget);
-        expect(find.text('Key saved'), findsOneWidget);
+        expect(find.text('Key works with Claude Sonnet 5.5.'), findsOneWidget);
+        expect(find.text('In use'), findsOneWidget);
         expect(find.text('sk-ant••••••••••••mnop'), findsOneWidget, reason: 'masked, never shown whole');
         expect(find.byKey(const Key('ai_test_key')), findsOneWidget);
         expect((await SharedPreferences.getInstance()).getString('ai_cloud_provider'), 'anthropic');
@@ -124,8 +131,8 @@ void main() {
       cause: GenkitException('API key not valid.', status: StatusCode.unauthenticated),
     );
 
-    Future<Harness> pasteNewKey(WidgetTester tester) async {
-      final h = Harness(checkError: notActive);
+    Future<Harness> pasteNewKey(WidgetTester tester, {Map<CloudAiProvider, String>? keys}) async {
+      final h = Harness(checkError: notActive, keys: keys);
       await h.pump(tester);
       await choose(tester, CloudAiProvider.gemini);
       await tester.enterText(find.byKey(const Key('ai_key_field')), 'AQ.newkey');
@@ -133,7 +140,7 @@ void main() {
       await tester.pump();
       await tester.pump();
       expect(find.textContaining('New keys can take a minute'), findsOneWidget);
-      expect(h.store.keys, isEmpty);
+      expect(h.store.keys[CloudAiProvider.gemini], isNull);
       return h;
     }
 
@@ -144,7 +151,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(h.checked, hasLength(2));
       expect(h.store.keys[CloudAiProvider.gemini], 'AQ.newkey');
-      expect(find.text('Key works'), findsOneWidget);
+      expect(find.text('Key works with Gemini 3.5 Flash.'), findsOneWidget);
     });
 
     testWidgets('is refused after about a minute', (tester) async {
@@ -160,8 +167,8 @@ void main() {
     });
 
     testWidgets('is still saved if the lifter leaves, without undoing another choice', (tester) async {
-      final h = await pasteNewKey(tester);
-      await choose(tester, CloudAiProvider.anthropic);
+      SharedPreferences.setMockInitialValues({'ai_cloud_provider': 'anthropic'});
+      final h = await pasteNewKey(tester, keys: {CloudAiProvider.anthropic: 'sk-ant-claudekey0001'});
       final container = ProviderScope.containerOf(tester.element(find.byType(AiAssistantScreen)));
       Navigator.of(tester.element(find.byType(AiAssistantScreen))).pushReplacement(
         MaterialPageRoute<void>(builder: (_) => const SizedBox()),
@@ -199,16 +206,17 @@ void main() {
     SharedPreferences.setMockInitialValues({'ai_cloud_provider': 'gemini'});
     final h = Harness(keys: {CloudAiProvider.gemini: 'AIzaSyGeminiKey0001', CloudAiProvider.anthropic: 'sk-ant-claudekey0001'});
     await h.pump(tester);
-    expect(find.text('Key saved'), findsNWidgets(2));
+    expect(find.text('In use'), findsOneWidget);
+    expect(find.text('Key saved'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('ai_test_key')));
     await tester.pumpAndSettle();
     expect(h.checked.single, (CloudAiProvider.gemini, 'AIzaSyGeminiKey0001'));
-    expect(find.text('Key works'), findsOneWidget);
+    expect(find.text('Key works with Gemini 3.5 Flash.'), findsOneWidget);
 
     await choose(tester, CloudAiProvider.anthropic);
     expect(find.text('sk-ant••••••••••••0001'), findsOneWidget);
-    expect(find.text('Key works'), findsNothing, reason: 'each provider has its own check');
+    expect(find.textContaining('Key works'), findsNothing, reason: 'each provider has its own check');
     expect(h.store.keys.length, 2);
   });
 
@@ -249,6 +257,150 @@ void main() {
     await Harness(failingStore: true).pump(tester);
     expect(find.byKey(const Key('ai_key_storage_unavailable')), findsOneWidget);
     expect(find.byKey(const Key('ai_provider_gemini')), findsNothing);
+  });
+
+  group('choosing a provider and model', () {
+    const claude = CloudAiProvider.anthropic;
+    const sonnet = AiModel(
+      provider: claude,
+      apiName: 'claude-sonnet-5-5',
+      displayName: 'Claude Sonnet 5.5',
+      isRecommended: true,
+    );
+    const haiku = AiModel(
+      provider: claude,
+      apiName: 'claude-haiku-5-5',
+      displayName: 'Claude Haiku 5.5',
+      note: 'Costs less',
+    );
+    const next = AiModel(provider: claude, apiName: 'claude-next', displayName: 'Claude Next', isPublic: false);
+    const gemini = AiModel(
+      provider: CloudAiProvider.gemini,
+      apiName: 'gemini-3.5-flash',
+      displayName: 'Gemini 3.5 Flash',
+      isRecommended: true,
+    );
+    const bothKeys = {claude: 'sk-ant-claudekey0001', CloudAiProvider.gemini: 'AIzaSyGeminiKey0001'};
+    final picker = find.byKey(const Key('ai_model_picker'));
+    Finder option(String name) => find.byKey(Key('ai_model_option_$name'));
+
+    Future<Harness> pumpClaude(
+      WidgetTester tester, {
+      List<AiModel> models = const [sonnet, haiku, gemini],
+      Map<String, Object> prefs = const {},
+      Size size = phone,
+      AiProviderException? checkError,
+    }) async {
+      SharedPreferences.setMockInitialValues({'ai_cloud_provider': 'anthropic', ...prefs});
+      final h = Harness(keys: bothKeys, models: FakeModelServer(models), checkError: checkError);
+      await h.pump(tester, size: size);
+      return h;
+    }
+
+    Future<void> tap(WidgetTester tester, Finder finder) async {
+      await tester.ensureVisible(finder);
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('opening another box leaves imports alone; its button switches them', (tester) async {
+      await pumpClaude(tester);
+      expect(find.byKey(const Key('ai_use_provider')), findsNothing, reason: 'Claude is already in use');
+      await choose(tester, CloudAiProvider.gemini);
+      expect(find.text('Gemini API key'), findsOneWidget);
+      expect(find.text('Claude API key'), findsNothing, reason: 'one box at a time');
+      expect(find.text('Imports with Claude'), findsOneWidget);
+
+      await tap(tester, find.text('Use Gemini for imports'));
+      expect(find.text('Imports with Gemini'), findsOneWidget);
+      expect((await SharedPreferences.getInstance()).getString('ai_cloud_provider'), 'gemini');
+      await choose(tester, CloudAiProvider.gemini);
+      expect(find.text('Gemini API key'), findsNothing, reason: 'the arrow closes it too');
+    });
+
+    testWidgets('a provider with no key says imports stay where they are', (tester) async {
+      await pumpClaude(tester);
+      await choose(tester, CloudAiProvider.openai);
+      expect(find.text('Imports keep using Claude until you switch.'), findsOneWidget);
+      expect(find.byKey(const Key('ai_use_provider')), findsNothing);
+      expect(picker, findsNothing, reason: 'the key comes first');
+    });
+
+    for (final (name, size) in [('sheet on a phone', phone), ('menu on a desktop', desktop)]) {
+      testWidgets('a model is picked from a $name, tested, and kept', (tester) async {
+        final h = await pumpClaude(tester, size: size);
+        await tap(tester, find.byKey(const Key('ai_test_key')));
+        expect(find.text('Key works with Claude Sonnet 5.5.'), findsOneWidget);
+
+        await tap(tester, picker);
+        expect(find.text('Claude Sonnet 5.5 for now. Changes when we recommend a newer one.'), findsOneWidget);
+        expect(find.text('Costs less. Stays on this model.'), findsOneWidget);
+        expect(find.text('Testing'), findsNothing);
+        await tap(tester, option('claude-haiku-5-5'));
+        expect(find.descendant(of: picker, matching: find.text('Claude Haiku 5.5')), findsOneWidget);
+        expect(find.textContaining('Key works'), findsNothing, reason: 'that was the other model');
+
+        await tap(tester, find.byKey(const Key('ai_test_key')));
+        expect(h.checkedModels, ['claude-sonnet-5-5', 'claude-haiku-5-5']);
+        expect(
+          (await SharedPreferences.getInstance()).getStringList('ai_model_pick_u1_anthropic'),
+          ['claude-haiku-5-5', 'Claude Haiku 5.5'],
+        );
+
+        await tap(tester, picker);
+        await tap(tester, option('recommended'));
+        expect(find.descendant(of: picker, matching: find.text('Recommended')), findsOneWidget);
+      });
+    }
+
+    testWidgets('a tester sees models in testing, marked', (tester) async {
+      await pumpClaude(tester, models: const [sonnet, next, gemini]);
+      await tap(tester, picker);
+      expect(find.text('Only admins and testers see this.'), findsOneWidget);
+      expect(find.text('Testing'), findsOneWidget);
+    });
+
+    testWidgets('one model is only a name', (tester) async {
+      await pumpClaude(tester, models: const [sonnet, gemini]);
+      expect(find.byKey(const Key('ai_model_only')), findsOneWidget);
+      expect(picker, findsNothing);
+    });
+
+    testWidgets('a picked model that is gone is said once', (tester) async {
+      await pumpClaude(
+        tester,
+        prefs: {
+          'ai_model_pick_u1_anthropic': ['claude-old', 'Claude Old'],
+        },
+      );
+      expect(
+        find.textContaining(
+          'Claude Old is no longer available. Your imports now use Claude Sonnet 5.5.',
+          findRichText: true,
+        ),
+        findsOneWidget,
+      );
+      await tap(tester, find.byKey(const Key('ai_model_moved_ok')));
+      expect(find.byKey(const Key('ai_model_moved')), findsNothing);
+      expect((await SharedPreferences.getInstance()).containsKey('ai_model_pick_u1_anthropic'), isFalse);
+    });
+
+    testWidgets('a key that cannot use the model says it is the model', (tester) async {
+      await pumpClaude(tester, checkError: AiProviderException(AiErrorCode.modelNotFound, provider: claude));
+      await tap(tester, find.byKey(const Key('ai_test_key')));
+      expect(
+        find.text("Your key works, but it can't use Claude Sonnet 5.5. "
+            'Pick another model, or check your Anthropic account.'),
+        findsOneWidget,
+      );
+    });
+
+    // The test font is about twice as wide as Inter, so this covers large text too.
+    testWidgets('fits a small phone', (tester) async {
+      await pumpClaude(tester, models: const [sonnet, next, gemini], size: const Size(360, 1800));
+      await tap(tester, picker);
+      expect(tester.takeException(), isNull);
+    });
   });
 
   group('on-device status', () {

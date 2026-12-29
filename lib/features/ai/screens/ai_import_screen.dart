@@ -9,6 +9,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../shared/widgets/list_group.dart';
 import '../../../shared/widgets/responsive_layout.dart';
 import '../../../shared/widgets/start_option_tile.dart';
+import '../core/ai_models_provider.dart';
 import '../core/ai_provider.dart';
 import '../core/ai_task.dart';
 import '../core/model_router_provider.dart';
@@ -22,6 +23,7 @@ import '../providers/ai_import_path_provider.dart';
 import '../utils/ai_provider_info.dart';
 import '../utils/import_file_check.dart';
 import '../utils/import_messages.dart';
+import '../widgets/ai_model_moved_notice.dart';
 import '../widgets/import_list.dart';
 
 /// Import a workout, a program or PRs from photos or PDFs, and see every import:
@@ -56,6 +58,15 @@ class AiImportScreen extends ConsumerStatefulWidget {
 
 class _AiImportScreenState extends ConsumerState<AiImportScreen> {
   late bool _forPrs = widget.forPrs;
+
+  @override
+  void initState() {
+    super.initState();
+    // So a model that was turned off is said before the next import.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) refreshAiModels(ref);
+    });
+  }
 
   @override
   void didUpdateWidget(AiImportScreen old) {
@@ -143,6 +154,9 @@ class _AiImportScreenState extends ConsumerState<AiImportScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  if (path == ImportPath.local)
+                    if (ref.watch(modelForTaskProvider(AiTask.import))?.cloud case final cloud?)
+                      AiModelMovedNotice(provider: cloud, onImport: true),
                   if (top is _DropZone) ...[
                     SegmentedButton<bool>(
                       key: const Key('ai_import_type'),
@@ -271,6 +285,7 @@ class _Composer extends ConsumerWidget {
       ),
     ];
 
+    final model = provider == null ? null : ref.watch(aiModelChoiceProvider(provider!)).value?.current.displayName;
     final readBy = Text.rich(
       key: const Key('ai_import_limits_text'),
       TextSpan(
@@ -281,7 +296,7 @@ class _Composer extends ConsumerWidget {
                 'Up to ${limits.maxImages} photos, or PDFs with up to ${limits.maxPdfPages} pages in all, '
                 'each up to ${formatMegabytes(limits.maxPdfBytes)}. ',
           ),
-          TextSpan(text: provider == null ? 'Read by NoMoreX AI' : 'Read with ${provider!.label} · your key'),
+          TextSpan(text: provider == null ? 'Read by NoMoreX AI' : 'Read with ${model ?? provider!.label} · your key'),
         ],
       ),
     );

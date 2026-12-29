@@ -57,7 +57,7 @@ final class AiImportRunsNotifierProvider
 }
 
 String _$aiImportRunsNotifierHash() =>
-    r'58005fce1e36a72fbc62b5c347471b1abe01d7c2';
+    r'495300332c073e231806ba020f0e49fc6a8ddd59';
 
 /// The imports being uploaded or read on this device, by import id, newest
 /// last. Several run side by side; each finishes even if the screen that

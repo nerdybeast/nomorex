@@ -10,52 +10,6 @@ part of 'ai_key_check_provider.dart';
 // ignore_for_file: type=lint, type=warning
 /// Overridden in tests so nothing reaches a provider.
 
-@ProviderFor(aiKeyChecker)
-final aiKeyCheckerProvider = AiKeyCheckerProvider._();
-
-/// Overridden in tests so nothing reaches a provider.
-
-final class AiKeyCheckerProvider
-    extends $FunctionalProvider<AiKeyChecker, AiKeyChecker, AiKeyChecker>
-    with $Provider<AiKeyChecker> {
-  /// Overridden in tests so nothing reaches a provider.
-  AiKeyCheckerProvider._()
-    : super(
-        from: null,
-        argument: null,
-        retry: null,
-        name: r'aiKeyCheckerProvider',
-        isAutoDispose: false,
-        dependencies: null,
-        $allTransitiveDependencies: null,
-      );
-
-  @override
-  String debugGetCreateSourceHash() => _$aiKeyCheckerHash();
-
-  @$internal
-  @override
-  $ProviderElement<AiKeyChecker> $createElement($ProviderPointer pointer) =>
-      $ProviderElement(pointer);
-
-  @override
-  AiKeyChecker create(Ref ref) {
-    return aiKeyChecker(ref);
-  }
-
-  /// {@macro riverpod.override_with_value}
-  Override overrideWithValue(AiKeyChecker value) {
-    return $ProviderOverride(
-      origin: this,
-      providerOverride: $SyncValueProvider<AiKeyChecker>(value),
-    );
-  }
-}
-
-String _$aiKeyCheckerHash() => r'82a1b0490627164daf888a0aeff0522cd0be2b09';
-
-/// Overridden in tests so nothing reaches a provider.
-
 @ProviderFor(aiModelChecker)
 final aiModelCheckerProvider = AiModelCheckerProvider._();
 
@@ -143,7 +97,7 @@ final class AiKeyCheckNotifierProvider
 }
 
 String _$aiKeyCheckNotifierHash() =>
-    r'd88cb052433ef67ba0eae7b3254c2bc1fac3c7b3';
+    r'8d2974ed0d7dcd1b97fff3f2335ffa341e4dbef7';
 
 /// Saves, tests and removes keys for the settings screen, and remembers the
 /// last check per provider until the screen closes.
