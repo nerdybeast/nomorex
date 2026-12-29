@@ -43,7 +43,7 @@ update public.ai_import_limits set enabled = true;
 -- Seed and schema
 -- ---------------------------------------------------------------------------
 
-select is((select array_agg(name) from public.roles), array['admin'], 'admin is the only role so far');
+select is((select array_agg(name order by name) from public.roles), array['admin', 'tester'], 'the roles are admin and tester');
 select is(
   (select array_agg(u2.email order by u2.email) from public.user_roles r join auth.users u2 on u2.id = r.user_id),
   array['a@a.com']::varchar[], 'seed makes only a@a.com an admin');
@@ -66,7 +66,7 @@ select throws_like($$ select public.admin_set_ai_imports_enabled(false) $$,
 select throws_like($$ select * from public.admin_list_audit_log() $$,
   'forbidden:%', 'b cannot read the audit log through the function');
 select is((select count(*)::int from public.user_roles), 0, 'b cannot see a''s role');
-select is((select count(*)::int from public.roles), 1, 'b can read the role names');
+select is((select count(*)::int from public.roles), 2, 'b can read the role names');
 select throws_ok($$ insert into public.user_roles (user_id, role) select b, 'admin' from u $$,
   '42501', null, 'b cannot insert a role row directly');
 select throws_ok($$ select public.require_role('admin') $$,

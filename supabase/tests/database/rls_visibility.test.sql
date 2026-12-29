@@ -9,7 +9,7 @@
 --   supabase test db        # local stack only; never --linked
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(33);
+select plan(34);
 
 -- ---------------------------------------------------------------------------
 -- Fixtures, written as superuser with fixed ids.
@@ -197,6 +197,8 @@ select is((select count(*)::int from public.profiles), 0,
   'anon cannot see any profile');
 select throws_ok($$ select count(*) from public.user_roles $$, '42501', null,
   'anon cannot read anyone''s roles');
+select throws_ok($$ select count(*) from public.ai_models $$, '42501', null,
+  'anon cannot read the AI model catalog');
 select throws_ok($$ select count(*) from public.admin_audit_log $$, '42501', null,
   'anon cannot read the admin audit log');
 select throws_ok(
