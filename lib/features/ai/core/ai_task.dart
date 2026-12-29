@@ -167,8 +167,8 @@ AiRoute? routeTask(
 
 /// [cloud]'s model for [tier]. Use [routeTask] for features; this is for the
 /// settings screen's key check, which isn't a task.
-AiRoute cloudRoute(CloudAiProvider cloud, ModelTier tier) => AiRoute(
-  provider: cloud.id,
-  modelName: '${kCloudNamespaces[cloud]}/${kCloudModels[cloud]![tier]}',
-  cloud: cloud,
-);
+AiRoute cloudRoute(CloudAiProvider cloud, ModelTier tier) => cloudModelRoute(cloud, kCloudModels[cloud]![tier]!);
+
+/// The route to [cloud]'s model [apiName], as the provider writes it.
+AiRoute cloudModelRoute(CloudAiProvider cloud, String apiName) =>
+    AiRoute(provider: cloud.id, modelName: '${kCloudNamespaces[cloud]}/$apiName', cloud: cloud);

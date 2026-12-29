@@ -1,8 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
-// ignore: implementation_imports, the only way to ask how the plugin routes a model.
-import 'package:genkit_google_genai/src/google_api_client.dart';
 import 'package:nomorex/features/ai/core/ai_provider.dart';
 import 'package:nomorex/features/ai/core/ai_task.dart';
+import 'package:nomorex/features/ai/core/plugins/cloud_plugins.dart';
 
 void main() {
   const ready = OnDeviceStatus(OnDeviceAvailability.ready, modelName: 'apple/foundation');
@@ -64,13 +63,14 @@ void main() {
     });
   });
 
-  test('every Gemini model goes through generateContent, which browsers can reach', () {
+  test('every Gemini model goes through generateContent, which browsers can reach', () async {
     // The plugin sends other models to Google's Interactions API, which has no
     // CORS headers, so on web every call fails before reaching the model.
-    final plugin = GoogleGenAiPluginImpl(apiKey: 'test');
     for (final model in kCloudModels[CloudAiProvider.gemini]!.values) {
-      expect(plugin.usesInteractions(model), isFalse, reason: '$model would not work on web');
+      expect(await canCallCloudModel(CloudAiProvider.gemini, model), isTrue, reason: '$model would not work on web');
     }
+    expect(await canCallCloudModel(CloudAiProvider.gemini, 'gemini-3.6-flash'), isFalse);
+    expect(await canCallCloudModel(CloudAiProvider.anthropic, 'claude-anything'), isTrue);
   });
 
   test('provider ids match what ai_import_save_result accepts', () {

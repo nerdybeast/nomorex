@@ -19,12 +19,15 @@ part 'ai_key_check_provider.g.dart';
 /// [AiProviderException].
 typedef AiKeyChecker = Future<void> Function(CloudAiProvider provider, String key);
 
-Future<void> _checkKey(CloudAiProvider provider, String key) async {
-  final ai = Genkit(plugins: [await loadCloudPlugin(provider, key)], promptDir: null, isDevEnv: false);
+Future<void> _checkKey(CloudAiProvider provider, String key) =>
+    _tinyRequest(key, cloudRoute(provider, ModelTier.fast));
+
+Future<void> _tinyRequest(String key, AiRoute route) async {
+  final ai = Genkit(plugins: [await loadCloudPlugin(route.cloud!, key)], promptDir: null, isDevEnv: false);
   try {
     await generateWithRoute(
       ai,
-      cloudRoute(provider, ModelTier.fast),
+      route,
       prompt: 'Reply with the single word OK.',
       timeout: const Duration(seconds: 30),
     );
@@ -36,6 +39,15 @@ Future<void> _checkKey(CloudAiProvider provider, String key) async {
 /// Overridden in tests so nothing reaches a provider.
 @Riverpod(keepAlive: true)
 AiKeyChecker aiKeyChecker(Ref ref) => _checkKey;
+
+/// Checks that [key] can use the model [apiName], with one tiny request.
+/// Throws [AiProviderException].
+typedef AiModelChecker = Future<void> Function(CloudAiProvider provider, String key, String apiName);
+
+/// Overridden in tests so nothing reaches a provider.
+@Riverpod(keepAlive: true)
+AiModelChecker aiModelChecker(Ref ref) =>
+    (provider, key, apiName) => _tinyRequest(key, cloudModelRoute(provider, apiName));
 
 /// The waits between tries while a new Gemini key starts working. Google says
 /// that takes up to a minute, and answers 401 until then.

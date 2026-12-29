@@ -19,3 +19,12 @@ Future<GenkitPlugin> loadCloudPlugin(CloudAiProvider provider, String apiKey) as
       return gemini_plugin.plugin(apiKey);
   }
 }
+
+/// Whether this version of the app can call [provider]'s model [apiName].
+/// Only Gemini names can be out of reach; whether the model exists is the
+/// provider's to say.
+Future<bool> canCallCloudModel(CloudAiProvider provider, String apiName) async {
+  if (provider != CloudAiProvider.gemini) return true;
+  await gemini_plugin.loadLibrary();
+  return gemini_plugin.callsGenerateContent(apiName);
+}
