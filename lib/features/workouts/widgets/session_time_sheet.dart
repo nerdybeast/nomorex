@@ -3,19 +3,20 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/date_formatter.dart';
 import '../../../core/utils/duration_formatter.dart';
-import '../../../shared/widgets/number_stepper_field.dart';
 import '../../../shared/widgets/responsive_layout.dart';
+import '../../../shared/widgets/wheel_picker.dart';
 import '../utils/session_times.dart';
 
 enum SessionTimeField { start, finish }
 
-/// Changes a workout's start or finish time (#254): its date, and its time in
-/// 5-minute steps or typed. The button says what the total becomes. A bottom
-/// sheet on a phone, a panel wider. Returns the new time, or null when it was
-/// dismissed or left as it was.
+/// Changes a workout's start or finish time (#254): its date, and its time on
+/// hour, minute and AM/PM wheels. The button says what the total becomes. A
+/// bottom sheet on a phone, a panel wider. Returns the new time, or null when
+/// it was dismissed or left as it was.
 ///
 /// The start stays before the finish, and the finish can't be later than
-/// [now].
+/// [now]. A time outside that can be reached, since the way from one time to
+/// another may pass through it (11 PM on the way to 11 AM), but not saved.
 Future<DateTime?> showSessionTimeSheet(
   BuildContext context, {
   required SessionTimes times,
@@ -46,8 +47,6 @@ Future<DateTime?> showSessionTimeSheet(
         );
 }
 
-const _step = 5;
-
 class _SessionTimeBody extends StatefulWidget {
   const _SessionTimeBody({required this.times, required this.field, required this.now});
 
@@ -77,39 +76,35 @@ class _SessionTimeBodyState extends State<_SessionTimeBody> {
   static DateTime _earlier(DateTime a, DateTime b) => a.isBefore(b) ? a : b;
   static DateTime _later(DateTime a, DateTime b) => a.isAfter(b) ? a : b;
 
-  // The stepper counts minutes since the epoch, so stepping past midnight
-  // moves the date with it.
-  static double _toValue(DateTime t) => (t.millisecondsSinceEpoch ~/ Duration.millisecondsPerMinute).toDouble();
-  static DateTime _fromValue(double v) =>
-      DateTime.fromMillisecondsSinceEpoch(v.round() * Duration.millisecondsPerMinute);
-
-  DateTime _onDay(DateTime day, int minutes) => DateTime(day.year, day.month, day.day, minutes ~/ 60, minutes % 60);
-
-  double? _parse(String text) {
-    final minutes = parseTimeOfDay(text, afternoon: _at.hour >= 12);
-    return minutes == null ? null : _toValue(_onDay(_at, minutes));
-  }
+  void _setTime({int? hour, int? minute}) =>
+      setState(() => _at = DateTime(_at.year, _at.month, _at.day, hour ?? _at.hour, minute ?? _at.minute));
 
   Future<void> _pickDate() async {
     final picked = await showDatePicker(context: context, initialDate: _at, firstDate: _min, lastDate: _max);
     if (picked == null || !mounted) return;
-    setState(() => _at = _earlier(_later(_onDay(picked, _at.hour * 60 + _at.minute), _min), _max));
+    setState(() => _at = DateTime(picked.year, picked.month, picked.day, _at.hour, _at.minute));
   }
 
-  String get _hint {
-    if (_at.add(const Duration(minutes: _step)).isAfter(_max)) {
-      return _isStart ? "It can't be after the finish, ${formatTime(_finish)}" : "It can't be later than now";
+  /// [t], with its date when that isn't the day being edited.
+  String _limit(DateTime t) =>
+      DateUtils.isSameDay(t, _at) ? formatTime(t) : '${formatShortDate(t)}, ${formatTime(t)}';
+
+  /// Why the time can't be saved, or null when it can.
+  String? get _problem {
+    if (_at.isAfter(_max)) {
+      return _isStart ? 'It has to be before the finish, ${_limit(_finish)}' : "It can't be later than now";
     }
-    if (!_isStart && _at.subtract(const Duration(minutes: _step)).isBefore(_min)) {
-      return 'It has to be after the start, ${formatTime(_start)}. To go earlier, change the start first.';
+    if (_at.isBefore(_min)) {
+      return 'It has to be after the start, ${_limit(_start)}. To go earlier, change the start first.';
     }
-    return 'Tap the time to type it';
+    return null;
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final tokens = NomorexTokens.of(context);
+    final problem = _problem;
     final times = _isStart ? widget.times.copyWith(startedAt: _at) : widget.times.copyWith(finishedAt: _at);
 
     return SingleChildScrollView(
@@ -141,32 +136,54 @@ class _SessionTimeBodyState extends State<_SessionTimeBody> {
             ),
           ),
           const SizedBox(height: 12),
-          NumberStepperField(
-            key: const Key('session_time_stepper'),
-            label: 'Time',
-            value: _toValue(_at),
-            min: _toValue(_min),
-            max: _toValue(_max),
-            step: _step.toDouble(),
-            decimals: 0,
-            onChanged: (v) => setState(() => _at = _fromValue(v)),
-            formatValue: (v) => formatTime(_fromValue(v)),
-            parseValue: _parse,
-            keyboardType: TextInputType.datetime,
-            widthSample: '12:00 PM',
-            valueTextStyle: tokens.stepperValue,
-            valueDecoration: tokens.stepperValueDecoration,
-            decrementButtonStyle: tokens.stepperDecrementStyle,
-            incrementButtonStyle: tokens.stepperIncrementStyle,
+          WheelPicker(
+            key: const Key('session_time_wheels'),
+            children: [
+              WheelColumn(
+                key: const Key('session_time_hour'),
+                label: 'Hour',
+                items: [for (var h = 0; h < 12; h++) '${h == 0 ? 12 : h}'],
+                initialIndex: _at.hour % 12,
+                loops: true,
+                onChanged: (i) => _setTime(hour: _at.hour ~/ 12 * 12 + i),
+              ),
+              ExcludeSemantics(child: Text(':', style: tokens.stepperValue)),
+              WheelColumn(
+                key: const Key('session_time_minute'),
+                label: 'Minute',
+                items: [for (var m = 0; m < 60; m++) '$m'.padLeft(2, '0')],
+                initialIndex: _at.minute,
+                loops: true,
+                onChanged: (i) => _setTime(minute: i),
+              ),
+              WheelColumn(
+                key: const Key('session_time_period'),
+                label: 'AM or PM',
+                items: const ['AM', 'PM'],
+                initialIndex: _at.hour ~/ 12,
+                onChanged: (i) => _setTime(hour: _at.hour % 12 + i * 12),
+              ),
+            ],
           ),
-          const SizedBox(height: 4),
-          Text(_hint, key: const Key('session_time_hint'), style: tokens.bodySmall),
+          const SizedBox(height: 12),
+          Semantics(
+            liveRegion: problem != null,
+            child: Text(
+              problem ??
+                  (_isStart ? 'Before the finish, ${_limit(_finish)}' : 'After the start, ${_limit(_start)}'),
+              key: const Key('session_time_hint'),
+              textAlign: TextAlign.center,
+              style: problem == null ? tokens.bodySmall : tokens.bodySmall.copyWith(color: theme.colorScheme.error),
+            ),
+          ),
           const SizedBox(height: 20),
           FilledButton(
             key: const Key('session_time_save'),
             // Left alone, the recorded time keeps its seconds.
-            onPressed: () => Navigator.pop(context, _at.isAtSameMomentAs(_initial) ? null : _at),
-            child: Text('Save · ${formatHoursMinutes(times.total)} total'),
+            onPressed: problem != null
+                ? null
+                : () => Navigator.pop(context, _at.isAtSameMomentAs(_initial) ? null : _at),
+            child: Text(problem != null ? 'Save' : 'Save · ${formatHoursMinutes(times.total)} total'),
           ),
         ],
       ),

@@ -1,3 +1,5 @@
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -410,56 +412,122 @@ void main() {
       expect(saved, [(null, null)]);
     });
 
-    testWidgets('the start moves in 5-minute steps, and only it is saved', (tester) async {
+    /// Turns a wheel by [rows]: positive goes to later rows.
+    Future<void> turn(WidgetTester tester, String wheel, int rows) async {
+      final finder = find.byKey(Key('session_time_$wheel'));
+      for (var i = 0; i < rows.abs(); i++) {
+        await tester.tapAt(tester.getCenter(finder) + Offset(0, 44.0 * rows.sign));
+        await tester.pumpAndSettle();
+      }
+    }
+
+    FilledButton save(WidgetTester tester) => tester.widget(find.byKey(const Key('session_time_save')));
+
+    testWidgets('the start is set on wheels, and only it is saved', (tester) async {
       final saved = await pump(tester, workout(finish: DateTime(2026, 8, 11, 18, 0, 10)));
       await tap(tester, 'finish_time_start');
-      for (var i = 0; i < 3; i++) {
-        await tester.tap(find.byIcon(Icons.remove));
-        await tester.pump();
-      }
-      expect(find.text('Save · 1 h 13 min total'), findsOneWidget);
+      await turn(tester, 'hour', -1);
+      await turn(tester, 'minute', 3);
+      expect(find.text('Save · 1 h 55 min total'), findsOneWidget);
       await tap(tester, 'session_time_save');
-      expect(find.text('1 h 13 min'), findsOneWidget);
+      expect(find.text('1 h 55 min'), findsOneWidget);
       await tap(tester, 'finish_save');
-      expect(saved, [(DateTime(2026, 8, 11, 16, 47), null)]);
+      expect(saved, [(DateTime(2026, 8, 11, 16, 5), null)]);
     });
 
-    testWidgets('a time can be typed, on a wide screen too', (tester) async {
+    testWidgets('dragging the hour leaves the minute alone', (tester) async {
+      final saved = await pump(tester, workout(finish: DateTime(2026, 8, 11, 18, 0, 10)));
+      await tap(tester, 'finish_time_start');
+      await tester.drag(find.byKey(const Key('session_time_hour')), const Offset(0, 88));
+      await tester.pumpAndSettle();
+      await tap(tester, 'session_time_save');
+      await tap(tester, 'finish_save');
+      expect(saved, [(DateTime(2026, 8, 11, 15, 2), null)]);
+    });
+
+    testWidgets('the wheels take a mouse wheel and arrow keys on a wide screen', (tester) async {
       final saved = await pump(tester, workout(finish: DateTime(2026, 8, 11, 18, 0, 10)), size: const Size(1200, 1000));
       await tap(tester, 'finish_time_finish');
       expect(find.byType(Dialog), findsOneWidget);
-      await tester.enterText(
-        find.descendant(of: find.byKey(const Key('session_time_stepper')), matching: find.byType(TextField)),
-        '5:48',
-      );
+      final mouse = TestPointer(1, PointerDeviceKind.mouse);
+      mouse.hover(tester.getCenter(find.byKey(const Key('session_time_minute'))));
+      // Small trackpad scrolls add up to a row; one mouse notch is one row.
+      for (final dy in [-20.0, -30.0, -100.0]) {
+        await tester.sendEventToBinding(mouse.scroll(Offset(0, dy)));
+        await tester.pumpAndSettle();
+      }
+      expect(find.text('Save · 1 h 56 min total'), findsOneWidget);
+      Focus.of(tester.element(find.descendant(
+        of: find.byKey(const Key('session_time_hour')),
+        matching: find.byType(ListWheelScrollView),
+      ))).requestFocus();
       await tester.pump();
-      expect(find.text('Save · 46 min total'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pumpAndSettle();
+      // 6:00 → 6:58 (the minutes go round) → 5:58 PM.
+      expect(find.text('Save · 56 min total'), findsOneWidget);
       await tap(tester, 'session_time_save');
       await tap(tester, 'finish_save');
-      expect(saved, [(null, DateTime(2026, 8, 11, 17, 48))]);
+      expect(saved, [(null, DateTime(2026, 8, 11, 17, 58))]);
     });
 
-    testWidgets("the finish can't go before the start", (tester) async {
+    testWidgets('a time past the limits says why and cannot be saved, but can be passed through', (tester) async {
       await pump(tester, workout(finish: DateTime(2026, 8, 11, 18)));
       await tap(tester, 'finish_time_finish');
-      await tester.enterText(
-        find.descendant(of: find.byKey(const Key('session_time_stepper')), matching: find.byType(TextField)),
-        '4:00 PM',
-      );
-      await tester.pump();
-      expect(find.text('Save · 1 min total'), findsOneWidget);
-      expect(find.textContaining('It has to be after the start'), findsOneWidget);
+      await turn(tester, 'hour', -2);
+      expect(find.textContaining('It has to be after the start, 5:02'), findsOneWidget);
+      expect(save(tester).onPressed, isNull);
+      await turn(tester, 'hour', 3);
+      expect(find.text('Save · 1 h 58 min total'), findsOneWidget);
+      expect(save(tester).onPressed, isNotNull);
+    });
+
+    testWidgets("a start can't be after the finish", (tester) async {
+      await pump(tester, workout(finish: DateTime(2026, 8, 11, 18)));
+      await tap(tester, 'finish_time_start');
+      await turn(tester, 'hour', 2);
+      expect(find.textContaining('It has to be before the finish, 6:00'), findsOneWidget);
+      await turn(tester, 'period', -1);
+      expect(find.text('Save · 10 h 58 min total'), findsOneWidget);
     });
 
     testWidgets("the finish can't be later than now", (tester) async {
       final now = DateTime.now();
       await pump(tester, Workout(
         id: 'w1', userId: 'u1', title: 'W', date: now, updatedAt: now, workoutGroupId: 'g1', status: 'paused',
-        startedAt: now.subtract(const Duration(hours: 1)), pausedAt: now,
+        startedAt: now.subtract(const Duration(days: 2)), pausedAt: now,
       ));
       await tap(tester, 'finish_time_finish');
-      expect(find.text("It can't be later than now"), findsOneWidget);
-      expect(tester.widget<IconButton>(find.widgetWithIcon(IconButton, Icons.add)).onPressed, isNull);
+      // An hour on is later than now, except from 11 and 12 which wrap back.
+      if (now.hour % 12 < 11) {
+        await turn(tester, 'hour', 1);
+        expect(find.text("It can't be later than now"), findsOneWidget);
+        expect(save(tester).onPressed, isNull);
+      }
+    });
+
+    testWidgets('each wheel is one adjustable control for a screen reader', (tester) async {
+      final handle = tester.ensureSemantics();
+      await pump(tester, workout(finish: DateTime(2026, 8, 11, 18)));
+      await tap(tester, 'finish_time_start');
+      expect(
+        tester.getSemantics(find.byKey(const Key('session_time_hour'))),
+        isSemantics(label: 'Hour', value: '5', isSlider: true, hasIncreaseAction: true, hasDecreaseAction: true),
+      );
+      expect(
+        tester.getSemantics(find.byKey(const Key('session_time_period'))),
+        isSemantics(label: 'AM or PM', value: 'PM', hasIncreaseAction: false, hasDecreaseAction: true),
+      );
+      handle.dispose();
+    });
+
+    testWidgets('the wheels fit a narrow phone with large text', (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await pump(tester, workout(finish: DateTime(2026, 8, 11, 18)), size: const Size(320, 1400));
+      await tap(tester, 'finish_time_start');
+      expect(find.byKey(const Key('session_time_wheels')), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('a workout left open overnight is fixed by the last logged set', (tester) async {
