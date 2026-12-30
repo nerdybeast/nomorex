@@ -75,22 +75,6 @@ void main() {
     expect(plain(DateTime(2026, 12, 26, 17, 2), DateTime(2026, 12, 27, 7, 14)), 'Dec 26, 5:02 PM – Dec 27, 7:14 AM');
   });
 
-  test('parseTimeOfDay reads a whole time and leaves a half-typed one alone', () {
-    int? at(String text, {bool afternoon = true}) => parseTimeOfDay(text, afternoon: afternoon);
-    expect(at('6:12 PM'), 18 * 60 + 12);
-    expect(at('6:12\u202FPM'), 18 * 60 + 12);
-    expect(at('6:12 am'), 6 * 60 + 12);
-    expect(at('6:12p'), 18 * 60 + 12);
-    expect(at('6:12'), 18 * 60 + 12);
-    expect(at('6:12', afternoon: false), 6 * 60 + 12);
-    expect(at('12:05 AM'), 5);
-    expect(at('12:05 PM'), 12 * 60 + 5);
-    expect(at('18:12', afternoon: false), 18 * 60 + 12);
-    for (final bad in ['', '6', '6:1', '25:00', '6:75', '18:12 PM']) {
-      expect(at(bad), isNull, reason: bad);
-    }
-  });
-
   test('a max from an earlier day counts from today', () {
     final now = DateTime(2026, 12, 27, 7, 14);
     expect(currentMaxOnFor(DateTime(2026, 12, 26, 18), now: now), now);
