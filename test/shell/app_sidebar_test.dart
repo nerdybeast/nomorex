@@ -207,7 +207,7 @@ void main() {
 
     await tester.tap(find.byKey(const Key('shell_new')));
     await tester.pumpAndSettle();
-    for (final entry in ['New personal best', 'New workout', 'New program']) {
+    for (final entry in ['New personal best', 'New workout', 'Log a finished workout', 'New program']) {
       expect(find.widgetWithText(MenuItemButton, entry), findsOneWidget);
     }
     expect(find.byKey(const Key('ai_import_entry')), findsOneWidget);

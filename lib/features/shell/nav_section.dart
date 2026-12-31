@@ -77,11 +77,15 @@ NavSection? navSectionFor(String location) {
 
 /// Something "New" (the phone bar's New sheet, the sidebar's menu) can start.
 class NewItemAction {
-  const NewItemAction(this.label, this.icon, this.route);
+  const NewItemAction(this.label, this.icon, this.route, {this.detail});
 
   final String label;
   final IconData icon;
   final String route;
+
+  /// A line under the label on the phone's sheet, where the label alone could
+  /// be taken for something else.
+  final String? detail;
 }
 
 /// What "New" offers, in order. Both menus (the sidebar's and the phone bar's
@@ -89,8 +93,17 @@ class NewItemAction {
 const kNewItemActions = [
   NewItemAction('New personal best', Icons.emoji_events_outlined, AppConstants.routeAddPr),
   NewItemAction('New workout', Icons.fitness_center_outlined, AppConstants.routeWorkoutNew),
+  kLogWorkoutAction,
   NewItemAction('New program', Icons.checklist_outlined, AppConstants.routeProgramNew),
 ];
+
+/// Saves a workout already done, without starting or finishing it (#268).
+const kLogWorkoutAction = NewItemAction(
+  'Log a finished workout',
+  Icons.event_available_outlined,
+  AppConstants.routeWorkoutLog,
+  detail: 'Already trained? Add what you did.',
+);
 
 /// The AI import entry at the end of both "New" menus: programs, workouts
 /// and PRs, chosen on the import screen. Shown while

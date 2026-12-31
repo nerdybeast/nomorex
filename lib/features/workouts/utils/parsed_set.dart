@@ -57,6 +57,7 @@ class ParsedSet {
     this.rpeMax,
     this.setType = SetType.working,
     this.target = SetMeasureTarget.reps,
+    this.lastSetRpe,
   });
   /// Ignored unless [target] is reps.
   final int targetReps;
@@ -72,6 +73,10 @@ class ParsedSet {
   /// Top of an RPE range; null means a single RPE ([rpeMin]).
   final double? rpeMax;
   final SetType setType;
+
+  /// Logging a finished workout only: how hard the batch's last set was. A
+  /// result rather than a prescription, so it's never in [prescription].
+  final double? lastSetRpe;
 
   /// This set's prescription columns, as `replace_*_set_group` and an insert
   /// take them.
@@ -106,6 +111,7 @@ class AbsoluteSetBatch {
     this.setType = SetType.working,
     this.target = SetMeasureTarget.reps,
     this.noLoad = false,
+    this.lastSetRpe,
   });
   final int sets;
   /// Ignored unless [target] is reps.
@@ -117,6 +123,9 @@ class AbsoluteSetBatch {
   final SetType setType;
   final SetMeasureTarget target;
   final bool noLoad;
+
+  /// As [ParsedSet.lastSetRpe].
+  final double? lastSetRpe;
 
   String get weightMode => noLoad ? 'none' : (weightKg == null ? 'open' : 'absolute');
 

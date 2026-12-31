@@ -150,6 +150,39 @@ class WorkoutSet {
     );
   }
 
+  /// This set done as prescribed and logged at [loggedAt], with [weightKg] (what
+  /// its load comes to) and [rpe]. A rep or amount range counts its bottom.
+  WorkoutSet withLog({required DateTime loggedAt, double? weightKg, double? rpe}) => WorkoutSet(
+        id: id,
+        workoutExerciseId: workoutExerciseId,
+        position: position,
+        weightMode: weightMode,
+        setType: setType,
+        measure: measure,
+        targetAmount: targetAmount,
+        targetAmountMax: targetAmountMax,
+        scoreMeasure: scoreMeasure,
+        distanceUnit: distanceUnit,
+        targetReps: targetReps,
+        targetRepsMax: targetRepsMax,
+        percentage: percentage,
+        percentageMax: percentageMax,
+        rpeMin: rpeMin,
+        rpeMax: rpeMax,
+        absoluteWeightKg: absoluteWeightKg,
+        note: note,
+        status: SetStatus.done,
+        loggedAt: loggedAt,
+        actualWeightKg: weightKg,
+        actualReps: measure.isReps ? targetReps : null,
+        actualRpe: rpe,
+        actualDurationS: measure == SetMeasure.time ? targetAmount : null,
+        actualDistanceM: measure == SetMeasure.distance ? targetAmount : null,
+        actualCalories: measure == SetMeasure.calories ? targetAmount : null,
+        basisExerciseId: basisExerciseId,
+        basisExerciseName: basisExerciseName,
+      );
+
   EditableSetRow toEditableRow() => EditableSetRow(
         id: id,
         targetReps: targetReps,

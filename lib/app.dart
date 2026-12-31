@@ -40,6 +40,8 @@ import 'features/workouts/screens/edit_workout_screen.dart';
 import 'features/workouts/screens/workout_detail_screen.dart';
 import 'features/workouts/screens/finish_workout_screen.dart';
 import 'features/workouts/screens/focus_workout_screen.dart';
+import 'features/workouts/screens/log_workout_screen.dart';
+import 'features/workouts/screens/save_logged_workout_screen.dart';
 import 'features/workouts/screens/workout_history_screen.dart';
 import 'features/workouts/screens/workout_session_screen.dart';
 import 'features/community/models/community_tab_request.dart';
@@ -200,6 +202,15 @@ GoRouter router(Ref ref) {
           GoRoute(
             path: AppConstants.routeWorkoutNew,
             builder: (_, _) => const NewWorkoutScreen(),
+          ),
+          // Static segment, declared ahead of '/workouts/:id'.
+          GoRoute(
+            path: AppConstants.routeWorkoutLog,
+            builder: (_, _) => const LogWorkoutScreen(),
+          ),
+          GoRoute(
+            path: '/workouts/:id/log',
+            builder: (_, state) => SaveLoggedWorkoutScreen(workoutId: state.pathParameters['id']!),
           ),
           GoRoute(
             path: '/workouts/:id/edit',

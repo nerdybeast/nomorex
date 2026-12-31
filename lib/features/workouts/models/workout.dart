@@ -93,6 +93,36 @@ class Workout {
   /// What the copy label checks to decide whether the original still exists.
   String? get copiedFromSourceId => copiedFromWorkoutId ?? copiedFromProgramId;
 
+  Workout withExercises(List<WorkoutExercise> exercises) => Workout(
+        id: id,
+        userId: userId,
+        title: title,
+        date: date,
+        updatedAt: updatedAt,
+        workoutGroupId: workoutGroupId,
+        notes: notes,
+        exercises: exercises,
+        isPublic: isPublic,
+        programInstanceId: programInstanceId,
+        programDayId: programDayId,
+        programName: programName,
+        status: status,
+        startedAt: startedAt,
+        pausedAt: pausedAt,
+        totalPausedSeconds: totalPausedSeconds,
+        finishedAt: finishedAt,
+        sessionNotes: sessionNotes,
+        ownerDisplayName: ownerDisplayName,
+        isCopy: isCopy,
+        isImported: isImported,
+        copiedFromUserId: copiedFromUserId,
+        copiedFromDisplayName: copiedFromDisplayName,
+        copiedFromWorkoutId: copiedFromWorkoutId,
+        copiedFromProgramId: copiedFromProgramId,
+        isArchived: isArchived,
+        archivedAt: archivedAt,
+      );
+
   factory Workout.fromJson(Map<String, dynamic> json) {
     final rawExercises = (json['workout_exercises'] as List?) ?? const [];
     final exercises = rawExercises

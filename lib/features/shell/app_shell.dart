@@ -19,6 +19,7 @@ class AppShell extends ConsumerWidget {
               key: key,
               leading: Icon(action.icon),
               title: Text(action.label),
+              subtitle: action.detail == null ? null : Text(action.detail!),
               onTap: () {
                 Navigator.pop(ctx);
                 context.push(action.route);

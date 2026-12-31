@@ -31,6 +31,7 @@ Future<void> _pump(WidgetTester tester, {bool importEnabled = true}) {
       for (final (path, label) in [
         ('/prs/add', 'Add PR'),
         ('/workouts/new', 'New workout'),
+        ('/workouts/log', 'Log'),
         ('/programs/new', 'New program'),
         ('/ai-import', 'Import'),
       ])
@@ -72,7 +73,7 @@ void main() {
 
   testWidgets('the New sheet offers import while it is on, and opens it', (tester) async {
     await openSheet(tester);
-    for (final entry in ['New personal best', 'New workout', 'New program']) {
+    for (final entry in ['New personal best', 'New workout', 'Log a finished workout', 'New program']) {
       expect(find.widgetWithText(ListTile, entry), findsOneWidget);
     }
     expect(find.widgetWithText(ListTile, 'Import'), findsOneWidget);
@@ -80,6 +81,14 @@ void main() {
     await tester.tap(find.byKey(const Key('ai_import_entry')));
     await tester.pumpAndSettle();
     expect(find.text('Import page'), findsOneWidget);
+  });
+
+  testWidgets('the New sheet says what logging a finished workout is, and opens it', (tester) async {
+    await openSheet(tester);
+    expect(find.text('Already trained? Add what you did.'), findsOneWidget);
+    await tester.tap(find.widgetWithText(ListTile, 'Log a finished workout'));
+    await tester.pumpAndSettle();
+    expect(find.text('Log page'), findsOneWidget);
   });
 
   testWidgets('the New sheet leaves out import while imports are switched off', (tester) async {

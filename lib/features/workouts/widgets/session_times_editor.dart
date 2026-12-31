@@ -37,20 +37,17 @@ class SessionTimesEditor extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = NomorexTokens.of(context);
-    final p = tokens.palette;
     final total = formatHoursMinutes(times.total);
     final last = lastLogged;
     final offerLast = last != null && last.isAfter(times.startedAt) && last.isBefore(times.finishedAt);
 
-    Widget cell(SessionTimeField field, String label, DateTime at) => Expanded(
-      child: _TimeCell(
+    Widget cell(SessionTimeField field, String label, DateTime at) => TimeCell(
         key: Key('finish_time_${field.name}'),
         label: label,
         time: formatTime(at),
         date: times.spansDays ? formatShortDate(at.toLocal()) : null,
         action: 'Change ${field.name} time',
         onTap: onChanged == null ? null : () => _edit(context, field),
-      ),
     );
 
     return Column(
@@ -66,24 +63,11 @@ class SessionTimesEditor extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 12),
-        // A Material so the cells' ink shows over the fill.
-        Material(
-          color: p.bg1,
-          clipBehavior: Clip.antiAlias,
-          shape: RoundedRectangleBorder(
-            side: BorderSide(color: p.borderDefault),
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: IntrinsicHeight(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                cell(SessionTimeField.start, 'Started', times.startedAt),
-                VerticalDivider(width: 1, thickness: 1, color: p.borderSubtle),
-                cell(SessionTimeField.finish, 'Finished', times.finishedAt),
-              ],
-            ),
-          ),
+        TimeCells(
+          children: [
+            cell(SessionTimeField.start, 'Started', times.startedAt),
+            cell(SessionTimeField.finish, 'Finished', times.finishedAt),
+          ],
         ),
         if (times.isLong)
           _TimeReminder(
@@ -114,15 +98,48 @@ class SessionTimesEditor extends StatelessWidget {
   }
 }
 
+/// [TimeCell]s side by side in one bordered box.
+class TimeCells extends StatelessWidget {
+  const TimeCells({super.key, required this.children});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = NomorexTokens.of(context).palette;
+    // A Material so the cells' ink shows over the fill.
+    return Material(
+      color: p.bg1,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        side: BorderSide(color: p.borderDefault),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final (i, cell) in children.indexed) ...[
+              if (i > 0) VerticalDivider(width: 1, thickness: 1, color: p.borderSubtle),
+              Expanded(child: cell),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 /// One time. The whole cell opens the sheet; the pencil only says it can.
-class _TimeCell extends StatelessWidget {
-  const _TimeCell({
+class TimeCell extends StatelessWidget {
+  const TimeCell({
     super.key,
     required this.label,
     required this.time,
-    required this.date,
+    this.date,
     required this.action,
     required this.onTap,
+    this.showPencil = true,
   });
 
   final String label;
@@ -133,6 +150,9 @@ class _TimeCell extends StatelessWidget {
   final String action;
   final VoidCallback? onTap;
 
+  /// Off where three cells leave no room for it on a phone.
+  final bool showPencil;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -141,6 +161,7 @@ class _TimeCell extends StatelessWidget {
     return MergeSemantics(
       child: Semantics(
         button: true,
+        hint: showPencil ? null : action,
         child: InkWell(
           onTap: onTap,
           child: Padding(
@@ -164,8 +185,10 @@ class _TimeCell extends StatelessWidget {
                     ],
                   ),
                 ),
-                const SizedBox(width: 8),
-                Icon(Icons.edit_outlined, size: 16, color: p.fg2, semanticLabel: action),
+                if (showPencil) ...[
+                  const SizedBox(width: 8),
+                  Icon(Icons.edit_outlined, size: 16, color: p.fg2, semanticLabel: action),
+                ],
               ],
             ),
           ),

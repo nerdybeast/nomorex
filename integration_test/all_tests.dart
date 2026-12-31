@@ -19,6 +19,7 @@ import 'ai_import_test.dart' as ai_import;
 import 'app_test.dart' as app;
 import 'community_copy_test.dart' as community_copy;
 import 'focus_mode_test.dart' as focus_mode;
+import 'log_workout_test.dart' as log_workout;
 import 'personal_best_test.dart' as personal_best;
 import 'program_sessions_test.dart' as program_sessions;
 import 'set_measures_test.dart' as set_measures;
@@ -34,4 +35,5 @@ void main() {
   program_sessions.main();
   set_measures.main();
   focus_mode.main();
+  log_workout.main();
 }

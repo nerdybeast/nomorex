@@ -26,6 +26,17 @@ class WorkoutExercise {
   final String? notes;
   final List<WorkoutSet> sets;
 
+  WorkoutExercise withSets(List<WorkoutSet> sets) => WorkoutExercise(
+        id: id,
+        workoutId: workoutId,
+        exerciseId: exerciseId,
+        exerciseName: exerciseName,
+        distanceUnit: distanceUnit,
+        position: position,
+        notes: notes,
+        sets: sets,
+      );
+
   factory WorkoutExercise.fromJson(Map<String, dynamic> json) {
     final exerciseMap = json['exercises'] as Map<String, dynamic>?;
     final rawSets = (json['workout_sets'] as List?) ?? const [];

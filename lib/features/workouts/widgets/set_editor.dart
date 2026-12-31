@@ -29,6 +29,22 @@ import '../../exercises/providers/exercises_provider.dart';
 import '../providers/one_rep_max_provider.dart';
 import '../utils/parsed_set.dart';
 import '../utils/set_resolver.dart';
+import 'effort_question.dart';
+
+/// Turns [SetEditor] into a log of what was done rather than a plan (#268).
+/// The sheet asks for results: no ranges, no "On the day", no target RPE, no
+/// score, and an optional effort answer for the batch's last set, which this
+/// keeps outside the prescription.
+class SetEditorLogging {
+  const SetEditorLogging({required this.effortOf, required this.onReplaceGroup});
+
+  /// The RPE answered for a set, or null.
+  final double? Function(String setId) effortOf;
+
+  /// As [SetEditor.onReplaceGroup], with the effort of the new last set.
+  final Future<void> Function(List<String> setIds, int count, Map<String, Object?> prescription, double? effort)
+      onReplaceGroup;
+}
 
 /// Editable list of sets for a single exercise, plus add controls. Works
 /// against [EditableSetRow] rather than a concrete `WorkoutSet`/`ProgramSet`
@@ -54,7 +70,18 @@ class SetEditor extends ConsumerStatefulWidget {
     required this.onAddAbsoluteSets,
     required this.onReplaceGroup,
     required this.onReorderSets,
+    this.logging,
+    this.openAddSets = false,
+    this.onAddSetsOpened,
   });
+
+  /// Set when these sets were already done.
+  final SetEditorLogging? logging;
+
+  /// Opens the Add sets sheet by itself, for an exercise just picked;
+  /// [onAddSetsOpened] says it did, so the owner can turn this off.
+  final bool openAddSets;
+  final VoidCallback? onAddSetsOpened;
 
   final List<EditableSetRow> sets;
   /// The user's unit preference ('kg', 'lbs', or 'both').
@@ -172,6 +199,40 @@ class _SetEditorState extends ConsumerState<SetEditor> {
   /// comes back so the list doesn't snap back meanwhile.
   List<String>? _pendingOrder;
 
+  @override
+  void initState() {
+    super.initState();
+    _openAddSetsIfAsked();
+  }
+
+  @override
+  void didUpdateWidget(SetEditor oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!oldWidget.openAddSets) _openAddSetsIfAsked();
+  }
+
+  void _openAddSetsIfAsked() {
+    if (!widget.openAddSets) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !widget.openAddSets) return;
+      widget.onAddSetsOpened?.call();
+      _add(_catalogRow(ref.read(exercisesProvider).asData?.value));
+    });
+  }
+
+  /// The exercise's catalog row, for the measure and load a new batch starts
+  /// from.
+  Exercise? _catalogRow(List<Exercise>? exercises) =>
+      exercises?.firstWhereOrNull((e) => e.id == widget.currentExerciseId);
+
+  /// Every rewrite of a group goes through here, so that while logging the
+  /// effort of its last set goes with it.
+  Future<void> _replace(List<String> ids, int count, Map<String, Object?> prescription, double? effort) =>
+      widget.logging?.onReplaceGroup(ids, count, prescription, effort) ??
+      widget.onReplaceGroup(ids, count, prescription);
+
+  double? _effortOf(List<EditableSetRow> group) => widget.logging?.effortOf(group.last.id);
+
   void _failed() {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Couldn't save the sets. Try again.")));
@@ -205,13 +266,14 @@ class _SetEditorState extends ConsumerState<SetEditor> {
     List<String> ids,
     int count,
     Map<String, Object?> prescription,
+    double? effort,
   ) async {
     final type = SetType.fromDb(prescription['set_type']);
     if (type != group.first.setType) {
       final order = _orderForType(all, group, type);
       if (order != null) await widget.onReorderSets(order);
     }
-    await widget.onReplaceGroup(ids, count, prescription);
+    await _replace(ids, count, prescription, effort);
   }
 
   Future<void> _edit(List<List<EditableSetRow>> all, List<EditableSetRow> group, {bool lastOnly = false}) async {
@@ -222,8 +284,8 @@ class _SetEditorState extends ConsumerState<SetEditor> {
     final initial = SetsSheetInitial.fromRow(first, sets: lastOnly ? 1 : group.length, lockCount: lastOnly);
     // Failures surface inside the sheet (it stays open with what was
     // entered), so these saves aren't wrapped in _run.
-    Future<void> save(int count, Map<String, Object?> rx) =>
-        lastOnly ? widget.onReplaceGroup(ids, count, rx) : _save(all, group, ids, count, rx);
+    Future<void> save(int count, Map<String, Object?> rx, double? effort) =>
+        lastOnly ? _replace(ids, count, rx, effort) : _save(all, group, ids, count, rx, effort);
     await showSetsSheet(
       context,
       exercises: ref.read(exercisesProvider).asData?.value ?? const <Exercise>[],
@@ -232,8 +294,11 @@ class _SetEditorState extends ConsumerState<SetEditor> {
       unit: widget.unit,
       distanceUnit: _distanceUnit,
       initial: initial,
-      onAddPercentage: (sets) => save(sets.length, sets.first.prescription(note: first.note)),
-      onAddAbsolute: (batch) => save(batch.sets, batch.prescription(note: first.note)),
+      logging: widget.logging != null,
+      lastSetRpe: _effortOf(group),
+      onAddPercentage: (sets) =>
+          save(sets.length, sets.first.prescription(note: first.note), sets.last.lastSetRpe),
+      onAddAbsolute: (batch) => save(batch.sets, batch.prescription(note: first.note), batch.lastSetRpe),
     );
   }
 
@@ -243,7 +308,8 @@ class _SetEditorState extends ConsumerState<SetEditor> {
     final prefill = addSheetPrefill(
       widget.sets,
       exercise: exercise,
-      hasOneRepMax:
+      // What was done is a weight, not a percentage, so a log starts there.
+      hasOneRepMax: widget.logging == null &&
           widget.sets.isEmpty && await hasOneRepMaxFor(ref, widget.currentExerciseId, widget.currentExerciseName),
     );
     if (!mounted) return;
@@ -257,8 +323,9 @@ class _SetEditorState extends ConsumerState<SetEditor> {
       prefill: prefill,
       onAddPercentage: widget.onAddPercentageSets,
       onAddAbsolute: widget.onAddAbsoluteSets,
+      logging: widget.logging != null,
       defaults: exercise?.defaults,
-      onRememberDefaults: rememberDefaultsFor(ref, exercise),
+      onRememberDefaults: widget.logging != null ? null : rememberDefaultsFor(ref, exercise),
     );
   }
 
@@ -274,8 +341,9 @@ class _SetEditorState extends ConsumerState<SetEditor> {
     }
     // Where the group sat, as a flat set index, so Undo can put it back.
     final at = [for (final g in all.takeWhile((g) => g != group)) ...g].length;
+    final effort = _effortOf(group);
     try {
-      await widget.onReplaceGroup([for (final s in group) s.id], 0, const {});
+      await _replace([for (final s in group) s.id], 0, const {}, null);
     } catch (_) {
       _failed();
       return;
@@ -288,14 +356,14 @@ class _SetEditorState extends ConsumerState<SetEditor> {
       content: Text('Removed ${_groupLabel(group, _distanceUnit)}'),
       // An action keeps a snackbar up until dismissed unless persist is off.
       persist: false,
-      action: SnackBarAction(label: 'Undo', onPressed: () => _run(() => _restore(group, at))),
+      action: SnackBarAction(label: 'Undo', onPressed: () => _run(() => _restore(group, at, effort))),
     ));
   }
 
   /// Puts a removed group back exactly: re-adds its sets, moves them to where
   /// the group was, and rewrites them with its full prescription (note
   /// included, which adding can't carry).
-  Future<void> _restore(List<EditableSetRow> group, int at) async {
+  Future<void> _restore(List<EditableSetRow> group, int at, double? effort) async {
     final first = group.first;
     final before = {for (final s in widget.sets) s.id};
     final target = SetsSheetInitial.fromRow(first, sets: group.length).target;
@@ -312,6 +380,7 @@ class _SetEditorState extends ConsumerState<SetEditor> {
             rpeMax: first.rpeMax,
             setType: first.setType,
             target: target,
+            lastSetRpe: effort,
           ),
       ]);
     } else {
@@ -325,6 +394,7 @@ class _SetEditorState extends ConsumerState<SetEditor> {
         rpeMax: first.rpeMax,
         setType: first.setType,
         target: target,
+        lastSetRpe: effort,
       ));
     }
     // The re-added rows arrive with the next build.
@@ -337,7 +407,7 @@ class _SetEditorState extends ConsumerState<SetEditor> {
     if (!const ListEquality<String>().equals(order, [for (final s in widget.sets) s.id])) {
       await widget.onReorderSets(order);
     }
-    if (first.note != null) await widget.onReplaceGroup(added, group.length, _prescriptionOf(first));
+    if (first.note != null) await _replace(added, group.length, _prescriptionOf(first), effort);
   }
 
   Future<void> _reorder(List<List<EditableSetRow>> all, List<EditableSetRow> moved, int to) async {
@@ -385,7 +455,8 @@ class _SetEditorState extends ConsumerState<SetEditor> {
     if (!mounted || action == null) return;
     if (action.startsWith('type:')) {
       final type = SetType.fromDb(action.substring(5));
-      await _run(() => _save(all, group, [for (final s in group) s.id], group.length, _prescriptionOf(first, type: type)));
+      await _run(() => _save(all, group, [for (final s in group) s.id], group.length,
+          _prescriptionOf(first, type: type), _effortOf(group)));
       return;
     }
     switch (action) {
@@ -405,8 +476,7 @@ class _SetEditorState extends ConsumerState<SetEditor> {
   @override
   Widget build(BuildContext context) {
     final exercises = ref.watch(exercisesProvider).asData?.value ?? const <Exercise>[];
-    // Its catalog row, for the measure and load a new batch starts from.
-    final thisExercise = exercises.firstWhereOrNull((e) => e.id == widget.currentExerciseId);
+    final thisExercise = _catalogRow(exercises);
     final byId = ref.watch(oneRepMaxProvider).asData?.value ?? const <String, OneRepMax>{};
     final byName = ref.watch(oneRepMaxByNameProvider).asData?.value ?? const <String, OneRepMax>{};
     final tokens = NomorexTokens.of(context);
@@ -451,6 +521,7 @@ class _SetEditorState extends ConsumerState<SetEditor> {
         unit: widget.unit,
         distanceUnit: distanceUnitFor(widget.exerciseDistanceUnit, ref.watch(distanceUnitProvider)),
         oneRepMax: oneRepMax,
+        lastSetRpe: _effortOf(group),
         basisExerciseId: set.basisExerciseId ?? widget.currentExerciseId,
         basisExerciseName: set.basisExerciseName ?? widget.currentExerciseName,
         onTap: () => _edit(groups, group),
@@ -553,6 +624,7 @@ class _GroupRow extends StatelessWidget {
     required this.onTap,
     required this.onMore,
     required this.sectionStart,
+    this.lastSetRpe,
     required this.basisExerciseId,
     required this.basisExerciseName,
   });
@@ -565,6 +637,9 @@ class _GroupRow extends StatelessWidget {
   /// The unit this exercise's distances show in.
   final DistanceUnit distanceUnit;
   final OneRepMax? oneRepMax;
+
+  /// How hard the group's last set was, while logging.
+  final double? lastSetRpe;
   final VoidCallback onTap;
   final VoidCallback onMore;
   final int sectionStart;
@@ -599,7 +674,11 @@ class _GroupRow extends StatelessWidget {
     final basisLabel = set.basisExerciseId != null ? (set.basisExerciseName ?? '1RM') : '1RM';
     final loadPart = isPct ? '$valueLabel of $basisLabel' : valueLabel;
     // A score ("for time") reads with the RPE after the load.
-    final rpePart = [?set.scoreMeasure?.scoreLabel, ?formatRpeTarget(set.rpeMin, set.rpeMax)].join(' · ');
+    final rpePart = [
+      ?set.scoreMeasure?.scoreLabel,
+      ?formatRpeTarget(set.rpeMin, set.rpeMax),
+      ?lastSetRpeLabel(lastSetRpe),
+    ].join(' · ');
     final prescription = [loadPart, if (rpePart.isNotEmpty) rpePart].join(' · ');
     // Only a fixed load is mono; the RPE after it reads in Inter like the rest.
     final loadStyle0 = isPct
@@ -994,6 +1073,9 @@ class _Preview extends StatelessWidget {
   }
 }
 
+/// "last set RPE 9": the effort answered for a batch that was already done.
+String? lastSetRpeLabel(double? rpe) => rpe == null ? null : 'last set RPE ${formatRpe(rpe)}';
+
 /// "8–10" or "5": reps on their own, for "3 × 8–10".
 String _repsText(int reps, int? repsMax) =>
     repsMax == null || repsMax <= reps ? '$reps' : '$reps–$repsMax';
@@ -1086,8 +1168,7 @@ class _PercentPreview extends ConsumerWidget {
     this.score,
     required this.percentage,
     required this.percentageMax,
-    required this.rpeMin,
-    required this.rpeMax,
+    required this.rpe,
     required this.basisExerciseId,
     required this.basisExerciseName,
     required this.unit,
@@ -1101,8 +1182,9 @@ class _PercentPreview extends ConsumerWidget {
   final String? score;
   final double percentage;
   final double? percentageMax;
-  final double? rpeMin;
-  final double? rpeMax;
+
+  /// "RPE 8", as the sentence ends.
+  final String? rpe;
   final String basisExerciseId;
   final String basisExerciseName;
   final String unit;
@@ -1152,7 +1234,7 @@ class _PercentPreview extends ConsumerWidget {
         target: target,
         load: formatPercentTarget(percentage, top),
         score: score,
-        rpe: formatRpeTarget(rpeMin, rpeMax),
+        rpe: rpe,
         setType: setType,
       ),
       detail: detail,
@@ -1426,12 +1508,16 @@ class _RangeInput extends StatelessWidget {
     required this.maxKey,
     required this.onChanged,
     this.labelAction,
+    this.allowRange = true,
     this.below,
     this.formatValue,
     this.parseValue,
     this.keyboardType,
     this.widthSample,
   });
+
+  /// Off, it's a plain stepper: what was done is one number.
+  final bool allowRange;
 
   /// Under the label, e.g. a distance's unit switch, where the label row
   /// has no room.
@@ -1491,7 +1577,7 @@ class _RangeInput extends StatelessWidget {
       children: [
         _FieldRow(
           label: label,
-          after: Row(
+          after: !allowRange ? null : Row(
             mainAxisSize: MainAxisSize.min,
             children: [
               _OneRangeToggle(
@@ -1553,9 +1639,11 @@ class _RangeInput extends StatelessWidget {
 Widget _repTargetInput({
   required int reps,
   required int? repsMax,
+  bool allowRange = true,
   required void Function(int reps, int? repsMax) onChanged,
 }) =>
     _RangeInput(
+      allowRange: allowRange,
       value: reps.toDouble(),
       max: repsMax?.toDouble(),
       label: 'Reps',
@@ -1777,11 +1865,11 @@ String _measureChip(SetMeasure m) => m == SetMeasure.calories ? 'Cal' : m.label;
 /// or the amount (in the unit it's typed in), and the score. Shared by both
 /// sheets, which hold one each and rebuild it through their `setState`.
 class _TargetDraft {
-  _TargetDraft(SetsSheetInitial? from, this.distanceUnit)
+  _TargetDraft(SetsSheetInitial? from, this.distanceUnit, {this.logging = false})
       : reps = from?.reps ?? 1,
-        repsMax = from?.repsMax,
+        repsMax = logging ? null : from?.repsMax,
         measure = from?.target.measure ?? SetMeasure.reps,
-        score = from?.target.score,
+        score = logging ? null : from?.target.score,
         distanceInput = distanceInputUnitFor(500, from?.target.distanceUnit ?? distanceUnit) {
     final t = from?.target;
     if (t != null && !measure.isReps && t.amount != null) {
@@ -1799,7 +1887,11 @@ class _TargetDraft {
     } else {
       amount = _defaultAmount(measure);
     }
+    if (logging) amountMax = _exactHigh = null;
   }
+
+  /// Recording what was done: one number, no range, and no score to fill in.
+  final bool logging;
 
   /// The exercise's or lifter's unit, which a new distance starts in.
   final DistanceUnit distanceUnit;
@@ -1883,6 +1975,7 @@ class _TargetDraft {
           _repTargetInput(
             reps: reps,
             repsMax: repsMax,
+            allowRange: !logging,
             onChanged: (r, max) => setState(() {
               reps = r;
               repsMax = max;
@@ -1890,7 +1983,7 @@ class _TargetDraft {
           )
         else
           _amountInput(setState),
-        _ScoreInput(
+        if (!logging) _ScoreInput(
           measure: measure,
           score: score,
           onChanged: (v) => setState(() => score = v),
@@ -1923,6 +2016,7 @@ class _TargetDraft {
     final name = measure == SetMeasure.calories ? 'Calorie' : measure.label;
     final isTime = measure == SetMeasure.time;
     return _RangeInput(
+      allowRange: !logging,
       value: amount,
       max: amountMax,
       label: label,
@@ -2073,8 +2167,10 @@ enum _Load {
 }
 
 class _LoadChoice extends StatelessWidget {
-  const _LoadChoice({required this.value, required this.onChanged});
+  const _LoadChoice({required this.value, required this.onChanged, this.logging = false});
 
+  /// Already done, so there's no weight left to pick "On the day".
+  final bool logging;
   final _Load value;
   final ValueChanged<_Load> onChanged;
 
@@ -2086,7 +2182,7 @@ class _LoadChoice extends StatelessWidget {
           showSelectedIcon: false,
           segments: [
             for (final l in _Load.values)
-              ButtonSegment<_Load>(
+              if (!logging || l != _Load.open) ButtonSegment<_Load>(
                 value: l,
                 label: Text(l.label, key: Key('set_editor_load_${l.name}')),
               ),
@@ -2144,6 +2240,9 @@ ExerciseDefaults? _chosenDefaults(_TargetDraft draft, _Load load, ExerciseDefaul
 /// A %1RM batch goes to [onAddPercentage] as one [ParsedSet] per set, all
 /// alike; any other load goes to [onAddAbsolute]. Both prescriptions clear
 /// the other load's columns, so an edit can switch a group between them.
+///
+/// With [logging] the sets were already done: see [SetEditorLogging].
+/// [lastSetRpe] is the effort answered before, when editing.
 Future<void> showSetsSheet(
 BuildContext context, {
 required List<Exercise> exercises,
@@ -2155,12 +2254,14 @@ required FutureOr<void> Function(List<ParsedSet> sets) onAddPercentage,
 required FutureOr<void> Function(AbsoluteSetBatch batch) onAddAbsolute,
 SetsSheetInitial? initial,
 SetsSheetInitial? prefill,
+bool logging = false,
+double? lastSetRpe,
 ExerciseDefaults? defaults,
 FutureOr<void> Function(ExerciseDefaults defaults)? onRememberDefaults,
 }) async {
   final from = initial ?? prefill;
   var sets = from?.sets ?? 1;
-  final draft = _TargetDraft(from, distanceUnit);
+  final draft = _TargetDraft(from, distanceUnit, logging: logging);
   var load = from == null
       ? _Load.weight
       : from.noLoad
@@ -2168,17 +2269,18 @@ FutureOr<void> Function(ExerciseDefaults defaults)? onRememberDefaults,
           : from.percentage != null
               ? _Load.percentage
               : from.weightKg == null
-                  ? _Load.open
+                  ? (logging ? _Load.weight : _Load.open)
                   : _Load.weight;
   // Every load keeps its own value while the sheet is open, so switching
   // back and forth loses nothing; only the chosen one is saved.
   var percentage = from?.percentage ?? 70.0;
-  double? percentageMax = from?.percentageMax;
+  double? percentageMax = logging ? null : from?.percentageMax;
   var dialogUnit = unit == 'both' ? 'kg' : unit;
   final initialKg = from?.weightKg ?? 0.0;
   var weightDisplay = dialogUnit == 'lbs' ? kgToLbs(initialKg) : initialKg;
-  double? rpeMin = from?.rpeMin;
-  double? rpeMax = from?.rpeMax;
+  double? rpeMin = logging ? null : from?.rpeMin;
+  double? rpeMax = logging ? null : from?.rpeMax;
+  var effort = lastSetRpe;
   var setType = from?.setType ?? SetType.working;
   // Off until the lifter turns it on; offered only while what's chosen
   // differs from the exercise's defaults.
@@ -2205,6 +2307,7 @@ FutureOr<void> Function(ExerciseDefaults defaults)? onRememberDefaults,
     (ctx, setState) {
       final tokens = NomorexTokens.of(ctx);
       final weightLabel = 'Weight ($dialogUnit)';
+      final rpeText = logging ? lastSetRpeLabel(effort) : formatRpeTarget(rpeMin, rpeMax);
       final Widget preview;
       if (load == _Load.percentage) {
         preview = _PercentPreview(
@@ -2213,8 +2316,7 @@ FutureOr<void> Function(ExerciseDefaults defaults)? onRememberDefaults,
           score: draft.score?.scoreLabel,
           percentage: percentage,
           percentageMax: percentageMax,
-          rpeMin: rpeMin,
-          rpeMax: rpeMax,
+          rpe: rpeText,
           basisExerciseId: basisExercise?.id ?? currentExerciseId,
           basisExerciseName: basisExercise?.name ?? currentExerciseName,
           unit: unit,
@@ -2230,7 +2332,7 @@ FutureOr<void> Function(ExerciseDefaults defaults)? onRememberDefaults,
             noLoad: load == _Load.none,
             loadIsMono: true,
             score: draft.score?.scoreLabel,
-            rpe: formatRpeTarget(rpeMin, rpeMax),
+            rpe: rpeText,
             setType: setType,
           ),
           detail: load == _Load.open
@@ -2256,7 +2358,7 @@ FutureOr<void> Function(ExerciseDefaults defaults)? onRememberDefaults,
             // "Vert Pull 3x7-9, %1RM NA" is chosen on the day; an Assault
             // Bike or a plank has no load at all. Either hides the weight
             // rather than saving a misleading 0 kg.
-            _LoadChoice(value: load, onChanged: (v) => setState(() => load = v)),
+            _LoadChoice(value: load, logging: logging, onChanged: (v) => setState(() => load = v)),
             if (load == _Load.percentage) ...[
               _BasisRow(
                 exercises: pickable,
@@ -2272,6 +2374,7 @@ FutureOr<void> Function(ExerciseDefaults defaults)? onRememberDefaults,
               // percentage. One decimal so half-percent prescriptions like
               // 72.5% can be typed; the +/- step stays 5.
               _RangeInput(
+                allowRange: !logging,
                 value: percentage,
                 max: percentageMax,
                 label: '%1RM',
@@ -2322,7 +2425,18 @@ FutureOr<void> Function(ExerciseDefaults defaults)? onRememberDefaults,
           // How it's marked and how hard it should feel.
           [
             _SetTypeChoice(value: setType, onChanged: (v) => setState(() => setType = v)),
-            _RpeTargetInput(
+            if (logging)
+              Padding(
+                padding: const EdgeInsets.only(top: 16),
+                child: EffortQuestion(
+                  keyPrefix: 'set_editor',
+                  question: 'After the last set, how many more could you have done?',
+                  hint: 'Optional. It helps keep your maxes right.',
+                  repsLeft: repsLeftForRpe(effort),
+                  onChanged: (left) => setState(() => effort = left == null ? null : rpeForRepsLeft(left)),
+                ),
+              )
+            else _RpeTargetInput(
               rpeMin: rpeMin,
               rpeMax: rpeMax,
               onChanged: (min, max) => setState(() {
@@ -2360,6 +2474,7 @@ FutureOr<void> Function(ExerciseDefaults defaults)? onRememberDefaults,
                   rpeMin: rpeMin,
                   rpeMax: rpeTop,
                   setType: setType,
+                  lastSetRpe: effort,
                 ),
             ]);
           } else {
@@ -2375,6 +2490,7 @@ FutureOr<void> Function(ExerciseDefaults defaults)? onRememberDefaults,
               rpeMin: rpeMin,
               rpeMax: rpeTop,
               setType: setType,
+              lastSetRpe: effort,
             ));
           }
           if (chosen != null) await onRememberDefaults!(chosen);
