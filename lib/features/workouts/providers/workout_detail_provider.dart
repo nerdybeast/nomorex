@@ -331,24 +331,24 @@ class WorkoutDetailNotifier extends _$WorkoutDetailNotifier {
 
   /// Saves this never-started workout as finished, in one step, through the
   /// `log_finished_workout` RPC: started and finished at the times given, on
-  /// the lifter's local day, with every set in [workout] logged as typed and
-  /// the effort answers in [efforts] (RPE by set id). A failure leaves the
-  /// workout not started.
+  /// the lifter's local day. A failure leaves the workout not started.
   ///
-  /// [title] and [notes] (the description) carry over to its next instance;
-  /// [sessionNotes] belong to this session. [resolved] is as in
-  /// [finishWorkout].
+  /// [logged] holds the sets the lifter gave a result for
+  /// ([LoggedSet.toJson]); the rest are saved as prescribed. [title] and
+  /// [notes] (the description) carry over to its next instance, and null keeps
+  /// what's there; [sessionNotes] belong to this session. [resolved] is as in
+  /// [finishWorkout]. [planned] says it was a planned workout, for analytics.
   Future<void> logFinishedWorkout({
     required DateTime startedAt,
     required DateTime finishedAt,
-    required String title,
-    required String notes,
+    required List<Map<String, Object>> logged,
+    String? title,
+    String? notes,
     String? sessionNotes,
     Map<String, ResolvedLoad> resolved = const {},
-    Map<String, double> efforts = const {},
+    bool planned = false,
   }) async {
     final current = await future;
-    final setIds = [for (final e in current.exercises) for (final s in e.sets) s.id];
     await _db.rpc('log_finished_workout', params: {
       'p_workout_id': workoutId,
       'p_started_at': startedAt.toUtc().toIso8601String(),
@@ -359,16 +359,15 @@ class WorkoutDetailNotifier extends _$WorkoutDetailNotifier {
       'p_resolved': [
         for (final e in resolved.entries) e.value.toJson(e.key),
       ],
-      'p_logged': [
-        for (final id in setIds) {'set_id': id, 'rpe': ?efforts[id]},
-      ],
+      'p_logged': logged,
       'p_title': title,
       'p_notes': notes,
     });
     ref.read(analyticsProvider).logEvent(AnalyticsEvents.finishedWorkoutLogged, {
       'from_program': current.programInstanceId != null ? 1 : 0,
       'exercises': current.exercises.length,
-      'sets': setIds.length,
+      'sets': current.exercises.fold<int>(0, (n, e) => n + e.sets.length),
+      'planned': planned ? 1 : 0,
     });
 
     _invalidateFinished(current);

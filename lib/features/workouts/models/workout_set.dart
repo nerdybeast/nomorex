@@ -152,7 +152,28 @@ class WorkoutSet {
 
   /// This set done as prescribed and logged at [loggedAt], with [weightKg] (what
   /// its load comes to) and [rpe]. A rep or amount range counts its bottom.
-  WorkoutSet withLog({required DateTime loggedAt, double? weightKg, double? rpe}) => WorkoutSet(
+  WorkoutSet withLog({required DateTime loggedAt, double? weightKg, double? rpe}) => withResult(
+        status: SetStatus.done,
+        loggedAt: loggedAt,
+        weightKg: weightKg,
+        reps: measure.isReps ? targetReps : null,
+        rpe: rpe,
+        durationS: measure == SetMeasure.time ? targetAmount : null,
+        distanceM: measure == SetMeasure.distance ? targetAmount : null,
+        calories: measure == SetMeasure.calories ? targetAmount : null,
+      );
+
+  /// This set's prescription with a result in place of any it had.
+  WorkoutSet withResult({
+    required SetStatus status,
+    DateTime? loggedAt,
+    double? weightKg,
+    int? reps,
+    double? rpe,
+    double? durationS,
+    double? distanceM,
+    double? calories,
+  }) => WorkoutSet(
         id: id,
         workoutExerciseId: workoutExerciseId,
         position: position,
@@ -171,14 +192,14 @@ class WorkoutSet {
         rpeMax: rpeMax,
         absoluteWeightKg: absoluteWeightKg,
         note: note,
-        status: SetStatus.done,
+        status: status,
         loggedAt: loggedAt,
         actualWeightKg: weightKg,
-        actualReps: measure.isReps ? targetReps : null,
+        actualReps: reps,
         actualRpe: rpe,
-        actualDurationS: measure == SetMeasure.time ? targetAmount : null,
-        actualDistanceM: measure == SetMeasure.distance ? targetAmount : null,
-        actualCalories: measure == SetMeasure.calories ? targetAmount : null,
+        actualDurationS: durationS,
+        actualDistanceM: distanceM,
+        actualCalories: calories,
         basisExerciseId: basisExerciseId,
         basisExerciseName: basisExerciseName,
       );

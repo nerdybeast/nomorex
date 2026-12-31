@@ -69,7 +69,7 @@ final class LoggedWorkoutDraftNotifierProvider
 }
 
 String _$loggedWorkoutDraftNotifierHash() =>
-    r'9a351dd9a5c4c99103088371703cc047b3ca8ce3';
+    r'2602aca57a9c47432ed5e7e05531df50a0a41b4f';
 
 /// The draft of one workout, kept while its log or save screen is open. It
 /// goes when the lifter leaves, on purpose: an effort answer that outlived the

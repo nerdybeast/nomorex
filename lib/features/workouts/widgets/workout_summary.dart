@@ -38,6 +38,7 @@ class WorkoutSummary extends ConsumerWidget {
     this.oneRepMaxesByName = const {},
     this.onLog,
     this.readOnly = false,
+    this.asPlan = false,
     this.belowFacts,
     this.badges = const {},
   });
@@ -53,6 +54,10 @@ class WorkoutSummary extends ConsumerWidget {
   /// while saving, and always null when [readOnly].
   final void Function(WorkoutSet set, String label, double? prescribedKg)? onLog;
   final bool readOnly;
+
+  /// On "I already did this" (#269) the question is whether it went as
+  /// planned: no totals, and each line compares with the plan.
+  final bool asPlan;
 
   /// Goes between the totals and the sets: what the workout achieved.
   final Widget? belowFacts;
@@ -105,7 +110,7 @@ class WorkoutSummary extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SummaryFacts(
+        if (!asPlan) SummaryFacts(
           key: const Key('finish_summary_facts'),
           cells: [
             ('${totals.done}/${totals.total}', 'Sets done', null),
@@ -150,13 +155,13 @@ class WorkoutSummary extends ConsumerWidget {
               return needScore.length == 1 ? '1 set needs $what' : '${needScore.length} sets need $what';
             }(),
             body: '${needScore.first.exercise.exerciseName} ${needScore.first.label.toLowerCase()} is scored '
-                '${needScore.first.set.scoreMeasure!.scoreLabel}. Add yours, or finish without it.',
+                '${needScore.first.set.scoreMeasure!.scoreLabel}. Add yours, or ${asPlan ? 'save' : 'finish'} without it.',
             onAdd: onLog == null
                 ? null
                 : () => onLog(needScore.first.set, needScore.first.label, needScore.first.prescribedKg),
           ),
         ],
-        if (!readOnly) ...[
+        if (!readOnly && !asPlan) ...[
         const SizedBox(height: 16),
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -220,6 +225,7 @@ class WorkoutSummary extends ConsumerWidget {
                     line: l,
                     preference: unit,
                     badge: badges[l.set.id],
+                    asPlan: asPlan,
                     onTap: onLog == null ? null : () => onLog(l.set, l.label, l.prescribedKg),
                   ),
               ],
@@ -264,7 +270,7 @@ class _SummaryLine {
 }
 
 class _SummaryRow extends ConsumerWidget {
-  const _SummaryRow({required this.line, required this.preference, required this.onTap, this.badge});
+  const _SummaryRow({required this.line, required this.preference, required this.onTap, this.badge, this.asPlan = false});
 
   final _SummaryLine line;
 
@@ -272,6 +278,7 @@ class _SummaryRow extends ConsumerWidget {
   final String preference;
   final VoidCallback? onTap;
   final SetBadge? badge;
+  final bool asPlan;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -311,11 +318,11 @@ class _SummaryRow extends ConsumerWidget {
     }
 
     final tags = <String>[
-      if (r.kind == SetResultKind.assumed && !line.needsWeight) 'as prescribed',
-      if (r.weightChanged) 'was ${formatWeightForPreference(r.prescribedKg!, preference)}',
-      if (r.repsDiffer(set)) 'target ${set.targetReps}${set.targetRepsMax != null ? '–${set.targetRepsMax}' : ''}',
+      if (r.kind == SetResultKind.assumed && !line.needsWeight) asPlan ? 'as planned' : 'as prescribed',
+      if (r.weightChanged) '${asPlan ? 'planned' : 'was'} ${formatWeightForPreference(r.prescribedKg!, preference)}',
+      if (r.repsDiffer(set)) '${asPlan ? 'planned' : 'target'} ${set.targetReps}${set.targetRepsMax != null ? '–${set.targetRepsMax}' : ''}',
       if (r.amountDiffers(set))
-        'target ${setTarget(measure: set.measure, targetAmount: set.targetAmount, targetAmountMax: set.targetAmountMax, distanceUnit: distanceUnit)}',
+        '${asPlan ? 'planned' : 'target'} ${setTarget(measure: set.measure, targetAmount: set.targetAmount, targetAmountMax: set.targetAmountMax, distanceUnit: distanceUnit)}',
       if (extras.isNotEmpty && !r.isSkipped) extras,
       if (scoreMissing(set) && !r.isSkipped) 'no ${set.scoreMeasure!.label.toLowerCase()}',
       if (line.needsWeight) amount ?? pluralize(r.reps ?? 0, 'rep'),
@@ -362,7 +369,23 @@ class _SummaryRow extends ConsumerWidget {
                 ] else if (asLogged)
                   Icon(Icons.check, size: 16, color: p.primaryText)
                 else if (tags.isNotEmpty)
-                  Text(tags.join(' · '), style: Theme.of(context).textTheme.bodySmall!.copyWith(color: p.fg2)),
+                  // Its own width, so the result keeps the rest of the row. Capped on
+                  // the plan's rows, where "planned 5 · planned 100 kg" is long.
+                  ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: asPlan ? 150 : double.infinity),
+                    child: Text(
+                      tags.join(' · '),
+                      textAlign: TextAlign.end,
+                      style: Theme.of(context).textTheme.bodySmall!.copyWith(
+                        // What went differently stands out from the plan.
+                        color: asPlan && r.kind == SetResultKind.logged ? p.fg1 : p.fg2,
+                      ),
+                    ),
+                  ),
+                if (asPlan) ...[
+                  const SizedBox(width: 8),
+                  Icon(Icons.chevron_right, size: 20, color: p.fg3),
+                ],
               ],
             ),
           ),
@@ -372,7 +395,6 @@ class _SummaryRow extends ConsumerWidget {
   }
 }
 
-/// The summary's three numbers in one bordered strip.
 /// Totals side by side in one bordered box.
 class SummaryFacts extends StatelessWidget {
   const SummaryFacts({super.key, required this.cells});

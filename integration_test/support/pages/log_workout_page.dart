@@ -61,6 +61,23 @@ class LogWorkoutPage {
     await _tap(find.byKey(const ValueKey('action_Yesterday')));
   }
 
+  /// From a planned workout's own screen to its save page.
+  Future<void> alreadyDidThis() async {
+    await _tap(find.byKey(const Key('workout_already_done')));
+    await waitFor(tester, save);
+  }
+
+  /// Skips the planned set at [index] of the page, through its log sheet.
+  Future<void> skipSet(int index) async {
+    final row = find.byWidgetPredicate((w) => w.key is ValueKey<String> && (w.key! as ValueKey<String>).value.startsWith('finish_set_')).at(index);
+    await tester.ensureVisible(row);
+    await tester.pumpAndSettle();
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    await _tap(find.text('Skip set'));
+    await waitFor(tester, find.text('Skipped'));
+  }
+
   Future<void> submit() async {
     await _tap(save);
     await waitFor(tester, saved);

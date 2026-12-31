@@ -284,18 +284,52 @@ class _StatusSection extends StatelessWidget {
       default: // 'not_started'
         if (workout.isArchived) return const SizedBox.shrink();
         if (hasHistory) {
-          return _NotStartedWithHistoryActions(
-            workoutGroupId: workout.workoutGroupId,
-            notifier: notifier,
+          return _WithAlreadyDone(
+            workoutId: workout.id,
+            isBusy: isBusy,
+            child: _NotStartedWithHistoryActions(
+              workoutGroupId: workout.workoutGroupId,
+              notifier: notifier,
+            ),
           );
         }
-        return PageAction(
-          onPressed: isBusy ? null : () => notifier.startWorkout(),
-          icon: Icons.play_arrow,
-          label: 'Start workout',
+        return _WithAlreadyDone(
+          workoutId: workout.id,
+          isBusy: isBusy,
+          child: PageAction(
+            onPressed: isBusy ? null : () => notifier.startWorkout(),
+            icon: Icons.play_arrow,
+            label: 'Start workout',
+          ),
         );
     }
   }
+}
+
+/// [child], the button that starts the workout, over "I already did this" for
+/// one done without the app (#269).
+class _WithAlreadyDone extends StatelessWidget {
+  const _WithAlreadyDone({required this.workoutId, required this.isBusy, required this.child});
+
+  final String workoutId;
+  final bool isBusy;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      child,
+      const SizedBox(height: 8),
+      PageAction(
+        buttonKey: const Key('workout_already_done'),
+        style: NomorexTokens.of(context).secondaryButtonStyle,
+        onPressed: isBusy ? null : () => context.push(AppConstants.routeWorkoutDone(workoutId)),
+        icon: Icons.check_circle_outline,
+        label: 'I already did this',
+      ),
+    ],
+  );
 }
 
 // Pause/Resume + Finish, pinned below all the workout's content rather than

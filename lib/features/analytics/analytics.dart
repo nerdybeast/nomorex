@@ -41,7 +41,8 @@ abstract final class AnalyticsEvents {
   static const workoutFinished = 'workout_finished';
 
   /// A workout done earlier, saved as finished without being started. Params:
-  /// `from_program` = 1 | 0, `exercises`, `sets` (counts).
+  /// `from_program` = 1 | 0, `exercises`, `sets` (counts), `planned` = 1 | 0
+  /// ("I already did this" on a planned workout).
   static const finishedWorkoutLogged = 'finished_workout_logged';
 
   /// Params: `reps`.

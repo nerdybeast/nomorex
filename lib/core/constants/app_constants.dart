@@ -74,6 +74,9 @@ class AppConstants {
   /// done and what to call it.
   static const String routeWorkoutLog = '/workouts/log';
   static String routeWorkoutLogSave(String id) => '/workouts/$id/log';
+
+  /// "I already did this": saving a planned workout as done.
+  static String routeWorkoutDone(String id) => '/workouts/$id/done';
   static String routeWorkoutDetail(String id) => '/workouts/$id';
   /// One finished session's results, opened from Workout history.
   static String routeWorkoutSession(String id) => '/workouts/$id/session';
