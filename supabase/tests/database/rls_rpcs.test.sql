@@ -8,7 +8,7 @@
 --   supabase test db        # local stack only; never --linked
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(39);
+select plan(41);
 
 -- ---------------------------------------------------------------------------
 -- Fixtures, written as superuser with fixed ids.
@@ -91,6 +91,12 @@ select throws_like(
 select throws_like(
   $$ select public.finish_workout((select live_workout from u), 'b was here', current_date) $$,
   'not_found:%', 'finish_workout refuses a''s live workout');
+select throws_like(
+  $$ select public.log_finished_workout((select priv_workout from u), now() - interval '1 hour', now(), current_date, current_date) $$,
+  'not_found:%', 'log_finished_workout refuses a''s private workout');
+select throws_like(
+  $$ select public.log_finished_workout((select pub_workout from u), now() - interval '1 hour', now(), current_date, current_date) $$,
+  'not_found:%', 'log_finished_workout refuses a''s public workout too');
 select throws_like(
   $$ select public.copy_workout_tree((select pub_workout from u), (select priv_workout from u)) $$,
   'not_found:%', 'copy_workout_tree refuses a''s workouts');
