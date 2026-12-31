@@ -9,23 +9,22 @@
 #   ./scripts/device-env.sh --check      # say whether the file is current; change nothing
 #
 # A phone can't use 127.0.0.1 (that's the phone itself), and the Mac's address
-# changes with the network or the router's lease, so run this after switching
-# networks, then rebuild: the URL is compiled into the app
+# changes with the network or the router's lease, and the port with the git
+# branch, so run this after switching either, then rebuild: the URL is compiled into the app
 # (flutter run --flavor local --dart-define-from-file=.env.device.json).
 #
-# The publishable key comes from the running stack (`supabase status`), and
+# The port and publishable key come from the running stack (`supabase status`), and
 # any other fields already in the file are kept. The file is gitignored.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 FILE=.env.device.json
-PORT=54321
 
 check=false
 ip=""
 case "${1:-}" in
   --check) check=true ;;
-  -h | --help) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+  -h | --help) sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
   "") ;;
   *) ip="$1" ;;
 esac
@@ -49,6 +48,10 @@ if [[ -z "$ip" ]]; then
     exit 1
   fi
 fi
+# The running stack's port differs per branch (see scripts/local-env.sh).
+read -r local_url key <<<"$(./scripts/local-env.sh --print)"
+if [[ -z "${key:-}" ]]; then exit 1; fi
+PORT="${local_url##*:}"
 url="http://$ip:$PORT"
 
 if $check; then
@@ -62,18 +65,10 @@ if $check; then
   exit 0
 fi
 
-if ! status_json="$(supabase status -o json 2>/dev/null)"; then
-  echo "The local Supabase stack isn't running. Start it with: supabase start" >&2
-  exit 1
-fi
-
-python3 -I - "$FILE" "$url" "$status_json" <<'PY'
+python3 -I - "$FILE" "$url" "$key" <<'PY'
 import json, os, sys
 
-path, url, status = sys.argv[1], sys.argv[2], json.loads(sys.argv[3])
-key = status.get("PUBLISHABLE_KEY") or status.get("ANON_KEY")
-if not key:
-    sys.exit("supabase status didn't report a publishable key.")
+path, url, key = sys.argv[1:]
 
 data = {}
 if os.path.exists(path):

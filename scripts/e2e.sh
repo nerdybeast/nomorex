@@ -67,34 +67,20 @@ if [[ "$RESET" == 1 ]]; then
   supabase db reset
 fi
 
-# Locally, use the same .env.local.json the app is normally run with. In CI
-# that file doesn't exist (it's gitignored and created per machine), so read
-# the connection details straight off the running stack instead.
-if [[ -f "$ENV_FILE" ]]; then
-  echo "==> Using $ENV_FILE"
-  DART_DEFINES=(--dart-define-from-file="$ENV_FILE")
-else
-  echo "==> No $ENV_FILE; reading config from the running stack"
-  sb_status="$(supabase status -o env)"
-  api_url="$(sed -n 's/^API_URL="\(.*\)"$/\1/p' <<<"$sb_status")"
-  pub_key="$(sed -n 's/^PUBLISHABLE_KEY="\(.*\)"$/\1/p' <<<"$sb_status")"
-  if [[ -z "$api_url" || -z "$pub_key" ]]; then
-    echo "error: could not read API_URL / PUBLISHABLE_KEY from supabase status" >&2
-    exit 1
-  fi
-  DART_DEFINES=(
-    --dart-define=SUPABASE_URL="$api_url"
-    --dart-define=SUPABASE_PUBLISHABLE_KEY="$pub_key"
-  )
-fi
+# The app is built against the stack that's running now. Each branch has its own,
+# on its own port, so a file written on another branch would test that one's.
+echo "==> Pointing $ENV_FILE at the running stack"
+./scripts/local-env.sh
+DART_DEFINES=(--dart-define-from-file="$ENV_FILE")
 
 # Without --reset the stack may predate the e2e user (seed.sql only runs on a
 # reset), and every test would fail at sign-in with a confusing auth error.
 if [[ "$RESET" == 0 ]]; then
-  # Only block when the DB could be read and the user is really absent.
-  if has_user="$(docker exec supabase_db_nomorex psql -U postgres -tAc \
-    "select count(*) from auth.users where email = 'e2e@e2e.com'" 2>/dev/null)" \
-    && [[ "$has_user" == "0" ]]; then
+  read -r api_url pub_key <<<"$(./scripts/local-env.sh --print)"
+  # Only block when the server answered and refused the sign-in.
+  if curl -s --max-time 30 "$api_url/auth/v1/token?grant_type=password" -H "apikey: $pub_key" \
+    -H 'Content-Type: application/json' -d '{"email":"e2e@e2e.com","password":"123456"}' \
+    | grep -q invalid_credentials; then
     echo "error: the local database has no e2e@e2e.com user (seed.sql adds it)." >&2
     echo "       Run ./scripts/e2e.sh --reset once. That replaces your local data with the seed." >&2
     exit 1

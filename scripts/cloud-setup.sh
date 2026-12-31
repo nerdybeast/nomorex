@@ -39,6 +39,9 @@ source "$REPO_ROOT/scripts/lib/cloud.sh"
 STATUS_FILE="/var/lib/nomorex-cloud-setup.status"
 RESULTS_DIR="$(mktemp -d)"
 
+# The classic local stack, as in CI (.github/actions/setup-supabase).
+export SUPABASE_EXPERIMENTAL_STACK_ENABLED=0
+
 if ! read_pins "$REPO_ROOT"; then
   echo "cloud-setup: cannot continue without version pins" >&2
   exit 0
