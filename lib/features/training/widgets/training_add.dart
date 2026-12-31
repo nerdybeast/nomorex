@@ -58,7 +58,7 @@ enum TrainingAddKind {
   String get importLabel => this == pr ? 'Import PRs' : 'Import a $noun';
 }
 
-enum _AddAction { build, import, community }
+enum _AddAction { build, log, import, community }
 
 /// The add control beside a Training view's search, so it stays in place
 /// however long the list grows. On a phone it's a "+" opening every way to add
@@ -134,6 +134,8 @@ class TrainingAddControls extends ConsumerWidget {
       title: kind == TrainingAddKind.pr ? 'Add PRs' : 'Add a ${kind.noun}',
       actions: [
         SheetAction(_AddAction.build, kind == TrainingAddKind.pr ? 'Add a PR' : 'Build a ${kind.noun}', Icons.add),
+        if (kind == TrainingAddKind.workout)
+          SheetAction(_AddAction.log, kLogWorkoutAction.label, kLogWorkoutAction.icon),
         if (importable) SheetAction(_AddAction.import, kind.importLabel, kAiImportAction.icon),
         if (kind.community != null)
           SheetAction(_AddAction.community, 'Find in Community', NavSection.community.icon),
@@ -143,6 +145,8 @@ class TrainingAddControls extends ConsumerWidget {
     switch (action) {
       case _AddAction.build:
         context.push(kind.newRoute);
+      case _AddAction.log:
+        context.push(kLogWorkoutAction.route);
       case _AddAction.import:
         context.push(kind.importRoute);
       case _AddAction.community:
@@ -182,6 +186,14 @@ class TrainingStartOptions extends ConsumerWidget {
             title: 'Build a $noun',
             detail: 'Start from scratch with your own exercises and sets.',
             onTap: () => context.push(kind.newRoute),
+          ),
+        if (kind == TrainingAddKind.workout)
+          StartOptionTile(
+            key: const Key('workouts_start_log'),
+            icon: kLogWorkoutAction.icon,
+            title: kLogWorkoutAction.label,
+            detail: kLogWorkoutAction.detail!,
+            onTap: () => context.push(kLogWorkoutAction.route),
           ),
         StartOptionTile(
           key: Key('${kind.keyPrefix}_start_community'),

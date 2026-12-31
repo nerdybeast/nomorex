@@ -33,7 +33,7 @@ final class WorkoutsNotifierProvider
   WorkoutsNotifier create() => WorkoutsNotifier();
 }
 
-String _$workoutsNotifierHash() => r'7c8afaa766619ecfaa6131a43dd4d714c68d3ff8';
+String _$workoutsNotifierHash() => r'a9d2f15b58c08138339c5599c77606e1b4eacab4';
 
 abstract class _$WorkoutsNotifier extends $AsyncNotifier<List<Workout>> {
   FutureOr<List<Workout>> build();

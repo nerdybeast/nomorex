@@ -22,10 +22,12 @@ Future<DateTime?> showSessionTimeSheet(
   required SessionTimes times,
   required SessionTimeField field,
   required DateTime now,
-}) {
-  final body = _SessionTimeBody(times: times, field: field, now: now);
-  return isMobile(context)
-      ? showModalBottomSheet<DateTime>(
+}) => showTimeSheet(context, _SessionTimeBody(times: times, field: field, now: now));
+
+/// A bottom sheet on a phone, a panel wider: how every sheet with time wheels
+/// opens.
+Future<T?> showTimeSheet<T>(BuildContext context, Widget body) => isMobile(context)
+      ? showModalBottomSheet<T>(
           context: context,
           isScrollControlled: true,
           useSafeArea: true,
@@ -35,7 +37,7 @@ Future<DateTime?> showSessionTimeSheet(
             child: body,
           ),
         )
-      : showDialog<DateTime>(
+      : showDialog<T>(
           context: context,
           builder: (ctx) => Dialog(
             clipBehavior: Clip.antiAlias,
@@ -45,7 +47,36 @@ Future<DateTime?> showSessionTimeSheet(
             ),
           ),
         );
-}
+
+/// Hour, minute and AM/PM wheels showing [at]'s time of day, for a
+/// [WheelPicker]. [at] is read as each wheel turns, so two turning at once
+/// both count. [onChanged] gets the new hour (0–23) and minute.
+List<Widget> clockWheels(BuildContext context, DateTime Function() at, void Function(int hour, int minute) onChanged) => [
+  WheelColumn(
+    key: const Key('session_time_hour'),
+    label: 'Hour',
+    items: [for (var h = 0; h < 12; h++) '${h == 0 ? 12 : h}'],
+    initialIndex: at().hour % 12,
+    loops: true,
+    onChanged: (i) => onChanged(at().hour ~/ 12 * 12 + i, at().minute),
+  ),
+  ExcludeSemantics(child: Text(':', style: NomorexTokens.of(context).stepperValue)),
+  WheelColumn(
+    key: const Key('session_time_minute'),
+    label: 'Minute',
+    items: [for (var m = 0; m < 60; m++) '$m'.padLeft(2, '0')],
+    initialIndex: at().minute,
+    loops: true,
+    onChanged: (i) => onChanged(at().hour, i),
+  ),
+  WheelColumn(
+    key: const Key('session_time_period'),
+    label: 'AM or PM',
+    items: const ['AM', 'PM'],
+    initialIndex: at().hour ~/ 12,
+    onChanged: (i) => onChanged(at().hour % 12 + i * 12, at().minute),
+  ),
+];
 
 class _SessionTimeBody extends StatefulWidget {
   const _SessionTimeBody({required this.times, required this.field, required this.now});
@@ -76,8 +107,8 @@ class _SessionTimeBodyState extends State<_SessionTimeBody> {
   static DateTime _earlier(DateTime a, DateTime b) => a.isBefore(b) ? a : b;
   static DateTime _later(DateTime a, DateTime b) => a.isAfter(b) ? a : b;
 
-  void _setTime({int? hour, int? minute}) =>
-      setState(() => _at = DateTime(_at.year, _at.month, _at.day, hour ?? _at.hour, minute ?? _at.minute));
+  void _setTime({required int hour, required int minute}) =>
+      setState(() => _at = DateTime(_at.year, _at.month, _at.day, hour, minute));
 
   Future<void> _pickDate() async {
     final picked = await showDatePicker(context: context, initialDate: _at, firstDate: _min, lastDate: _max);
@@ -139,30 +170,7 @@ class _SessionTimeBodyState extends State<_SessionTimeBody> {
           WheelPicker(
             key: const Key('session_time_wheels'),
             children: [
-              WheelColumn(
-                key: const Key('session_time_hour'),
-                label: 'Hour',
-                items: [for (var h = 0; h < 12; h++) '${h == 0 ? 12 : h}'],
-                initialIndex: _at.hour % 12,
-                loops: true,
-                onChanged: (i) => _setTime(hour: _at.hour ~/ 12 * 12 + i),
-              ),
-              ExcludeSemantics(child: Text(':', style: tokens.stepperValue)),
-              WheelColumn(
-                key: const Key('session_time_minute'),
-                label: 'Minute',
-                items: [for (var m = 0; m < 60; m++) '$m'.padLeft(2, '0')],
-                initialIndex: _at.minute,
-                loops: true,
-                onChanged: (i) => _setTime(minute: i),
-              ),
-              WheelColumn(
-                key: const Key('session_time_period'),
-                label: 'AM or PM',
-                items: const ['AM', 'PM'],
-                initialIndex: _at.hour ~/ 12,
-                onChanged: (i) => _setTime(hour: _at.hour % 12 + i * 12),
-              ),
+              ...clockWheels(context, () => _at, (hour, minute) => _setTime(hour: hour, minute: minute)),
             ],
           ),
           const SizedBox(height: 12),

@@ -103,6 +103,20 @@ class WorkoutsNotifier extends _$WorkoutsNotifier {
     await future;
   }
 
+  /// Deletes a workout that was never started, for backing out of logging a
+  /// finished one (#268). The status filter makes that a guarantee: a session
+  /// started meanwhile, or a finished one, can't be deleted through here.
+  Future<void> deleteNotStarted(String id) async {
+    await _db
+        .from('workouts')
+        .delete()
+        .eq('id', id)
+        .eq('user_id', _db.auth.currentUser!.id)
+        .eq('status', 'not_started');
+    ref.invalidateSelf();
+    await future;
+  }
+
   /// Every provider whose rendered output changes when a group moves between
   /// active, archived and gone. workoutDetailProvider is invalidated as a
   /// whole family because the change spans every row in the group.

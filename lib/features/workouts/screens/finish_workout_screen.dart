@@ -25,6 +25,7 @@ import '../../personal_bests/providers/personal_bests_provider.dart';
 import '../../personal_bests/models/personal_best.dart';
 import '../../personal_bests/utils/current_max.dart';
 import '../../personal_bests/utils/finish_milestones.dart';
+import '../../personal_bests/utils/save_finish_answers.dart';
 import '../../personal_bests/widgets/finish_milestones.dart';
 import '../../programs/utils/run_max_prompt.dart';
 import '../../programs/widgets/run_max_prompt_sheet.dart';
@@ -82,75 +83,6 @@ class _FinishWorkoutScreenState extends ConsumerState<FinishWorkoutScreen> {
   void dispose() {
     _notesController.dispose();
     super.dispose();
-  }
-
-  /// Saves the suggested maxes answered here (#234), after the workout:
-  /// saved first, a new max would change the loads the save resolves this
-  /// session's unlogged percentage sets from. Each answered lift is then
-  /// marked answered, dated after the workout finished, so the Maxes view
-  /// doesn't ask about the same sets again. The workout is already saved,
-  /// so a failure here only says so.
-  ///
-  /// [milestones] go first (#249). A PR is saved whatever was answered: "Keep"
-  /// and no answer only leave the current max alone.
-  ///
-  /// Everything is dated [finishedAt], so a PR from a workout finished for
-  /// yesterday is yesterday's; a max the lifter chose counts from today.
-  Future<void> _applyMaxAnswers(List<FinishMilestone> milestones, DateTime finishedAt) async {
-    final covered = {for (final m in milestones) if (m.isPr || m.asksForMax) m.maxExerciseId};
-    final messenger = ScaffoldMessenger.of(context);
-    final notifier = ref.read(personalBestsProvider.notifier);
-    final keeps = ref.read(maxSuggestionKeepsProvider.notifier);
-    final unsaved = <String>[];
-
-    for (final m in milestones) {
-      final answer = m.asksForMax ? _milestoneAnswers[m.key] : null;
-      if (answer != null) _answeredLifts.add(m.maxExerciseId);
-      try {
-        final use = answer is MilestoneUse;
-        if (m.isPr || use) {
-          await notifier.addPr(
-            exerciseId: m.maxExerciseId,
-            weightKg: m.weightKg,
-            reps: m.reps,
-            date: finishedAt,
-            setsCurrentMax: use,
-            currentMaxOn: use ? currentMaxOnFor(finishedAt) : null,
-            sourceWorkoutSetId: m.setId,
-          );
-        }
-        if (answer case MilestoneEntered(:final weightKg, :final reps)) {
-          await notifier.addPr(
-            exerciseId: m.maxExerciseId,
-            weightKg: weightKg,
-            reps: reps,
-            date: finishedAt,
-            currentMaxOn: currentMaxOnFor(finishedAt),
-            kind: MaxKind.current,
-          );
-        }
-        if (answer != null) await keeps.keep(m.maxExerciseId, DateTime.now());
-      } catch (e, st) {
-        await Sentry.captureException(e, stackTrace: st);
-        unsaved.add(m.isPr ? '${m.exerciseName} PR' : '${m.exerciseName} max');
-      }
-    }
-    for (final answer in _maxAnswers) {
-      if (covered.contains(answer.exerciseId)) continue;
-      _answeredLifts.add(answer.exerciseId);
-      try {
-        await answer.save?.call(notifier, finishedAt);
-        await keeps.keep(answer.exerciseId, DateTime.now());
-      } catch (e, st) {
-        await Sentry.captureException(e, stackTrace: st);
-        unsaved.add('new max');
-      }
-    }
-    if (unsaved.isNotEmpty) {
-      messenger.showSnackBar(
-        SnackBar(content: Text("Workout saved, but your ${unsaved.join(', ')} wasn't. Add it from Maxes.")),
-      );
-    }
   }
 
   /// "Yes, I got it": logs the set as prescribed, which makes it a PR.
@@ -284,7 +216,17 @@ class _FinishWorkoutScreenState extends ConsumerState<FinishWorkoutScreen> {
         startedAt: _startedAt,
         finishedAt: _finishedAt,
       );
-      await _applyMaxAnswers(milestones, finishedAt);
+      if (!mounted) return;
+      _answeredLifts.addAll(
+        await saveFinishAnswers(
+          ref,
+          ScaffoldMessenger.of(context),
+          milestones: milestones,
+          milestoneAnswers: _milestoneAnswers,
+          maxAnswers: _maxAnswers,
+          finishedAt: finishedAt,
+        ),
+      );
       await _askRunMaxes(finishedAt);
       // pop, not go(routeWorkoutDetail(...)): this screen is always reached
       // by pushing on top of WorkoutDetailScreen, which go() would discard

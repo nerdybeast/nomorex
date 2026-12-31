@@ -325,6 +325,62 @@ class WorkoutDetailNotifier extends _$WorkoutDetailNotifier {
       'from_program': current.programInstanceId != null ? 1 : 0,
     });
 
+    _invalidateFinished(current);
+    await _refresh();
+  }
+
+  /// Saves this never-started workout as finished, in one step, through the
+  /// `log_finished_workout` RPC: started and finished at the times given, on
+  /// the lifter's local day, with every set in [workout] logged as typed and
+  /// the effort answers in [efforts] (RPE by set id). A failure leaves the
+  /// workout not started.
+  ///
+  /// [title] and [notes] (the description) carry over to its next instance;
+  /// [sessionNotes] belong to this session. [resolved] is as in
+  /// [finishWorkout].
+  Future<void> logFinishedWorkout({
+    required DateTime startedAt,
+    required DateTime finishedAt,
+    required String title,
+    required String notes,
+    String? sessionNotes,
+    Map<String, ResolvedLoad> resolved = const {},
+    Map<String, double> efforts = const {},
+  }) async {
+    final current = await future;
+    final setIds = [for (final e in current.exercises) for (final s in e.sets) s.id];
+    await _db.rpc('log_finished_workout', params: {
+      'p_workout_id': workoutId,
+      'p_started_at': startedAt.toUtc().toIso8601String(),
+      'p_finished_at': finishedAt.toUtc().toIso8601String(),
+      'p_date': startedAt.toLocal().toIso8601String().split('T').first,
+      'p_today': DateTime.now().toIso8601String().split('T').first,
+      'p_session_notes': sessionNotes,
+      'p_resolved': [
+        for (final e in resolved.entries) e.value.toJson(e.key),
+      ],
+      'p_logged': [
+        for (final id in setIds) {'set_id': id, 'rpe': ?efforts[id]},
+      ],
+      'p_title': title,
+      'p_notes': notes,
+    });
+    ref.read(analyticsProvider).logEvent(AnalyticsEvents.finishedWorkoutLogged, {
+      'from_program': current.programInstanceId != null ? 1 : 0,
+      'exercises': current.exercises.length,
+      'sets': setIds.length,
+    });
+
+    _invalidateFinished(current);
+    // It's saved whatever the re-read does. A failure there shows where the
+    // workout is shown, rather than as a save that didn't work.
+    try {
+      await _refresh();
+    } catch (_) {}
+  }
+
+  /// Everything that shows a workout which has just become finished.
+  void _invalidateFinished(Workout current) {
     ref.invalidate(workoutsProvider);
     ref.invalidate(inProgressWorkoutsProvider);
     ref.invalidate(finishedWorkoutsProvider);
@@ -336,7 +392,6 @@ class WorkoutDetailNotifier extends _$WorkoutDetailNotifier {
       ref.invalidate(finishedProgramInstancesProvider);
       ref.invalidate(programInstanceDetailProvider(current.programInstanceId!));
     }
-    await _refresh();
   }
 
   Future<void> discardSession() async {

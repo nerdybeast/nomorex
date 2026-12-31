@@ -105,7 +105,7 @@ class WorkoutSummary extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _Facts(
+        SummaryFacts(
           key: const Key('finish_summary_facts'),
           cells: [
             ('${totals.done}/${totals.total}', 'Sets done', null),
@@ -373,8 +373,9 @@ class _SummaryRow extends ConsumerWidget {
 }
 
 /// The summary's three numbers in one bordered strip.
-class _Facts extends StatelessWidget {
-  const _Facts({super.key, required this.cells});
+/// Totals side by side in one bordered box.
+class SummaryFacts extends StatelessWidget {
+  const SummaryFacts({super.key, required this.cells});
 
   /// Value, label, and an optional second line under the label.
   final List<(String, String, String?)> cells;
