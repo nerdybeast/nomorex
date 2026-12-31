@@ -15,12 +15,15 @@ import '../../../shared/widgets/unit_toggle.dart';
 import '../../../shared/widgets/summary_card.dart' show pluralize;
 import '../../programs/utils/program_day_brief.dart' show repsNumber;
 import '../models/workout_set.dart';
+import '../utils/logged_set.dart';
 import '../utils/set_resolver.dart';
 import '../utils/set_result.dart';
 import '../utils/set_target.dart';
 import '../providers/workout_detail_provider.dart';
 import '../../profile/providers/profile_provider.dart';
 import 'effort_question.dart';
+
+export '../utils/logged_set.dart';
 
 /// A set read the way a lifter loads the bar. The main line is reps by load,
 /// "3 × 165 lbs / 75 kg", the thing to read first; the second line is the
@@ -421,57 +424,6 @@ class LogSetChip extends StatelessWidget {
       ),
     );
   }
-}
-
-/// What the log sheet asks for.
-enum LogAction {
-  /// Save the values and mark the set done.
-  save,
-
-  /// Mark the set skipped.
-  skip,
-
-  /// Back to not logged (also un-skips): saved as prescribed at the finish.
-  clear,
-}
-
-/// What the log sheet hands back. Weights in kg; each measure null when it
-/// wasn't recorded.
-class LoggedSet {
-  const LoggedSet({
-    required this.reps,
-    required this.rpe,
-    this.weightKg,
-    this.durationS,
-    this.distanceM,
-    this.calories,
-  }) : action = LogAction.save;
-
-  const LoggedSet.skip()
-      : action = LogAction.skip,
-        reps = null,
-        rpe = null,
-        weightKg = null,
-        durationS = null,
-        distanceM = null,
-        calories = null;
-
-  const LoggedSet.cleared()
-      : action = LogAction.clear,
-        reps = null,
-        rpe = null,
-        weightKg = null,
-        durationS = null,
-        distanceM = null,
-        calories = null;
-
-  final LogAction action;
-  final int? reps;
-  final double? rpe;
-  final double? weightKg;
-  final double? durationS;
-  final double? distanceM;
-  final double? calories;
 }
 
 /// One sheet for everything recorded on a set, starting at the prescription

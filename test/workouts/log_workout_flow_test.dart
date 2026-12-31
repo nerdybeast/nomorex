@@ -127,11 +127,12 @@ class _Detail extends WorkoutDetailNotifier {
   Future<void> logFinishedWorkout({
     required DateTime startedAt,
     required DateTime finishedAt,
-    required String title,
-    required String notes,
+    required List<Map<String, Object>> logged,
+    String? title,
+    String? notes,
     String? sessionNotes,
     Map<String, ResolvedLoad> resolved = const {},
-    Map<String, double> efforts = const {},
+    bool planned = false,
   }) async {
     if (store.failSave) throw Exception('offline');
     store.saves.add({
@@ -140,7 +141,7 @@ class _Detail extends WorkoutDetailNotifier {
       'title': title,
       'notes': notes,
       'sessionNotes': sessionNotes,
-      'efforts': efforts,
+      'efforts': {for (final l in logged) if (l.containsKey('rpe')) l['set_id']: l['rpe']},
     });
   }
 }

@@ -213,6 +213,10 @@ GoRouter router(Ref ref) {
             builder: (_, state) => SaveLoggedWorkoutScreen(workoutId: state.pathParameters['id']!),
           ),
           GoRoute(
+            path: '/workouts/:id/done',
+            builder: (_, state) => SaveLoggedWorkoutScreen(workoutId: state.pathParameters['id']!, planned: true),
+          ),
+          GoRoute(
             path: '/workouts/:id/edit',
             builder: (_, state) =>
                 EditWorkoutScreen(workoutId: state.pathParameters['id']!),

@@ -374,6 +374,7 @@ void main() {
       );
 
       expect(find.text('Start workout'), findsOneWidget);
+      expect(find.text('I already did this'), findsOneWidget);
       expect(find.text('Pause'), findsNothing);
       expect(find.text('Finish'), findsNothing);
       expect(find.text('Do this workout again'), findsNothing);
@@ -421,6 +422,7 @@ void main() {
       expect(find.text('Start workout'), findsNothing);
       expect(find.text('Do this workout again'), findsOneWidget);
       expect(find.text('View history'), findsOneWidget);
+      expect(find.text('I already did this'), findsOneWidget);
 
       await tester.tap(find.text('Do this workout again'));
       await tester.pumpAndSettle();

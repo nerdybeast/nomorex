@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:nomorex/core/constants/app_constants.dart';
+import 'package:nomorex/features/programs/widgets/program_day_card.dart';
 
 import '../harness.dart';
 
@@ -51,5 +52,23 @@ class ProgramSessionsPage {
 
   Future<void> openRun(String instanceId) async {
     await _go(AppConstants.routeProgramInstanceDetail(instanceId));
+  }
+
+  static Finder checkedDay(String title) => find.byWidgetPredicate(
+    (w) => w is ProgramDayCard && w.title == title && w.completed,
+    description: 'the day "$title" checked in the run',
+  );
+
+  /// Opens a day's workout from the run.
+  Future<void> openDay(String title) async {
+    await waitFor(tester, find.text(title));
+    await _tap(find.text(title));
+  }
+
+  /// Back from a day's workout to the run it was opened from, without
+  /// reloading anything.
+  Future<void> backToRun() async {
+    GoRouter.of(tester.element(find.byType(Scaffold).first)).pop();
+    await tester.pumpAndSettle();
   }
 }
