@@ -86,14 +86,37 @@ gitignored). It has no `SENTRY_DSN`: local sends no telemetry.
 ```json
 {
   "APP_ENV": "local",
-  "SUPABASE_URL": "http://127.0.0.1:54321",
+  "SUPABASE_URL": "http://127.0.0.1:<this stack's port>",
   "SUPABASE_PUBLISHABLE_KEY": "sb_publishable_<local-key>"
 }
 ```
 
 ```bash
+supabase start
+./scripts/local-env.sh               # writes the file from the running stack
 flutter run --dart-define-from-file=.env.local.json
 ```
+
+#### Local stacks per branch
+
+`[experimental.stack]` in `supabase/config.toml` turns on the Supabase CLI's new
+local stack (CLI 3.8 or later here). Each checkout and git branch gets its own
+stack, with its own ports and its own data, so worktrees can run side by side:
+
+- After switching branches, `supabase start` creates that branch's stack from
+  the migrations and seed, or resumes the one it had. Run
+  `./scripts/local-env.sh` and rebuild, because the URL is compiled in.
+- The branch you left keeps its stack running. `supabase stop` stops the current
+  branch's and keeps its data; `supabase stack stop --all` stops every one.
+- `supabase stack list` shows them all. `supabase stack destroy` deletes one and
+  its data for good, for a branch you're finished with.
+- To keep one database across branches, export its ID (from
+  `supabase stack list --output-format json`) as `SUPABASE_STACK`.
+- `supabase/supabase.lock` pins the service versions. Commit it when it changes.
+
+CI and cloud sessions use the classic stack (`SUPABASE_EXPERIMENTAL_STACK_ENABLED=0`,
+set in `.github/actions/setup-supabase` and the session hook). The same variable
+switches one shell back locally.
 
 The local keys are fixed demo credentials — identical on every machine and not
 secret. Run `supabase status` to print the current values. Note that Android
@@ -113,7 +136,7 @@ flutter run --flavor local --dart-define-from-file=.env.device.json
 ```
 
 The address changes with the network and the router's lease, and the URL is
-compiled in, so update the file and rebuild whenever the phone can't reach the
+compiled in (the port is the branch's stack's), so update the file and rebuild whenever the phone can't reach the
 stack. The script warns when the stack doesn't answer at the new address (on a
 Mac, usually the firewall).
 
@@ -847,7 +870,7 @@ How a key problem shows up in the app's "Test AI connection":
   unavailable right now…").
 
 Either way the real error is in the function logs: `supabase functions serve`
-output locally (or `docker logs supabase_edge_runtime_nomorex`), Dashboard →
+output locally (or `supabase stack logs --service functions`), Dashboard →
 Edge Functions → Logs on the hosted project.
 
 The worker also fails to boot with `BOOT_ERROR` if a `deno.lock` turns up in
@@ -858,7 +881,7 @@ runs don't write one; delete any that appears.
 
 ```bash
 supabase start
-supabase functions serve ai          # http://127.0.0.1:54321/functions/v1/ai/<flow>
+supabase functions serve ai          # <API_URL>/functions/v1/ai/<flow>
 flutter run -d chrome --dart-define-from-file=.env.local.json
 ```
 
@@ -867,11 +890,12 @@ In a debug build, Profile → Developer → **Test AI connection** runs the
 Claude call in one go. Or use curl with a real session:
 
 ```bash
-TOKEN=$(curl -s "http://127.0.0.1:54321/auth/v1/token?grant_type=password" \
-  -H "apikey: <publishable key>" -H 'Content-Type: application/json' \
+read -r API_URL KEY <<<"$(./scripts/local-env.sh --print)"
+TOKEN=$(curl -s "$API_URL/auth/v1/token?grant_type=password" \
+  -H "apikey: $KEY" -H 'Content-Type: application/json' \
   -d '{"email":"a@a.com","password":"123456"}' | jq -r .access_token)
-curl -X POST http://127.0.0.1:54321/functions/v1/ai/smokeTest \
-  -H "apikey: <publishable key>" -H "Authorization: Bearer $TOKEN" \
+curl -X POST "$API_URL/functions/v1/ai/smokeTest" \
+  -H "apikey: $KEY" -H "Authorization: Bearer $TOKEN" \
   -H 'Content-Type: application/json' -d '{"data":{}}'
 ```
 
@@ -929,10 +953,9 @@ It starts the stack and builds and launches the app once to run every file in
 (`e2e@e2e.com`), so it doesn't need a fresh database and leaves `a@a.com`'s data
 alone. `--reset` runs `supabase db reset` (local only); CI and `verify.sh` pass
 it, and you need it once if your local stack was seeded before that user
-existed. Locally it reads `.env.local.json`; in CI, where that file doesn't
-exist, it reads `API_URL` and `PUBLISHABLE_KEY` off the running stack via
-`supabase status -o env`.
+existed. It points `.env.local.json` at the running stack first
+(`scripts/local-env.sh`).
 
 If the suite is ever pointed at an Android emulator, the URL must be
-`http://10.0.2.2:54321` rather than `127.0.0.1`, for the same reason described
+`http://10.0.2.2:<port>` rather than `127.0.0.1`, for the same reason described
 above.

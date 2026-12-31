@@ -47,8 +47,11 @@ supabase migration new <name>   # never hand-name migration files
 supabase db reset               # replay all migrations from scratch — do this before pushing
 supabase db lint
 supabase test db --local        # pgTAP tests in supabase/tests/database/
-supabase status                 # prints local URL + publishable key for .env.local.json
+supabase status                 # prints this branch's local URLs and keys
+./scripts/local-env.sh          # point .env.local.json at the running stack
 ```
+
+**Each git branch and worktree has its own local stack, with its own port and data** (`[experimental.stack]` in `supabase/config.toml`). After switching branches, `supabase start` creates or resumes that branch's stack (a new one starts from the seed), then run `./scripts/local-env.sh` and rebuild, because the URL is compiled in. The previous branch's stack keeps running until `supabase stop` on that branch, or `supabase stack stop --all`. Never assume port 54321 or a container name: read them from `supabase status --env` (`-o env` is refused). `supabase/supabase.lock` pins the service versions and is committed. CI and cloud sessions run the classic stack instead (`SUPABASE_EXPERIMENTAL_STACK_ENABLED=0`). Details: `docs/build.md`, "Local stacks per branch".
 
 AI edge function (Genkit; details in "AI / Genkit" below and `docs/build.md`):
 
@@ -232,7 +235,7 @@ Widget tests stub data by **subclassing the generated notifier and overriding `b
 ./scripts/e2e.sh --file integration_test/app_test.dart   # one file, for debugging
 ```
 
-The script starts the local stack and runs `integration_test/all_tests.dart`, which calls every file's `main()`, so the app is **built and launched once** for the whole suite. It only resets the database with `--reset` (CI and `verify.sh` pass it; locally a reset wipes your own test data, so it's opt-in). Unlike widget tests, these boot the **real app against real Supabase**: no provider is stubbed. That's forced by `RouterNotifier.redirect` in `lib/app.dart`, which reads `Supabase.instance.client.auth.currentSession` directly rather than through a provider, so it can't be overridden — anything past `/` needs a genuine session. Tests sign in as the seeded **`e2e@e2e.com` / `123456`**, an account only this suite uses, so a run never touches `a@a.com`'s data. A stack seeded before that user existed needs one `--reset` (the script says so). Locally the script passes the same `.env.local.json` used for a normal run; in CI, where that gitignored file doesn't exist, it instead reads `API_URL`/`PUBLISHABLE_KEY` straight off the running stack via `supabase status -o env`.
+The script starts the local stack and runs `integration_test/all_tests.dart`, which calls every file's `main()`, so the app is **built and launched once** for the whole suite. It only resets the database with `--reset` (CI and `verify.sh` pass it; locally a reset wipes your own test data, so it's opt-in). Unlike widget tests, these boot the **real app against real Supabase**: no provider is stubbed. That's forced by `RouterNotifier.redirect` in `lib/app.dart`, which reads `Supabase.instance.client.auth.currentSession` directly rather than through a provider, so it can't be overridden — anything past `/` needs a genuine session. Tests sign in as the seeded **`e2e@e2e.com` / `123456`**, an account only this suite uses, so a run never touches `a@a.com`'s data. A stack seeded before that user existed needs one `--reset` (the script says so). The script points `.env.local.json` at the running stack (`scripts/local-env.sh`) and builds the app with it.
 
 Rules for adding to the suite:
 

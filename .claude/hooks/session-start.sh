@@ -43,6 +43,10 @@ persist_env() {
   grep -qxF "$line" "$CLAUDE_ENV_FILE" 2>/dev/null || echo "$line" >> "$CLAUDE_ENV_FILE"
 }
 
+# The classic local stack, as in CI (.github/actions/setup-supabase).
+export SUPABASE_EXPERIMENTAL_STACK_ENABLED=0
+persist_env "export SUPABASE_EXPERIMENTAL_STACK_ENABLED=0"
+
 # --- Provisioning (normally already done by the cached setup script) ---------
 
 if toolchain_present; then
