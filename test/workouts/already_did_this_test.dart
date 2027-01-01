@@ -116,7 +116,7 @@ class _Detail extends WorkoutDetailNotifier {
   }
 }
 
-class _Finished extends FinishedWorkoutsNotifier {
+class _Finished extends MaxEvidenceWorkoutsNotifier {
   _Finished(this.items);
   final List<Workout> items;
   @override
@@ -157,7 +157,10 @@ Future<List<Map<String, Object?>>> _pump(
     ProviderScope(
       overrides: [
         workoutDetailProvider('w1').overrideWith(() => _Detail(workout, saves)),
-        finishedWorkoutsProvider.overrideWith(() => _Finished(finished)),
+        lastFinishedSessionProvider.overrideWith((ref, args) async => null),
+        usualLengthProvider.overrideWith((ref) async => null),
+        repBestsProvider.overrideWith((ref, id) async => const []),
+        maxEvidenceWorkoutsProvider.overrideWith(() => _Finished(finished)),
         personalBestsProvider.overrideWith(() => maxes ?? FakePersonalBests()),
         oneRepMaxProvider.overrideWith((ref) async => oneRepMaxes),
         oneRepMaxByNameProvider.overrideWith((ref) async => const <String, OneRepMax>{}),

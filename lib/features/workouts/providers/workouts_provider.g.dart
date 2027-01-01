@@ -33,7 +33,7 @@ final class WorkoutsNotifierProvider
   WorkoutsNotifier create() => WorkoutsNotifier();
 }
 
-String _$workoutsNotifierHash() => r'a9d2f15b58c08138339c5599c77606e1b4eacab4';
+String _$workoutsNotifierHash() => r'43a4f2e005478b5751130c214698d911b5a348d1';
 
 abstract class _$WorkoutsNotifier extends $AsyncNotifier<List<Workout>> {
   FutureOr<List<Workout>> build();
@@ -85,7 +85,7 @@ final class ArchivedWorkoutsNotifierProvider
 }
 
 String _$archivedWorkoutsNotifierHash() =>
-    r'ede8ae20012ad805f5d5988c7b50a1797a8b6656';
+    r'e2bb33220c69013dee76944dfe045a34646b2f98';
 
 /// Mirrors [WorkoutsNotifier] but surfaces the archived list, so a user can
 /// restore a workout or delete it permanently.
@@ -151,4 +151,4 @@ final class NextWorkoutNameProvider
   }
 }
 
-String _$nextWorkoutNameHash() => r'd60760d6bf1a6b70f0466247b7c39177d846a7b8';
+String _$nextWorkoutNameHash() => r'ef567f56405f57ca9383e5836e1dd6cdd19660e6';

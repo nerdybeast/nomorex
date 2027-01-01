@@ -28,6 +28,16 @@ class ProgramWeek {
   /// Whether the week has its [kMaxDaysPerWeek] days, so no day can be added.
   bool get isFull => days.length >= kMaxDaysPerWeek;
 
+  ProgramWeek withDays(List<ProgramDay> days) => ProgramWeek(
+        id: id,
+        programId: programId,
+        weekNumber: weekNumber,
+        position: position,
+        label: label,
+        notes: notes,
+        days: days,
+      );
+
   /// [weekIndex] is the week's 0-based place in the program, which with each
   /// day's place in the week sets [ProgramDay.dayOffset].
   factory ProgramWeek.fromJson(Map<String, dynamic> json, {int weekIndex = 0}) {

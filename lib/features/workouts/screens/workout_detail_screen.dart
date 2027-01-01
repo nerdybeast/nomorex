@@ -18,9 +18,9 @@ import '../../profile/providers/profile_provider.dart';
 import '../models/workout.dart';
 import '../models/workout_exercise.dart';
 import '../models/workout_set.dart';
+import '../providers/finished_workouts_provider.dart';
 import '../providers/one_rep_max_provider.dart';
 import '../providers/workout_detail_provider.dart';
-import '../providers/workout_group_history_provider.dart';
 import '../providers/workouts_provider.dart';
 import '../utils/can_archive_workout.dart';
 import '../utils/focus_sequence.dart';
@@ -55,13 +55,13 @@ class WorkoutDetailScreen extends ConsumerWidget {
     // loaded workout isn't materialized from a program or mid-session.
     final showArchiveIcon = workout != null && canArchiveWorkout(workout);
     final isBusy = detail.isLoading;
-    final hasHistory =
-        workout != null && ref.watch(groupHasFinishedHistoryProvider(workout.workoutGroupId));
     // What a session still to do compares its 1RMs with: the last time this
     // workout was finished. A finished session is the record, so none.
     final lastSession = workout == null || workout.status == 'finished'
         ? null
-        : ref.watch(lastFinishedSessionProvider(workout.workoutGroupId, workout.id));
+        : ref.watch(lastFinishedSessionProvider(workout.workoutGroupId, workout.id)).asData?.value;
+    // Only a workout still to start offers its history.
+    final hasHistory = lastSession != null;
 
     return Scaffold(
       appBar: AppBar(

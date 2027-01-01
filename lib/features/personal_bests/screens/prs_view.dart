@@ -185,7 +185,7 @@ class _PrsViewState extends ConsumerState<PrsView> {
                 final now = DateTime.now();
                 // Suggestions wait for the history to load; a failure just
                 // shows none.
-                final workouts = ref.watch(finishedWorkoutsProvider).asData?.value ?? const <Workout>[];
+                final workouts = ref.watch(maxEvidenceWorkoutsProvider).asData?.value ?? const <Workout>[];
                 final keeps = ref.watch(maxSuggestionKeepsProvider).asData?.value ?? const <String, DateTime>{};
                 return ListView(
                   padding: shellListPadding(context),

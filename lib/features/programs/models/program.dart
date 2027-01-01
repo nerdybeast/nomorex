@@ -1,3 +1,4 @@
+import 'program_day.dart';
 import 'program_week.dart';
 
 /// A reusable, multi-week training template a user authors once and can
@@ -62,6 +63,48 @@ class Program {
   /// The author's display name, snapshotted when the copy was made.
   final String? copiedFromDisplayName;
   final String? copiedFromProgramId;
+
+  Program withWeeks(List<ProgramWeek> weeks) => Program(
+        id: id,
+        userId: userId,
+        name: name,
+        createdAt: createdAt,
+        updatedAt: updatedAt,
+        description: description,
+        isPublic: isPublic,
+        isArchived: isArchived,
+        archivedAt: archivedAt,
+        weeks: weeks,
+        ownerDisplayName: ownerDisplayName,
+        isCopy: isCopy,
+        isImported: isImported,
+        copiedFromUserId: copiedFromUserId,
+        copiedFromDisplayName: copiedFromDisplayName,
+        copiedFromProgramId: copiedFromProgramId,
+      );
+
+  /// This program with one day re-read from its row. The day keeps its place
+  /// in the schedule ([ProgramDay.dayOffset]), which the row doesn't hold.
+  Program withDayFromJson(Map<String, dynamic> row) => withWeeks([
+        for (final w in weeks)
+          w.withDays([for (final d in w.days) d.id == row['id'] ? ProgramDay.fromJson(row, dayOffset: d.dayOffset) : d]),
+      ]);
+
+  /// This program with a week's label and notes replaced; empty clears them.
+  Program withWeekText(String weekId, {String? label, String? notes}) => withWeeks([
+        for (final w in weeks)
+          w.id != weekId
+              ? w
+              : ProgramWeek(
+                  id: w.id,
+                  programId: w.programId,
+                  weekNumber: w.weekNumber,
+                  position: w.position,
+                  label: label == null || label.isEmpty ? null : label,
+                  notes: notes == null || notes.isEmpty ? null : notes,
+                  days: w.days,
+                ),
+      ]);
 
   factory Program.fromJson(Map<String, dynamic> json) {
     final rawWeeks = sortedWeekJson(json['program_weeks'] as List?);

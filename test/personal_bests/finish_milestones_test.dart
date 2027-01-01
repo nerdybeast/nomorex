@@ -60,7 +60,7 @@ Workout _workout(List<Map<String, dynamic>> sets, {String status = 'paused'}) =>
 List<FinishMilestone> _run(
   List<Map<String, dynamic>> sets,
   List<PersonalBest> entries, {
-  List<Workout>? finished,
+  List<RepBest>? repBests,
   Set<String> declined = const {},
 }) =>
     finishMilestones(
@@ -69,7 +69,7 @@ List<FinishMilestone> _run(
       formula: OneRepMaxFormula.brzycki,
       byExerciseId: const {},
       byExerciseName: const {},
-      finished: finished,
+      repBests: repBests,
       declined: declined,
     );
 
@@ -141,21 +141,21 @@ void main() {
   });
 
   group('best set of N', () {
-    Workout past(double lbs, int reps) => _workout([_set('s9', lbs, reps)], status: 'finished');
+    RepBest past(double lbs, int reps) => (exerciseName: 'back squat', reps: reps, weightKg: lbsToKg(lbs));
 
     test('beats every past set of at least as many reps', () {
-      final m = _run([_set('s1', 310, 3)], [pr315], finished: [past(285, 4)]).single;
+      final m = _run([_set('s1', 310, 3)], [pr315], repBests: [past(285, 4)]).single;
       expect(m.bestOfReps, 3);
     });
 
     test('is not claimed over a heavier past set, or with nothing to compare', () {
-      expect(_run([_set('s1', 310, 3)], [pr315], finished: [past(312, 3)]).single.bestOfReps, isNull);
-      expect(_run([_set('s1', 310, 3)], [pr315], finished: const []).single.bestOfReps, isNull);
+      expect(_run([_set('s1', 310, 3)], [pr315], repBests: [past(312, 3)]).single.bestOfReps, isNull);
+      expect(_run([_set('s1', 310, 3)], [pr315], repBests: const []).single.bestOfReps, isNull);
       expect(_run([_set('s1', 310, 3)], [pr315]).single.bestOfReps, isNull);
     });
 
     test('is celebrated without a question when the current max stays higher', () {
-      final m = _run([_set('s1', 250, 5)], [pr315], finished: [past(240, 5)]).single;
+      final m = _run([_set('s1', 250, 5)], [pr315], repBests: [past(240, 5)]).single;
       expect(m.bestOfReps, 5);
       expect(m.asksForMax, isFalse);
     });

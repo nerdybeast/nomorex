@@ -3,17 +3,30 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:nomorex/features/profile/providers/profile_provider.dart';
+import 'package:nomorex/features/community/models/community_page.dart';
 import 'package:nomorex/features/workouts/models/workout.dart';
 import 'package:nomorex/features/workouts/models/workout_exercise.dart';
 import 'package:nomorex/features/workouts/models/workout_set.dart';
 import 'package:nomorex/features/workouts/providers/finished_workouts_provider.dart';
 import 'package:nomorex/features/workouts/screens/workout_history_screen.dart';
 
-class _StubFinishedWorkoutsNotifier extends FinishedWorkoutsNotifier {
-  _StubFinishedWorkoutsNotifier(this._workouts);
-  final List<Workout> _workouts;
+/// Serves [items] as the server would: one workout's sessions when filtered,
+/// [pageSize] at a time.
+class _StubHistory extends WorkoutHistoryNotifier {
+  _StubHistory(this.items, {this.pageSize = 20});
+  final List<Workout> items;
+  final int pageSize;
+
+  CommunityPage<Workout> _page(int count) {
+    final all = [for (final w in items) if (groupId == null || w.workoutGroupId == groupId) w];
+    return CommunityPage(all.take(count).toList(), hasMore: all.length > count);
+  }
+
   @override
-  Future<List<Workout>> build() async => _workouts;
+  Future<CommunityPage<Workout>> build(String? groupId) async => _page(pageSize);
+
+  @override
+  Future<void> loadMore() async => state = AsyncData(_page(state.value!.items.length + pageSize));
 }
 
 Workout _finished({
@@ -50,8 +63,8 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          finishedWorkoutsProvider.overrideWith(
-            () => _StubFinishedWorkoutsNotifier(const []),
+          workoutHistoryProvider.overrideWith2(
+            (_) => _StubHistory(const []),
           ),
         ],
         child: const MaterialApp(home: WorkoutHistoryScreen()),
@@ -86,8 +99,8 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          finishedWorkoutsProvider.overrideWith(
-            () => _StubFinishedWorkoutsNotifier(workouts),
+          workoutHistoryProvider.overrideWith2(
+            (_) => _StubHistory(workouts),
           ),
         ],
         child: const MaterialApp(home: WorkoutHistoryScreen()),
@@ -133,8 +146,8 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
-            finishedWorkoutsProvider.overrideWith(
-              () => _StubFinishedWorkoutsNotifier(workouts),
+            workoutHistoryProvider.overrideWith2(
+              (_) => _StubHistory(workouts),
             ),
           ],
           child: const MaterialApp(
@@ -172,8 +185,8 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
-            finishedWorkoutsProvider.overrideWith(
-              () => _StubFinishedWorkoutsNotifier(workouts),
+            workoutHistoryProvider.overrideWith2(
+              (_) => _StubHistory(workouts),
             ),
           ],
           // No workout with groupId 'g1' remains finished (e.g. it was
@@ -214,13 +227,37 @@ void main() {
     );
     await tester.pumpWidget(ProviderScope(
       overrides: [
-        finishedWorkoutsProvider.overrideWith(() => _StubFinishedWorkoutsNotifier(workouts)),
+        workoutHistoryProvider.overrideWith2((_) => _StubHistory(workouts)),
         unitPreferenceProvider.overrideWithValue(unit),
       ],
       child: MaterialApp.router(routerConfig: router),
     ));
     await tester.pumpAndSettle();
   }
+
+  testWidgets('older sessions load a page at a time', (tester) async {
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        workoutHistoryProvider.overrideWith2(
+          (_) => _StubHistory(pageSize: 2, [
+            for (var i = 1; i <= 3; i++)
+              _finished(id: 'w$i', groupId: 'g$i', title: 'Session $i', finishedAt: DateTime(2026, 8, 20 - i)),
+          ]),
+        ),
+        unitPreferenceProvider.overrideWithValue('kg'),
+      ],
+      child: const MaterialApp(home: WorkoutHistoryScreen()),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('Session 2'), findsOneWidget);
+    expect(find.text('Session 3'), findsNothing);
+
+    await tester.ensureVisible(find.text('Load more'));
+    await tester.tap(find.text('Load more'));
+    await tester.pumpAndSettle();
+    expect(find.text('Session 3'), findsOneWidget);
+    expect(find.text('Load more'), findsNothing);
+  });
 
   testWidgets('each session shows its date, duration, sets done and skipped, total load and notes', (tester) async {
     await pumpHistory(tester, [

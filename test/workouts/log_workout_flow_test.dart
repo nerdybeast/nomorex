@@ -154,11 +154,6 @@ class _Exercises extends ExercisesNotifier {
   ];
 }
 
-class _Finished extends FinishedWorkoutsNotifier {
-  @override
-  Future<List<Workout>> build() async => [];
-}
-
 Future<_Store> _pump(
   WidgetTester tester, {
   FakePersonalBests? maxes,
@@ -190,7 +185,9 @@ Future<_Store> _pump(
         nextWorkoutNameProvider.overrideWith((ref) async => 'Workout 13'),
         exercisesProvider.overrideWith(_Exercises.new),
         recentExerciseIdsProvider.overrideWith((ref) async => const []),
-        finishedWorkoutsProvider.overrideWith(_Finished.new),
+        lastFinishedSessionProvider.overrideWith((ref, args) async => null),
+        usualLengthProvider.overrideWith((ref) async => null),
+        repBestsProvider.overrideWith((ref, id) async => const []),
         personalBestsProvider.overrideWith(() => maxes ?? FakePersonalBests()),
         oneRepMaxProvider.overrideWith((ref) async => oneRepMaxes),
         oneRepMaxByNameProvider.overrideWith((ref) async => const <String, OneRepMax>{}),

@@ -1,6 +1,7 @@
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../programs/models/program.dart';
+import '../../programs/providers/programs_provider.dart' show kProgramOutlineSelect;
 import '../../auth/providers/auth_provider.dart';
 import '../models/community_page.dart';
 
@@ -47,7 +48,7 @@ class CommunityProgramsNotifier extends _$CommunityProgramsNotifier {
   Future<List<Program>> _fetch(String userId, int offset) async {
     final data = await _db
         .from('programs')
-        .select('*, profiles(display_name), program_weeks(*, program_days(*, program_sessions(id, program_day_id, position)))')
+        .select('*, profiles(display_name), $kProgramOutlineSelect')
         .eq('is_public', true)
         // Archiving is the app's stand-in for deleting a program, so an
         // archived one must not stay browsable just because it was public.

@@ -1,7 +1,6 @@
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/workout.dart';
-import '../utils/workout_group_representative.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../community/providers/community_workouts_provider.dart';
 import '../../exercises/providers/exercises_provider.dart';
@@ -25,18 +24,7 @@ class WorkoutsNotifier extends _$WorkoutsNotifier {
     final userId = _db.auth.currentUser?.id;
     if (userId == null) return [];
 
-    // Shallow: workout + its exercises (with names) for counts/summary.
-    // Excludes workouts materialized from a program (program_instance_id set) —
-    // those surface via the program instance's own screen, not this list.
-    final data = await _db
-        .from('workouts')
-        .select('*, workout_exercises(*, exercises(name))')
-        .eq('user_id', userId)
-        .filter('program_instance_id', 'is', null)
-        .eq('is_archived', false)
-        .order('date', ascending: false);
-
-    return _groupRepresentatives(data as List)
+    return (await _listWorkouts(_db, archived: false))
       ..sort((a, b) => b.date.compareTo(a.date));
   }
 
@@ -62,7 +50,7 @@ class WorkoutsNotifier extends _$WorkoutsNotifier {
   /// Archives [workout] and every other session in its group: one card in
   /// this list stands for the whole group, so archiving only the
   /// representative would just surface a sibling in its place. Logged history
-  /// stays visible (finishedWorkoutsProvider doesn't filter on it).
+  /// stays visible (the history providers don't filter on it).
   Future<void> archiveWorkout(Workout workout) async {
     await _db
         .from('workouts')
@@ -98,7 +86,7 @@ class WorkoutsNotifier extends _$WorkoutsNotifier {
         .eq('is_archived', true);
     // The group's finished sessions were still showing in history.
     ref.invalidate(inProgressWorkoutsProvider);
-    ref.invalidate(finishedWorkoutsProvider);
+    invalidateFinishedWorkouts(ref);
     _invalidateArchiveState();
     await future;
   }
@@ -185,14 +173,7 @@ class ArchivedWorkoutsNotifier extends _$ArchivedWorkoutsNotifier {
     final userId = _db.auth.currentUser?.id;
     if (userId == null) return [];
 
-    final data = await _db
-        .from('workouts')
-        .select('*, workout_exercises(*, exercises(name))')
-        .eq('user_id', userId)
-        .filter('program_instance_id', 'is', null)
-        .eq('is_archived', true);
-
-    return _groupRepresentatives(data as List)
+    return (await _listWorkouts(_db, archived: true))
       ..sort((a, b) => (b.archivedAt ?? b.updatedAt).compareTo(a.archivedAt ?? a.updatedAt));
   }
 
@@ -202,17 +183,16 @@ class ArchivedWorkoutsNotifier extends _$ArchivedWorkoutsNotifier {
   }
 }
 
-/// One card per logical workout, not one per completion: groups rows by
-/// workoutGroupId and keeps only the live/actionable row per group (see
-/// pickGroupRepresentative). Every completion still has its own row for
-/// history — this only affects what a list surfaces.
-List<Workout> _groupRepresentatives(List<dynamic> rows) {
-  final byGroup = <String, List<Workout>>{};
-  for (final row in rows) {
-    final w = Workout.fromJson(row as Map<String, dynamic>);
-    byGroup.putIfAbsent(w.workoutGroupId, () => []).add(w);
-  }
-  return byGroup.values.map(pickGroupRepresentative).whereType<Workout>().toList();
+/// One card per logical workout, not one per completion: the database picks
+/// the row that stands for each group (`list_workouts`), so a list stays the
+/// same size however often its workouts are repeated. Leaves out workouts made
+/// by a program run, which show on the run's own screen. Shallow: exercises
+/// with their names, no sets.
+Future<List<Workout>> _listWorkouts(SupabaseClient db, {required bool archived}) async {
+  final data = await db
+      .rpc('list_workouts', params: {'p_archived': archived})
+      .select('*, workout_exercises(id, workout_id, exercise_id, position, exercises(name))');
+  return [for (final row in data) Workout.fromJson(row)];
 }
 
 /// "Workout N" where N is one past the highest numbered workout title the
@@ -227,7 +207,9 @@ Future<String> nextWorkoutName(Ref ref) async {
   final data = await Supabase.instance.client
       .from('workouts')
       .select('title')
-      .eq('user_id', userId);
+      .eq('user_id', userId)
+      // Only the numbered ones matter, not every session ever logged.
+      .ilike('title', 'workout %');
 
   final names = (data as List).map((e) => e['title'] as String);
   return nextSequentialName(names, 'Workout');

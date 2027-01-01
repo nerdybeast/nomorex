@@ -61,7 +61,7 @@ class _SavingNotifier extends PersonalBestsNotifier {
   }
 }
 
-class _FinishedNotifier extends FinishedWorkoutsNotifier {
+class _FinishedNotifier extends MaxEvidenceWorkoutsNotifier {
   _FinishedNotifier(this._items);
   final List<Workout> _items;
   @override
@@ -138,7 +138,7 @@ void main() {
         ProviderScope(
           overrides: [
             personalBestsProvider.overrideWith(() => notifier),
-            finishedWorkoutsProvider
+            maxEvidenceWorkoutsProvider
                 .overrideWith(() => _FinishedNotifier([_squats(finishedAt: _today.subtract(const Duration(days: 9)))])),
             unitPreferenceProvider.overrideWithValue('kg'),
           ],
@@ -295,7 +295,7 @@ void main() {
         ProviderScope(
           overrides: [
             personalBestsProvider.overrideWith(() => notifier),
-            finishedWorkoutsProvider
+            maxEvidenceWorkoutsProvider
                 .overrideWith(() => _FinishedNotifier([_squats(finishedAt: _today.subtract(const Duration(days: 9)))])),
             oneRepMaxByNameProvider.overrideWith((ref) async => {}),
             unitPreferenceProvider.overrideWithValue('kg'),

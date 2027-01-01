@@ -11,7 +11,6 @@ import 'package:nomorex/features/programs/widgets/run_max_prompt_sheet.dart';
 import 'package:nomorex/features/workouts/models/workout.dart';
 import 'package:nomorex/features/workouts/models/workout_exercise.dart';
 import 'package:nomorex/features/workouts/models/workout_set.dart';
-import 'package:nomorex/features/workouts/providers/finished_workouts_provider.dart';
 
 const _formula = OneRepMaxFormula.brzycki;
 final _now = DateTime(2026, 12, 7, 18);
@@ -186,12 +185,12 @@ void main() {
       updatedAt: DateTime(2026, 12, 6),
       kind: MaxKind.fromWorkout,
       sourceWorkoutSetId: '2-s0',
+      sourceProgramInstanceId: 'run1',
     );
 
     test("a max taken from the run's sets is noted with the one it replaced", () {
       final changes = runMaxChanges(
         runId: 'run1',
-        finished: [_session('2', DateTime(2026, 12, 6), _Feel.hard)],
         entries: [_max, fromRun],
         formula: _formula,
       );
@@ -205,7 +204,6 @@ void main() {
       expect(
         runMaxChanges(
           runId: 'run2',
-          finished: [_session('2', DateTime(2026, 12, 6), _Feel.hard)],
           entries: [_max, fromRun],
           formula: _formula,
         ),
@@ -225,7 +223,6 @@ void main() {
       expect(
         runMaxChanges(
           runId: 'run1',
-          finished: [_session('2', DateTime(2026, 12, 6), _Feel.hard)],
           entries: [_max, fromRun, later],
           formula: _formula,
         ),
@@ -239,7 +236,6 @@ void main() {
         ProviderScope(
           overrides: [
             personalBestsProvider.overrideWith(() => notifier),
-            finishedWorkoutsProvider.overrideWith(() => _Finished([_session('2', DateTime(2026, 12, 6), _Feel.hard)])),
             unitPreferenceProvider.overrideWithValue('kg'),
           ],
           child: const MaterialApp(home: Scaffold(body: RunMaxChangeNotes(instanceId: 'run1'))),
@@ -340,11 +336,4 @@ class _DeletingNotifier extends PersonalBestsNotifier {
 
   @override
   Future<void> deletePr(String id) async => deleted.add(id);
-}
-
-class _Finished extends FinishedWorkoutsNotifier {
-  _Finished(this._items);
-  final List<Workout> _items;
-  @override
-  Future<List<Workout>> build() async => _items;
 }

@@ -88,8 +88,8 @@ class RunMaxPrompt {
 ///
 /// Only the lift's own sets say anything about its max, so a set based on
 /// another lift's max ("Front Squat at 75% of Clean and Jerk") doesn't ask
-/// about either. [finished] is every finished workout (other runs' are left
-/// out); [keeps] and [skip] (lifts already answered on the Finish screen)
+/// about either. [finished] is the lifter's recent finished workouts (other
+/// runs' are left out); [keeps] and [skip] (lifts already answered on the Finish screen)
 /// work as on the Maxes view.
 List<RunMaxPrompt> runMaxPrompts({
   required Workout session,
@@ -203,17 +203,9 @@ class RunMaxChange {
 /// note out of date.
 List<RunMaxChange> runMaxChanges({
   required String runId,
-  required List<Workout> finished,
   required List<PersonalBest> entries,
   required OneRepMaxFormula formula,
 }) {
-  final runSets = {
-    for (final w in finished)
-      if (w.programInstanceId == runId)
-        for (final e in w.exercises)
-          for (final s in e.sets) s.id,
-  };
-  if (runSets.isEmpty) return const [];
   final byLift = <String, List<PersonalBest>>{};
   for (final e in entries) {
     byLift.putIfAbsent(normalizeExerciseName(e.exerciseName), () => []).add(e);
@@ -223,7 +215,7 @@ List<RunMaxChange> runMaxChanges({
     final current = liftMaxes(lift, formula);
     if (current == null) continue;
     final entry = current.entry;
-    if (!runSets.contains(entry.sourceWorkoutSetId)) continue;
+    if (entry.sourceProgramInstanceId != runId) continue;
     final before = liftMaxes([for (final e in lift) if (e.id != entry.id && compareByCurrentMax(e, entry) > 0) e], formula);
     changes.add(RunMaxChange(entry: entry, kg: current.max.kg, wasKg: before?.max.kg));
   }

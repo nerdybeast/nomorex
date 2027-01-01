@@ -212,7 +212,7 @@ class _SaveLoggedWorkoutScreenState extends ConsumerState<SaveLoggedWorkoutScree
           formula: ref.read(oneRepMaxFormulaProvider),
           byExerciseId: byId,
           byExerciseName: byName,
-          finished: ref.read(finishedWorkoutsProvider).asData?.value,
+          repBests: ref.read(repBestsProvider(widget.workoutId)).asData?.value,
           declined: _declinedSets,
         );
       } catch (e, st) {
@@ -310,12 +310,12 @@ class _SaveLoggedWorkoutScreenState extends ConsumerState<SaveLoggedWorkoutScree
   @override
   Widget build(BuildContext context) {
     final detail = ref.watch(workoutDetailProvider(widget.workoutId));
-    final finished = ref.watch(finishedWorkoutsProvider);
+    final usual = ref.watch(usualLengthProvider);
     return PopScope(
       // Leaving mid-save would drop the PRs saved after the workout.
       canPop: !_busy,
       child: switch (_saving) {
-        final saving? => _page(saving.workout, finished),
+        final saving? => _page(saving.workout, usual),
         null => detail.whenLoaded(
           loading: _loading,
           error: (_, _) => Scaffold(
@@ -326,10 +326,10 @@ class _SaveLoggedWorkoutScreenState extends ConsumerState<SaveLoggedWorkoutScree
               onRetry: () => ref.invalidate(workoutDetailProvider(widget.workoutId)),
             ),
           ),
-          // The history only sets the default length, so failing to load it
+          // The usual length only fills in the time, so failing to load it
           // stops nothing.
           data: (workout) =>
-              finished.isLoading && !finished.hasValue && !finished.hasError ? _loading() : _page(workout, finished),
+              usual.isLoading && !usual.hasValue && !usual.hasError ? _loading() : _page(workout, usual),
         ),
       },
     );
@@ -339,10 +339,10 @@ class _SaveLoggedWorkoutScreenState extends ConsumerState<SaveLoggedWorkoutScree
 
   Widget _loading() => Scaffold(appBar: _appBar, body: const Center(child: CircularProgressIndicator()));
 
-  Widget _page(Workout workout, AsyncValue<List<Workout>> finished) {
+  Widget _page(Workout workout, AsyncValue<Duration?> usualAsync) {
     _fill(workout);
-    final history = finished.asData?.value;
-    final usual = usualWorkoutLength(history ?? const []);
+    final usual = usualAsync.asData?.value;
+    final repBests = ref.watch(repBestsProvider(widget.workoutId)).asData?.value;
     final draft = ref.watch(loggedWorkoutDraftProvider(widget.workoutId));
     final time =
         draft.time ??
@@ -362,7 +362,7 @@ class _SaveLoggedWorkoutScreenState extends ConsumerState<SaveLoggedWorkoutScree
             formula: formula,
             byExerciseId: byId,
             byExerciseName: byName,
-            finished: history,
+            repBests: repBests,
             declined: _declinedSets,
           ));
 

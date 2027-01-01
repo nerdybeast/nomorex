@@ -247,7 +247,7 @@ class _FinishWorkoutScreenState extends ConsumerState<FinishWorkoutScreen> {
     final unit = ref.watch(unitPreferenceProvider);
     final formula = ref.watch(oneRepMaxFormulaProvider);
     final entries = ref.watch(personalBestsProvider).asData?.value;
-    final finished = ref.watch(finishedWorkoutsProvider).asData?.value;
+    final repBests = ref.watch(repBestsProvider(widget.workoutId)).asData?.value;
     final colorScheme = Theme.of(context).colorScheme;
     final tokens = Theme.of(context).extension<NomorexTokens>();
 
@@ -274,7 +274,7 @@ class _FinishWorkoutScreenState extends ConsumerState<FinishWorkoutScreen> {
                   formula: formula,
                   byExerciseId: maxes,
                   byExerciseName: maxesByName,
-                  finished: finished,
+                  repBests: repBests,
                   declined: _declinedSets,
                 );
           return SafeArea(

@@ -8,6 +8,7 @@ import 'package:nomorex/core/utils/weight_converter.dart';
 import 'package:nomorex/features/personal_bests/models/personal_best.dart';
 import 'package:nomorex/features/personal_bests/providers/personal_bests_provider.dart';
 import 'package:nomorex/features/profile/providers/profile_provider.dart';
+import 'package:nomorex/features/personal_bests/utils/finish_milestones.dart';
 import 'package:nomorex/features/workouts/models/workout.dart';
 import 'package:nomorex/features/workouts/models/workout_exercise.dart';
 import 'package:nomorex/features/workouts/models/workout_set.dart';
@@ -95,18 +96,11 @@ class _Detail extends WorkoutDetailNotifier {
 
 Workout _workoutOf(List<WorkoutSet> sets) => _workout(sets);
 
-class _Finished extends FinishedWorkoutsNotifier {
-  _Finished(this._items);
-  final List<Workout> _items;
-  @override
-  Future<List<Workout>> build() async => _items;
-}
-
 Future<List<String>> _pump(
   WidgetTester tester,
   FakePersonalBests maxes,
   List<WorkoutSet> sets, {
-  List<Workout> finished = const [],
+  List<RepBest> repBests = const [],
   DateTime? pausedAt,
   ThemeData? theme,
   Size size = const Size(390, 1600),
@@ -126,7 +120,7 @@ Future<List<String>> _pump(
       overrides: [
         workoutDetailProvider('w1').overrideWith(() => _Detail(_workout(sets, pausedAt: pausedAt), log)),
         personalBestsProvider.overrideWith(() => maxes),
-        finishedWorkoutsProvider.overrideWith(() => _Finished(finished)),
+        repBestsProvider.overrideWith((ref, id) async => repBests),
         oneRepMaxProvider.overrideWith((ref) async => const <String, OneRepMax>{}),
         oneRepMaxByNameProvider.overrideWith((ref) async => const <String, OneRepMax>{}),
         unitPreferenceProvider.overrideWithValue('both'),
@@ -194,8 +188,8 @@ void main() {
 
   testWidgets('310 × 3 is a best set in blue that only offers a current max', (tester) async {
     final maxes = FakePersonalBests([pr, current]);
-    await _pump(tester, maxes, [_set('s0', 310, 3)], finished: [
-      _workout([_set('s9', 285, 3)], id: 'old'),
+    await _pump(tester, maxes, [_set('s0', 310, 3)], repBests: [
+      (exerciseName: 'back squat', reps: 3, weightKg: lbsToKg(285)),
     ]);
 
     expect(find.text('Your best set of 3 yet'), findsOneWidget);

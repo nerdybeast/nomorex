@@ -35,7 +35,7 @@ class DashboardScreen extends ConsumerWidget {
     final prsAsync = ref.watch(personalBestsProvider);
     final instancesAsync = ref.watch(currentProgramInstancesProvider);
     final inProgressWorkoutsAsync = ref.watch(inProgressWorkoutsProvider);
-    final finishedWorkoutsAsync = ref.watch(finishedWorkoutsProvider);
+    final recentWorkoutsAsync = ref.watch(recentWorkoutsProvider);
     // Only read by the empty rows and getting started, to pick "new" vs
     // "browse"/"start". Not-yet-loaded counts as none, the safe default.
     final hasWorkouts =
@@ -47,7 +47,7 @@ class DashboardScreen extends ConsumerWidget {
         inProgressWorkoutsAsync.isRefreshing ||
         instancesAsync.isRefreshing ||
         prsAsync.isRefreshing ||
-        finishedWorkoutsAsync.isRefreshing;
+        recentWorkoutsAsync.isRefreshing;
 
     // A section that errored counts as settled/empty here so one unrelated
     // fetch failure can't hide getting started from an otherwise brand-new
@@ -62,7 +62,7 @@ class DashboardScreen extends ConsumerWidget {
       inProgressWorkoutsAsync,
       instancesAsync,
       prsAsync,
-      finishedWorkoutsAsync,
+      recentWorkoutsAsync,
     ];
     final allSettled = sections.every((s) => s.hasValue || s.hasError);
     final firstRun = allSettled && sections.every(isEmptyOrErrored);
@@ -81,7 +81,7 @@ class DashboardScreen extends ConsumerWidget {
       ref.read(inProgressWorkoutsProvider.notifier).refresh();
       ref.read(currentProgramInstancesProvider.notifier).refresh();
       ref.read(personalBestsProvider.notifier).refresh();
-      ref.read(finishedWorkoutsProvider.notifier).refresh();
+      ref.read(recentWorkoutsProvider.notifier).refresh();
       ref.invalidate(aiImportJobsProvider);
     }
 
@@ -103,8 +103,8 @@ class DashboardScreen extends ConsumerWidget {
     );
     final historyFailure = LoadFailureRow(
       message: "Couldn't load recent workouts",
-      retrying: finishedWorkoutsAsync.retrying,
-      onRetry: () => ref.read(finishedWorkoutsProvider.notifier).refresh(),
+      retrying: recentWorkoutsAsync.retrying,
+      onRetry: () => ref.read(recentWorkoutsProvider.notifier).refresh(),
     );
 
     return Scaffold(
@@ -290,14 +290,13 @@ class DashboardScreen extends ConsumerWidget {
               ),
               const SizedBox(height: 24),
             ],
-            if (shows(finishedWorkoutsAsync)) ...[
+            if (shows(recentWorkoutsAsync)) ...[
               const _SectionLabel('Recent workouts'),
               const SizedBox(height: 8),
-              finishedWorkoutsAsync.whenLoaded(
+              recentWorkoutsAsync.whenLoaded(
                 loading: () => const Center(child: CircularProgressIndicator()),
                 error: (_, _) => historyFailure,
-                data: (allFinished) {
-                  final recent = allFinished.take(5).toList();
+                data: (recent) {
                   if (recent.isEmpty) {
                     return const _EmptySection(
                       key: Key('dashboard_empty_history'),

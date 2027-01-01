@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../harness.dart';
@@ -28,6 +29,15 @@ class AiImportPage {
     await waitFor(tester, newButton);
     await tester.tap(newButton);
     await tester.pumpAndSettle();
+    // An open menu keeps the entries it opened with, so one opened before the
+    // limits loaded has to be opened again.
+    for (var i = 0; i < 20 && entry.evaluate().isEmpty; i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pumpAndSettle();
+      await tester.tap(newButton);
+      await tester.pumpAndSettle();
+    }
     await waitFor(tester, entry);
     await tester.tap(entry);
     await waitFor(tester, _noticeOrFiles);

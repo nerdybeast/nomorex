@@ -55,7 +55,7 @@ class _Maxes extends PersonalBestsNotifier {
   }
 }
 
-class _Finished extends FinishedWorkoutsNotifier {
+class _Finished extends MaxEvidenceWorkoutsNotifier {
   _Finished(this._items);
   final List<Workout> _items;
   @override
@@ -138,7 +138,8 @@ void main() {
         overrides: [
           workoutDetailProvider('w1').overrideWith(() => detail),
           personalBestsProvider.overrideWith(() => maxes),
-          finishedWorkoutsProvider.overrideWith(() => _Finished([
+          repBestsProvider.overrideWith((ref, id) async => const []),
+          maxEvidenceWorkoutsProvider.overrideWith(() => _Finished([
                 _hard('w0', finishedAt: _today.subtract(const Duration(days: 3))),
                 _hard('wm', finishedAt: _today.subtract(const Duration(days: 6))),
               ])),
@@ -191,7 +192,8 @@ void main() {
         overrides: [
           workoutDetailProvider('w1').overrideWith(() => detail),
           personalBestsProvider.overrideWith(() => maxes),
-          finishedWorkoutsProvider.overrideWith(() => _Finished([
+          repBestsProvider.overrideWith((ref, id) async => const []),
+          maxEvidenceWorkoutsProvider.overrideWith(() => _Finished([
                 _hard('w0', finishedAt: _today.subtract(const Duration(days: 3))),
               ])),
           oneRepMaxProvider.overrideWith((ref) async => {'squat': const OneRepMax.measured(140)}),

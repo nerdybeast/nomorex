@@ -94,20 +94,20 @@ class _RecordingInProgressWorkoutsNotifier extends InProgressWorkoutsNotifier {
   Future<void> refresh() async => onRefresh();
 }
 
-class _EmptyFinishedWorkoutsNotifier extends FinishedWorkoutsNotifier {
+class _EmptyRecentWorkoutsNotifier extends RecentWorkoutsNotifier {
   @override
   Future<List<Workout>> build() async => [];
 }
 
-class _StubFinishedWorkoutsNotifier extends FinishedWorkoutsNotifier {
-  _StubFinishedWorkoutsNotifier(this._workouts);
+class _StubRecentWorkoutsNotifier extends RecentWorkoutsNotifier {
+  _StubRecentWorkoutsNotifier(this._workouts);
   final List<Workout> _workouts;
   @override
   Future<List<Workout>> build() async => _workouts;
 }
 
-class _RecordingFinishedWorkoutsNotifier extends FinishedWorkoutsNotifier {
-  _RecordingFinishedWorkoutsNotifier(this.onRefresh);
+class _RecordingRecentWorkoutsNotifier extends RecentWorkoutsNotifier {
+  _RecordingRecentWorkoutsNotifier(this.onRefresh);
   final VoidCallback onRefresh;
   @override
   Future<List<Workout>> build() async => [];
@@ -138,7 +138,7 @@ class _FailingPersonalBestsNotifier extends PersonalBestsNotifier {
   Future<void> refresh() async => onRefresh?.call();
 }
 
-class _FailingFinishedWorkoutsNotifier extends FinishedWorkoutsNotifier {
+class _FailingRecentWorkoutsNotifier extends RecentWorkoutsNotifier {
   @override
   Future<List<Workout>> build() async => throw Exception('PostgrestException: offline');
 }
@@ -180,8 +180,8 @@ void main() {
           inProgressWorkoutsProvider.overrideWith(
             () => _EmptyInProgressWorkoutsNotifier(),
           ),
-          finishedWorkoutsProvider.overrideWith(
-            () => _EmptyFinishedWorkoutsNotifier(),
+          recentWorkoutsProvider.overrideWith(
+            () => _EmptyRecentWorkoutsNotifier(),
           ),
         ],
         child: const MaterialApp(home: DashboardScreen()),
@@ -214,8 +214,8 @@ void main() {
           inProgressWorkoutsProvider.overrideWith(
             () => _EmptyInProgressWorkoutsNotifier(),
           ),
-          finishedWorkoutsProvider.overrideWith(
-            () => _EmptyFinishedWorkoutsNotifier(),
+          recentWorkoutsProvider.overrideWith(
+            () => _EmptyRecentWorkoutsNotifier(),
           ),
         ],
         child: const MaterialApp(home: DashboardScreen()),
@@ -259,8 +259,8 @@ void main() {
           inProgressWorkoutsProvider.overrideWith(
             () => _EmptyInProgressWorkoutsNotifier(),
           ),
-          finishedWorkoutsProvider.overrideWith(
-            () => _EmptyFinishedWorkoutsNotifier(),
+          recentWorkoutsProvider.overrideWith(
+            () => _EmptyRecentWorkoutsNotifier(),
           ),
         ],
         child: const MaterialApp(home: DashboardScreen()),
@@ -295,8 +295,8 @@ void main() {
           inProgressWorkoutsProvider.overrideWith(
             () => _EmptyInProgressWorkoutsNotifier(),
           ),
-          finishedWorkoutsProvider.overrideWith(
-            () => _EmptyFinishedWorkoutsNotifier(),
+          recentWorkoutsProvider.overrideWith(
+            () => _EmptyRecentWorkoutsNotifier(),
           ),
         ],
         child: const MaterialApp(home: DashboardScreen()),
@@ -322,8 +322,8 @@ void main() {
           inProgressWorkoutsProvider.overrideWith(
             () => _EmptyInProgressWorkoutsNotifier(),
           ),
-          finishedWorkoutsProvider.overrideWith(
-            () => _EmptyFinishedWorkoutsNotifier(),
+          recentWorkoutsProvider.overrideWith(
+            () => _EmptyRecentWorkoutsNotifier(),
           ),
         ],
         child: const MaterialApp(home: DashboardScreen()),
@@ -358,8 +358,8 @@ void main() {
           inProgressWorkoutsProvider.overrideWith(
             () => _StubInProgressWorkoutsNotifier([workout]),
           ),
-          finishedWorkoutsProvider.overrideWith(
-            () => _EmptyFinishedWorkoutsNotifier(),
+          recentWorkoutsProvider.overrideWith(
+            () => _EmptyRecentWorkoutsNotifier(),
           ),
         ],
         child: const MaterialApp(home: DashboardScreen()),
@@ -401,8 +401,8 @@ void main() {
           inProgressWorkoutsProvider.overrideWith(
             () => _StubInProgressWorkoutsNotifier([workout]),
           ),
-          finishedWorkoutsProvider.overrideWith(
-            () => _EmptyFinishedWorkoutsNotifier(),
+          recentWorkoutsProvider.overrideWith(
+            () => _EmptyRecentWorkoutsNotifier(),
           ),
         ],
         child: const MaterialApp(home: DashboardScreen()),
@@ -431,8 +431,8 @@ void main() {
           inProgressWorkoutsProvider.overrideWith(
             () => _EmptyInProgressWorkoutsNotifier(),
           ),
-          finishedWorkoutsProvider.overrideWith(
-            () => _EmptyFinishedWorkoutsNotifier(),
+          recentWorkoutsProvider.overrideWith(
+            () => _EmptyRecentWorkoutsNotifier(),
           ),
         ],
         child: const MaterialApp(home: DashboardScreen()),
@@ -451,7 +451,7 @@ void main() {
     expect(find.text('Finished workouts show up here'), findsOneWidget);
   });
 
-  testWidgets('shows up to 5 recent workouts, most recently completed first', (
+  testWidgets('shows the recent workouts, most recently completed first', (
     tester,
   ) async {
     final finished = List.generate(
@@ -468,9 +468,9 @@ void main() {
         finishedAt: DateTime(2026, 8, i + 1, 10),
       ),
     );
-    // finishedWorkoutsProvider already orders newest-first; the dashboard
-    // just takes the first 5 as-is.
-    final newestFirst = finished.reversed.toList();
+    // recentWorkoutsProvider asks the database for the latest few, newest
+    // first; the dashboard shows them as they come.
+    final newestFirst = finished.reversed.take(kRecentWorkouts).toList();
 
     await tester.pumpWidget(
       ProviderScope(
@@ -484,8 +484,8 @@ void main() {
           inProgressWorkoutsProvider.overrideWith(
             () => _EmptyInProgressWorkoutsNotifier(),
           ),
-          finishedWorkoutsProvider.overrideWith(
-            () => _StubFinishedWorkoutsNotifier(newestFirst),
+          recentWorkoutsProvider.overrideWith(
+            () => _StubRecentWorkoutsNotifier(newestFirst),
           ),
         ],
         child: const MaterialApp(home: DashboardScreen()),
@@ -537,8 +537,8 @@ void main() {
           inProgressWorkoutsProvider.overrideWith(
             () => _EmptyInProgressWorkoutsNotifier(),
           ),
-          finishedWorkoutsProvider.overrideWith(
-            () => _EmptyFinishedWorkoutsNotifier(),
+          recentWorkoutsProvider.overrideWith(
+            () => _EmptyRecentWorkoutsNotifier(),
           ),
         ],
         child: const MaterialApp(home: DashboardScreen()),
@@ -600,8 +600,8 @@ void main() {
           inProgressWorkoutsProvider.overrideWith(
             () => _EmptyInProgressWorkoutsNotifier(),
           ),
-          finishedWorkoutsProvider.overrideWith(
-            () => _EmptyFinishedWorkoutsNotifier(),
+          recentWorkoutsProvider.overrideWith(
+            () => _EmptyRecentWorkoutsNotifier(),
           ),
         ],
         child: MaterialApp.router(routerConfig: router),
@@ -649,8 +649,8 @@ void main() {
               () => workoutsRefreshed = true,
             ),
           ),
-          finishedWorkoutsProvider.overrideWith(
-            () => _RecordingFinishedWorkoutsNotifier(
+          recentWorkoutsProvider.overrideWith(
+            () => _RecordingRecentWorkoutsNotifier(
               () => finishedWorkoutsRefreshed = true,
             ),
           ),
@@ -705,7 +705,7 @@ void main() {
             ),
             currentProgramInstancesProvider.overrideWith(() => _EmptyProgramInstancesNotifier()),
             inProgressWorkoutsProvider.overrideWith(() => _EmptyInProgressWorkoutsNotifier()),
-            finishedWorkoutsProvider.overrideWith(() => _EmptyFinishedWorkoutsNotifier()),
+            recentWorkoutsProvider.overrideWith(() => _EmptyRecentWorkoutsNotifier()),
             programsProvider.overrideWith(() => _StubProgramsNotifier(programs)),
             // A device that can store keys counts as able to import (it offers
             // the settings), so "switched off" here also means it can't.
@@ -835,8 +835,8 @@ void main() {
           inProgressWorkoutsProvider.overrideWith(
             () => _EmptyInProgressWorkoutsNotifier(),
           ),
-          finishedWorkoutsProvider.overrideWith(
-            () => _EmptyFinishedWorkoutsNotifier(),
+          recentWorkoutsProvider.overrideWith(
+            () => _EmptyRecentWorkoutsNotifier(),
           ),
         ],
         child: const MaterialApp(home: DashboardScreen()),
@@ -889,8 +889,8 @@ void main() {
           inProgressWorkoutsProvider.overrideWith(
             () => _EmptyInProgressWorkoutsNotifier(),
           ),
-          finishedWorkoutsProvider.overrideWith(
-            () => _EmptyFinishedWorkoutsNotifier(),
+          recentWorkoutsProvider.overrideWith(
+            () => _EmptyRecentWorkoutsNotifier(),
           ),
         ],
         child: MaterialApp.router(routerConfig: router),
@@ -955,8 +955,8 @@ void main() {
               inProgressWorkoutsProvider.overrideWith(
                 () => _EmptyInProgressWorkoutsNotifier(),
               ),
-              finishedWorkoutsProvider.overrideWith(
-                () => _EmptyFinishedWorkoutsNotifier(),
+              recentWorkoutsProvider.overrideWith(
+                () => _EmptyRecentWorkoutsNotifier(),
               ),
               workoutsProvider.overrideWith(
                 () => _StubWorkoutsNotifier(workouts),
@@ -1068,8 +1068,8 @@ void main() {
           inProgressWorkoutsProvider.overrideWith(
             () => _EmptyInProgressWorkoutsNotifier(),
           ),
-          finishedWorkoutsProvider.overrideWith(
-            () => _EmptyFinishedWorkoutsNotifier(),
+          recentWorkoutsProvider.overrideWith(
+            () => _EmptyRecentWorkoutsNotifier(),
           ),
         ],
         child: const MaterialApp(home: DashboardScreen()),
@@ -1126,8 +1126,8 @@ void main() {
           inProgressWorkoutsProvider.overrideWith(
             () => _EmptyInProgressWorkoutsNotifier(),
           ),
-          finishedWorkoutsProvider.overrideWith(
-            () => _EmptyFinishedWorkoutsNotifier(),
+          recentWorkoutsProvider.overrideWith(
+            () => _EmptyRecentWorkoutsNotifier(),
           ),
           unitPreferenceProvider.overrideWithValue('kg'),
         ],
@@ -1152,7 +1152,7 @@ void main() {
     Future<void> pump(
       WidgetTester tester, {
       required PersonalBestsNotifier Function() prs,
-      FinishedWorkoutsNotifier Function()? finished,
+      RecentWorkoutsNotifier Function()? finished,
       Duration? Function(int, Object)? retry,
     }) async {
       tester.view.physicalSize = const Size(800, 1600);
@@ -1177,7 +1177,7 @@ void main() {
               ]),
             ),
             inProgressWorkoutsProvider.overrideWith(() => _EmptyInProgressWorkoutsNotifier()),
-            finishedWorkoutsProvider.overrideWith(finished ?? () => _EmptyFinishedWorkoutsNotifier()),
+            recentWorkoutsProvider.overrideWith(finished ?? () => _EmptyRecentWorkoutsNotifier()),
           ],
           child: MaterialApp(theme: AppTheme.dark(), home: const DashboardScreen()),
         ),
@@ -1221,7 +1221,7 @@ void main() {
       await pump(
         tester,
         prs: () => _FailingPersonalBestsNotifier(),
-        finished: () => _FailingFinishedWorkoutsNotifier(),
+        finished: () => _FailingRecentWorkoutsNotifier(),
       );
 
       expect(find.byKey(const Key('dashboard_load_failure')), findsOneWidget);
@@ -1241,7 +1241,7 @@ void main() {
             personalBestsProvider.overrideWith(prs ?? () => _StubPersonalBestsWithPrsNotifier([_onePr])),
             currentProgramInstancesProvider.overrideWith(() => _EmptyProgramInstancesNotifier()),
             inProgressWorkoutsProvider.overrideWith(() => _EmptyInProgressWorkoutsNotifier()),
-            finishedWorkoutsProvider.overrideWith(() => _EmptyFinishedWorkoutsNotifier()),
+            recentWorkoutsProvider.overrideWith(() => _EmptyRecentWorkoutsNotifier()),
           ],
           child: MaterialApp(theme: AppTheme.dark(), home: const DashboardScreen()),
         ),

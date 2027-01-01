@@ -50,7 +50,7 @@ final class CommunityProgramsNotifierProvider
 }
 
 String _$communityProgramsNotifierHash() =>
-    r'9f13a0b4a8f7bfef415a952263fdb1e517f07b24';
+    r'b24506b63a4cee728f144d9382ab90550dccfac0';
 
 /// Public programs authored by *other* users, mirroring
 /// [CommunityWorkoutsNotifier]. Shallow like `ProgramsNotifier`: weeks and

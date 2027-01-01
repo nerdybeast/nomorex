@@ -1,4 +1,5 @@
 import 'workout_exercise.dart';
+import 'workout_set.dart';
 
 class Workout {
   const Workout({
@@ -92,6 +93,12 @@ class Workout {
 
   /// What the copy label checks to decide whether the original still exists.
   String? get copiedFromSourceId => copiedFromWorkoutId ?? copiedFromProgramId;
+
+  /// This workout with [set] in place of the one with its id.
+  Workout withSet(WorkoutSet set) => withExercises([
+        for (final e in exercises)
+          e.id == set.workoutExerciseId ? e.withSets([for (final s in e.sets) s.id == set.id ? set : s]) : e,
+      ]);
 
   Workout withExercises(List<WorkoutExercise> exercises) => Workout(
         id: id,

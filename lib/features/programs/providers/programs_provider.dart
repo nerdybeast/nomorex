@@ -12,6 +12,14 @@ import '../../analytics/providers/analytics_provider.dart';
 
 part 'programs_provider.g.dart';
 
+/// A program's outline for a list: its weeks, days and session ids, with only
+/// the columns the "N weeks" / "N days per week" summaries count. No day
+/// titles, notes, exercises or sets: a 12-week program has 84 days.
+const kProgramOutlineSelect =
+    'program_weeks(id, program_id, week_number, position, '
+    'program_days(id, program_week_id, day_number, position, is_rest_day, '
+    'program_sessions(id, program_day_id, position)))';
+
 @Riverpod(keepAlive: true)
 class ProgramsNotifier extends _$ProgramsNotifier {
   SupabaseClient get _db => Supabase.instance.client;
@@ -22,11 +30,9 @@ class ProgramsNotifier extends _$ProgramsNotifier {
     final userId = _db.auth.currentUser?.id;
     if (userId == null) return [];
 
-    // Shallow: program + its weeks, day rows and session ids (no
-    // exercises/sets) for the "N weeks" / "N workouts" summary.
     final data = await _db
         .from('programs')
-        .select('*, program_weeks(*, program_days(*, program_sessions(id, program_day_id, position)))')
+        .select('*, $kProgramOutlineSelect')
         .eq('user_id', userId)
         .eq('is_archived', false)
         .order('created_at', ascending: false);
@@ -158,7 +164,8 @@ Future<String> nextProgramName(Ref ref) async {
   final data = await Supabase.instance.client
       .from('programs')
       .select('name')
-      .eq('user_id', userId);
+      .eq('user_id', userId)
+      .ilike('name', 'program %');
 
   final names = (data as List).map((e) => e['name'] as String);
   return nextSequentialName(names, 'Program');

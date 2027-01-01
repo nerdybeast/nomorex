@@ -3,7 +3,7 @@ import 'package:collection/collection.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../shared/models/set_type.dart';
 import '../models/workout.dart';
-import '../models/set_status.dart';
+import '../models/workout_set.dart';
 import '../utils/parsed_set.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../programs/providers/finished_program_instances_provider.dart';
@@ -38,6 +38,21 @@ class WorkoutDetailNotifier extends _$WorkoutDetailNotifier {
   Future<void> _refresh() async {
     ref.invalidateSelf();
     await future;
+  }
+
+  /// Saves [values] on one set and shows the row the database returns, rather
+  /// than downloading the whole workout again: a lifter logs every set.
+  Future<void> _saveSet(String setId, Map<String, dynamic> values) async {
+    final row = await _db
+        .from('workout_sets')
+        .update(values)
+        .eq('id', setId)
+        .select('*, exercises(name)')
+        .single();
+    final workout = state.value;
+    // A reload already on its way may have read the set before this save.
+    if (workout == null || state.isLoading) return _refresh();
+    state = AsyncData(workout.withSet(WorkoutSet.fromJson(row)));
   }
 
   Future<void> addExercise(String exerciseId) async {
@@ -162,8 +177,7 @@ class WorkoutDetailNotifier extends _$WorkoutDetailNotifier {
   }
 
   Future<void> updateSet(String setId, Map<String, dynamic> values) async {
-    await _db.from('workout_sets').update(values).eq('id', setId);
-    await _refresh();
+    await _saveSet(setId, values);
   }
 
   Future<void> deleteSet(String setId) async {
@@ -186,7 +200,7 @@ class WorkoutDetailNotifier extends _$WorkoutDetailNotifier {
     double? distanceM,
     double? calories,
   }) async {
-    await _db.from('workout_sets').update({
+    await _saveSet(setId, {
       'status': SetStatus.done.db,
       'actual_reps': reps,
       'actual_rpe': rpe,
@@ -195,13 +209,12 @@ class WorkoutDetailNotifier extends _$WorkoutDetailNotifier {
       'actual_distance_m': distanceM,
       'actual_calories': calories,
       'logged_at': DateTime.now().toUtc().toIso8601String(),
-    }).eq('id', setId);
-    await _refresh();
+    });
   }
 
   /// Marks a set skipped, dropping anything logged on it.
   Future<void> skipSet(String setId) async {
-    await _db.from('workout_sets').update({
+    await _saveSet(setId, {
       'status': SetStatus.skipped.db,
       'actual_reps': null,
       'actual_rpe': null,
@@ -210,14 +223,13 @@ class WorkoutDetailNotifier extends _$WorkoutDetailNotifier {
       'actual_distance_m': null,
       'actual_calories': null,
       'logged_at': DateTime.now().toUtc().toIso8601String(),
-    }).eq('id', setId);
-    await _refresh();
+    });
   }
 
   /// Puts a set back to not logged (also un-skips it): it'll be saved as
   /// prescribed when the workout finishes.
   Future<void> clearSetLog(String setId) async {
-    await _db.from('workout_sets').update({
+    await _saveSet(setId, {
       'status': SetStatus.pending.db,
       'actual_reps': null,
       'actual_rpe': null,
@@ -226,8 +238,7 @@ class WorkoutDetailNotifier extends _$WorkoutDetailNotifier {
       'actual_distance_m': null,
       'actual_calories': null,
       'logged_at': null,
-    }).eq('id', setId);
-    await _refresh();
+    });
   }
 
   /// Replaces a run of identical consecutive sets ([setIds], all of one
@@ -382,7 +393,7 @@ class WorkoutDetailNotifier extends _$WorkoutDetailNotifier {
   void _invalidateFinished(Workout current) {
     ref.invalidate(workoutsProvider);
     ref.invalidate(inProgressWorkoutsProvider);
-    ref.invalidate(finishedWorkoutsProvider);
+    invalidateFinishedWorkouts(ref);
     // A finished program-day workout moves its run's "workouts / weeks
     // completed" counts, which the dashboard, Programs list and Program
     // history all render from these providers.
@@ -423,7 +434,7 @@ class WorkoutDetailNotifier extends _$WorkoutDetailNotifier {
 
     ref.invalidate(workoutsProvider);
     ref.invalidate(inProgressWorkoutsProvider);
-    ref.invalidate(finishedWorkoutsProvider);
+    invalidateFinishedWorkouts(ref);
     return targetId;
   }
 }

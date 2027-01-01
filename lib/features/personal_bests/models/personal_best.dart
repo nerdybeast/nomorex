@@ -39,6 +39,7 @@ class PersonalBest {
     this.kind = MaxKind.record,
     this.sourceWorkoutSetId,
     this.sourceWorkoutTitle,
+    this.sourceProgramInstanceId,
     this.setsCurrentMax = true,
     this.currentMaxOn,
     DateTime? createdAt,
@@ -63,6 +64,9 @@ class PersonalBest {
   /// entry), while it still exists, and the title of that set's workout.
   final String? sourceWorkoutSetId;
   final String? sourceWorkoutTitle;
+
+  /// The program run that set's workout belongs to, if any.
+  final String? sourceProgramInstanceId;
 
   /// Whether it takes part in working out the current max (#249). A PR the
   /// lifter kept their current max over doesn't.
@@ -97,6 +101,7 @@ class PersonalBest {
       kind: MaxKind.fromDb(json['kind'] as String?),
       sourceWorkoutSetId: json['source_workout_set_id'] as String?,
       sourceWorkoutTitle: workout?['title'] as String?,
+      sourceProgramInstanceId: workout?['program_instance_id'] as String?,
       setsCurrentMax: json['sets_current_max'] as bool? ?? true,
       currentMaxOn: date('current_max_on'),
       createdAt: date('created_at'),
