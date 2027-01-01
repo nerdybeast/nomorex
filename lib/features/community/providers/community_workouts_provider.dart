@@ -43,7 +43,7 @@ class CommunityWorkoutsNotifier extends _$CommunityWorkoutsNotifier {
   Future<List<Workout>> _fetch(String userId, int offset) async {
     final data = await _db
         .from('workouts')
-        .select('*, profiles(display_name), workout_exercises(*, exercises(name))')
+        .select('*, profiles(display_name), workout_exercises(id, workout_id, exercise_id, position, exercises(name))')
         .eq('is_public', true)
         // Archiving is a workout's step before deletion, so an archived one
         // must not stay browsable just because it was public.

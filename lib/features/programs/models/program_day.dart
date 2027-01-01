@@ -57,7 +57,8 @@ class ProgramDay {
       id: json['id'] as String,
       programWeekId: json['program_week_id'] as String,
       dayNumber: json['day_number'] as int,
-      title: json['title'] as String,
+      // A list's outline (kProgramOutlineSelect) leaves it out.
+      title: json['title'] as String? ?? '',
       isRestDay: (json['is_rest_day'] as bool?) ?? false,
       notes: json['notes'] as String?,
       position: json['position'] as int,

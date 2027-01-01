@@ -15,6 +15,7 @@ import '../widgets/session_maxes.dart';
 import '../../profile/providers/profile_provider.dart';
 import '../../../core/utils/weight_converter.dart';
 import '../../../shared/widgets/list_group.dart';
+import '../../../shared/widgets/load_more_button.dart';
 import '../../../shared/widgets/summary_card.dart';
 import '../../../shared/widgets/responsive_layout.dart';
 import '../../shell/widgets/breadcrumb_title.dart';
@@ -39,7 +40,7 @@ class _WorkoutHistoryScreenState extends ConsumerState<WorkoutHistoryScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final historyAsync = ref.watch(finishedWorkoutsProvider);
+    final historyAsync = ref.watch(workoutHistoryProvider(_filterGroupId));
     final unit = ref.watch(unitPreferenceProvider);
 
     return Scaffold(
@@ -49,20 +50,14 @@ class _WorkoutHistoryScreenState extends ConsumerState<WorkoutHistoryScreen> {
         error: (_, _) => LoadFailureView(
           title: "Couldn't load your workout history",
           retrying: historyAsync.retrying,
-          onRetry: () => ref.invalidate(finishedWorkoutsProvider),
+          onRetry: () => ref.invalidate(workoutHistoryProvider(_filterGroupId)),
         ),
-        data: (all) {
-          if (all.isEmpty) {
+        data: (page) {
+          final filterGroupId = _filterGroupId;
+          final workouts = page.items;
+          if (workouts.isEmpty && filterGroupId == null) {
             return const Center(child: Text("You haven't completed any workouts yet."));
           }
-
-          final filterGroupId = _filterGroupId;
-          final filtered = filterGroupId == null
-              ? all
-              : all.where((w) => w.workoutGroupId == filterGroupId).toList();
-          final filteredTitle = filterGroupId == null
-              ? null
-              : all.firstWhere((w) => w.workoutGroupId == filterGroupId, orElse: () => all.first).title;
 
           return Column(
             children: [
@@ -73,7 +68,7 @@ class _WorkoutHistoryScreenState extends ConsumerState<WorkoutHistoryScreen> {
                     children: [
                       Expanded(
                         child: Text(
-                          'Filtering: $filteredTitle',
+                          'Filtering: ${workouts.isEmpty ? 'one workout' : workouts.first.title}',
                           style: Theme.of(context).textTheme.bodyMedium,
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -86,14 +81,14 @@ class _WorkoutHistoryScreenState extends ConsumerState<WorkoutHistoryScreen> {
                   ),
                 ),
               Expanded(
-                child: filtered.isEmpty
+                child: workouts.isEmpty
                     ? const Center(child: Text('No completed sessions of this workout yet.'))
                     : ListView(
                         padding: shellListPadding(context),
                         children: [
                           ListGroup(
                             children: [
-                              for (final workout in filtered)
+                              for (final workout in workouts)
                                 _HistoryEntryTile(
                                   key: ValueKey('history_${workout.id}'),
                                   workout: workout,
@@ -102,6 +97,11 @@ class _WorkoutHistoryScreenState extends ConsumerState<WorkoutHistoryScreen> {
                                 ),
                             ],
                           ),
+                          if (page.hasMore)
+                            LoadMoreButton(
+                              key: const Key('workout_history_load_more'),
+                              onLoadMore: ref.read(workoutHistoryProvider(filterGroupId).notifier).loadMore,
+                            ),
                         ],
                       ),
               ),

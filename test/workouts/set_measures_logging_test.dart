@@ -46,11 +46,6 @@ class _NoExercises extends ExercisesNotifier {
   Future<List<Exercise>> build() async => const [];
 }
 
-class _NoHistory extends FinishedWorkoutsNotifier {
-  @override
-  Future<List<Workout>> build() async => const [];
-}
-
 WorkoutSet _set({
   String id = 's1',
   SetMeasure measure = SetMeasure.calories,
@@ -133,7 +128,8 @@ Future<List<_Saved>> _openLog(
       oneRepMaxProvider.overrideWith((ref) async => const {}),
       oneRepMaxByNameProvider.overrideWith((ref) async => const {}),
       exercisesProvider.overrideWith(() => _NoExercises()),
-      finishedWorkoutsProvider.overrideWith(() => _NoHistory()),
+      lastFinishedSessionProvider.overrideWith((ref, args) async => null),
+      repBestsProvider.overrideWith((ref, id) async => const []),
       unitPreferenceProvider.overrideWithValue('kg'),
       distanceUnitProvider.overrideWithValue(distanceUnit),
     ],

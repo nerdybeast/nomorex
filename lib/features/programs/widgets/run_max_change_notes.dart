@@ -6,13 +6,12 @@ import '../../../core/utils/date_formatter.dart';
 import '../../../core/utils/weight_converter.dart';
 import '../../personal_bests/providers/personal_bests_provider.dart';
 import '../../profile/providers/profile_provider.dart';
-import '../../workouts/providers/finished_workouts_provider.dart';
 import '../utils/run_max_prompt.dart';
 
 /// The run screen's note for each current max this run's sets changed
 /// (#235): "Back Squat max lowered to 255 lbs · On Dec 6. Was 315 lbs.
-/// Sessions from now on use it." with Undo. Shows nothing until both the
-/// history and the maxes load, or when nothing changed.
+/// Sessions from now on use it." with Undo. Shows nothing until the
+/// maxes load, or when nothing changed.
 class RunMaxChangeNotes extends ConsumerWidget {
   const RunMaxChangeNotes({super.key, required this.instanceId});
 
@@ -20,12 +19,10 @@ class RunMaxChangeNotes extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final finished = ref.watch(finishedWorkoutsProvider).asData?.value;
     final entries = ref.watch(personalBestsProvider).asData?.value;
-    if (finished == null || entries == null) return const SizedBox.shrink();
+    if (entries == null) return const SizedBox.shrink();
     final changes = runMaxChanges(
       runId: instanceId,
-      finished: finished,
       entries: entries,
       formula: ref.watch(oneRepMaxFormulaProvider),
     );

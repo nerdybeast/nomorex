@@ -57,7 +57,7 @@ Future<bool> runMaxCheckIn(
     List<Workout> workouts;
     Map<String, DateTime> keeps;
     try {
-      workouts = await ref.read(finishedWorkoutsProvider.future);
+      workouts = await ref.read(maxEvidenceWorkoutsProvider.future);
       keeps = await ref.read(maxSuggestionKeepsProvider.future);
     } catch (e, st) {
       await Sentry.captureException(e, stackTrace: st);

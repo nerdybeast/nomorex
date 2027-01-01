@@ -34,7 +34,7 @@ Future<void> askRunMaxes(
   try {
     final session = await ref.read(workoutDetailProvider(workoutId).future);
     if (session.programInstanceId == null) return;
-    final finished = await ref.read(finishedWorkoutsProvider.future);
+    final finished = await ref.read(maxEvidenceWorkoutsProvider.future);
     // The workout's own query doesn't name the program; the history's does.
     programName = session.programName ??
         finished.where((w) => w.programInstanceId == session.programInstanceId).firstOrNull?.programName ??

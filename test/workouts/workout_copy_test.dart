@@ -34,11 +34,6 @@ class _StubWorkoutDetailNotifier extends WorkoutDetailNotifier {
   Future<void> updateVisibility(bool isPublic) async => onUpdateVisibility?.call(isPublic);
 }
 
-class _StubFinishedWorkoutsNotifier extends FinishedWorkoutsNotifier {
-  @override
-  Future<List<Workout>> build() async => const [];
-}
-
 class _StubExercisesNotifier extends ExercisesNotifier {
   @override
   Future<List<Exercise>> build() async => const [];
@@ -93,7 +88,7 @@ Future<void> _pumpDetail(
         oneRepMaxProvider.overrideWith((ref) async => {}),
         oneRepMaxByNameProvider.overrideWith((ref) async => byName),
         exercisesProvider.overrideWith(() => _StubExercisesNotifier()),
-        finishedWorkoutsProvider.overrideWith(() => _StubFinishedWorkoutsNotifier()),
+        lastFinishedSessionProvider.overrideWith((ref, args) async => null),
         unitPreferenceProvider.overrideWithValue('kg'),
       ],
       child: const MaterialApp(home: WorkoutDetailScreen(workoutId: 'w1')),

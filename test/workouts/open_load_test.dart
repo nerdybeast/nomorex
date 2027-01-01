@@ -68,11 +68,6 @@ class _StubDetail extends WorkoutDetailNotifier {
   Future<Workout> build(String workoutId) async => _workout;
 }
 
-class _NoHistory extends FinishedWorkoutsNotifier {
-  @override
-  Future<List<Workout>> build() async => const [];
-}
-
 WorkoutSet _openSet(String id, {double? actualWeightKg, int position = 0}) => WorkoutSet(
       id: id,
       workoutExerciseId: 'we1',
@@ -128,7 +123,8 @@ Future<List<(String, double?)>> _pumpDetail(
       oneRepMaxProvider.overrideWith((ref) async => const {}),
       oneRepMaxByNameProvider.overrideWith((ref) async => const {}),
       exercisesProvider.overrideWith(() => _StubExercisesNotifier()),
-      finishedWorkoutsProvider.overrideWith(() => _NoHistory()),
+      lastFinishedSessionProvider.overrideWith((ref, args) async => null),
+      repBestsProvider.overrideWith((ref, id) async => const []),
       unitPreferenceProvider.overrideWithValue(unit),
     ],
     child: const MaterialApp(home: WorkoutDetailScreen(workoutId: 'w1')),

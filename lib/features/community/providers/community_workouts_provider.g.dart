@@ -38,7 +38,7 @@ final class CommunityWorkoutsNotifierProvider
 }
 
 String _$communityWorkoutsNotifierHash() =>
-    r'665923a3ee3f283a6c198c62b18459009bccdd36';
+    r'ad8de7721b65d781f76128107bc8966b2bf94d20';
 
 abstract class _$CommunityWorkoutsNotifier
     extends $AsyncNotifier<CommunityPage<Workout>> {

@@ -11,7 +11,6 @@ import '../../shell/widgets/breadcrumb_title.dart';
 import '../../../shared/widgets/load_failure.dart';
 import '../../profile/providers/profile_provider.dart';
 import '../../workouts/providers/finished_workouts_provider.dart';
-import '../../workouts/utils/session_maxes.dart';
 import '../../workouts/widgets/session_maxes.dart';
 
 /// Program runs the user has completed or abandoned, most recent first —
@@ -22,9 +21,6 @@ class ProgramHistoryScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final historyAsync = ref.watch(finishedProgramInstancesProvider);
-    // Only for each run's maxes, so a card shows without them until (or
-    // unless) they load.
-    final workouts = ref.watch(finishedWorkoutsProvider).asData?.value ?? const [];
     final unit = ref.watch(unitPreferenceProvider);
 
     return Scaffold(
@@ -40,20 +36,18 @@ class ProgramHistoryScreen extends ConsumerWidget {
           if (instances.isEmpty) {
             return const Center(child: Text("You haven't completed any programs yet."));
           }
-          return ListView(
+          // Built as they're scrolled to: each card loads its own maxes.
+          return ListView.builder(
             padding: const EdgeInsets.all(16),
-            children: [
-              for (final instance in instances)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: _HistoryEntryCard(
-                    instance: instance,
-                    maxes: runMaxes(workouts.where((w) => w.programInstanceId == instance.id)),
-                    unit: unit,
-                    onTap: () => context.push(AppConstants.routeProgramInstanceDetail(instance.id)),
-                  ),
-                ),
-            ],
+            itemCount: instances.length,
+            itemBuilder: (context, i) => Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: _HistoryEntryCard(
+                instance: instances[i],
+                unit: unit,
+                onTap: () => context.push(AppConstants.routeProgramInstanceDetail(instances[i].id)),
+              ),
+            ),
           );
         },
       ),
@@ -61,16 +55,17 @@ class ProgramHistoryScreen extends ConsumerWidget {
   }
 }
 
-class _HistoryEntryCard extends StatelessWidget {
-  const _HistoryEntryCard({required this.instance, required this.maxes, required this.unit, this.onTap});
+class _HistoryEntryCard extends ConsumerWidget {
+  const _HistoryEntryCard({required this.instance, required this.unit, this.onTap});
 
   final ProgramInstance instance;
-  final List<RunMax> maxes;
   final String unit;
   final VoidCallback? onTap;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    // The card shows without them until (or unless) they load.
+    final maxes = ref.watch(programRunMaxesProvider(instance.id)).asData?.value ?? const [];
     final theme = Theme.of(context);
     final subtitleStyle =
         theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant);

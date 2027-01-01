@@ -103,21 +103,25 @@ List<PersonalBest> liftEntries(List<PersonalBest> entries, {required String exer
   return entries.where((e) => normalizeExerciseName(e.exerciseName) == name).toList();
 }
 
+/// The heaviest set finished at one rep count, for a lift by its normalized
+/// name (`best_weights_by_reps`).
+typedef RepBest = ({String exerciseName, int reps, double weightKg});
+
 typedef _Lift = ({WorkoutSet set, double kg, int reps, bool logged});
 
 /// The milestones of [workout], in the order its lifts were done. Only
 /// reps × load sets count, and only logged ones are celebrated.
 ///
-/// [finished] is the lifter's finished workouts, for "best set of 3 yet";
-/// null while they load, when nothing is claimed about past sets. [declined]
-/// holds the sets the lifter said they didn't get.
+/// [repBests] is the heaviest set ever finished at each rep count, for "best
+/// set of 3 yet"; null while it loads, when nothing is claimed about past
+/// sets. [declined] holds the sets the lifter said they didn't get.
 List<FinishMilestone> finishMilestones({
   required Workout workout,
   required List<PersonalBest> entries,
   required OneRepMaxFormula formula,
   required Map<String, OneRepMax> byExerciseId,
   required Map<String, OneRepMax> byExerciseName,
-  List<Workout>? finished,
+  List<RepBest>? repBests,
   Set<String> declined = const {},
 }) {
   final out = <FinishMilestone>[];
@@ -188,7 +192,7 @@ List<FinishMilestone> finishMilestones({
         if (oneRepMaxOf(l.kg, l.reps, formula) case final max?) (lift: l, kg: max.kg),
     ]..sort((a, b) => b.kg.compareTo(a.kg));
     if (byMax.isEmpty) continue;
-    bool bestForReps(_Lift l) => finished != null && _isBestForReps(l, own, finished, name);
+    bool bestForReps(_Lift l) => repBests != null && _isBestForReps(l, own, repBests, name);
     final top = byMax.first.lift;
     if (raised(top) != null) {
       out.add(milestone(MilestoneKind.best, top, bestOfReps: bestForReps(top) ? top.reps : null));
@@ -224,16 +228,13 @@ _Lift? _heaviest(Iterable<_Lift> lifts) {
 /// Whether [lift] is heavier than everything done before for at least as many
 /// reps. Never true without something to compare it with, or for a single,
 /// which is what the PR is for.
-bool _isBestForReps(_Lift lift, List<PersonalBest> entries, List<Workout> finished, String name) {
+bool _isBestForReps(_Lift lift, List<PersonalBest> entries, List<RepBest> repBests, String name) {
   if (lift.reps < 2) return false;
   final before = <double>[
     for (final e in entries)
       if (e.isLifted && e.reps >= lift.reps) e.weightKg,
-    for (final w in finished)
-      for (final e in w.exercises)
-        if (normalizeExerciseName(e.exerciseName) == name)
-          for (final s in e.sets)
-            if (s.isDone && s.measure.isReps && (s.actualReps ?? 0) >= lift.reps) ?s.actualWeightKg,
+    for (final b in repBests)
+      if (b.exerciseName == name && b.reps >= lift.reps) b.weightKg,
   ];
   return before.isNotEmpty && before.every((kg) => lift.kg - kg >= kSameLiftToleranceKg);
 }

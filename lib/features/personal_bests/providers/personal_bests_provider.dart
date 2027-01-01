@@ -20,7 +20,7 @@ class PersonalBestsNotifier extends _$PersonalBestsNotifier {
 
     final data = await Supabase.instance.client
         .from('personal_bests')
-        .select('*, exercises(id, name), workout_sets(workout_exercises(workouts(title)))')
+        .select('*, exercises(id, name), workout_sets(workout_exercises(workouts(title, program_instance_id)))')
         .eq('user_id', userId)
         .order('updated_at', ascending: false);
 

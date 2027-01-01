@@ -33,7 +33,7 @@ final class ProgramsNotifierProvider
   ProgramsNotifier create() => ProgramsNotifier();
 }
 
-String _$programsNotifierHash() => r'7c1bc53d03908e79941f7c5444092488bae86cfe';
+String _$programsNotifierHash() => r'37d4fcf977e0bf8d7602c1c05d5dabb42feeb2f4';
 
 abstract class _$ProgramsNotifier extends $AsyncNotifier<List<Program>> {
   FutureOr<List<Program>> build();
@@ -158,4 +158,4 @@ final class NextProgramNameProvider
   }
 }
 
-String _$nextProgramNameHash() => r'859ff9f6b39ceacb2e658db4d309d40643a79149';
+String _$nextProgramNameHash() => r'0326ec1a2f5e442679d017afa5aa22193a23b4ee';

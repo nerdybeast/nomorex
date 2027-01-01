@@ -63,13 +63,6 @@ class _RecordingWorkoutsNotifier extends WorkoutsNotifier {
   }
 }
 
-class _StubFinishedWorkoutsNotifier extends FinishedWorkoutsNotifier {
-  _StubFinishedWorkoutsNotifier(this._workouts);
-  final List<Workout> _workouts;
-  @override
-  Future<List<Workout>> build() async => _workouts;
-}
-
 class _StubExercisesNotifier extends ExercisesNotifier {
   _StubExercisesNotifier(this._exercises, {this.onEnsureByName});
   final List<Exercise> _exercises;
@@ -154,9 +147,7 @@ void main() {
             exercisesProvider.overrideWith(
               () => _StubExercisesNotifier([_sumoDeadlift]),
             ),
-            finishedWorkoutsProvider.overrideWith(
-              () => _StubFinishedWorkoutsNotifier(const []),
-            ),
+            lastFinishedSessionProvider.overrideWith((ref, args) async => null),
           ],
           child: const MaterialApp(home: WorkoutDetailScreen(workoutId: 'w1')),
         ),
@@ -210,9 +201,7 @@ void main() {
             exercisesProvider.overrideWith(
               () => _StubExercisesNotifier([_sumoDeadlift]),
             ),
-            finishedWorkoutsProvider.overrideWith(
-              () => _StubFinishedWorkoutsNotifier(const []),
-            ),
+            lastFinishedSessionProvider.overrideWith((ref, args) async => null),
           ],
           child: MaterialApp.router(routerConfig: router),
         ),
@@ -242,9 +231,7 @@ void main() {
             exercisesProvider.overrideWith(
               () => _StubExercisesNotifier([_sumoDeadlift]),
             ),
-            finishedWorkoutsProvider.overrideWith(
-              () => _StubFinishedWorkoutsNotifier(const []),
-            ),
+            lastFinishedSessionProvider.overrideWith((ref, args) async => null),
           ],
           child: const MaterialApp(home: WorkoutDetailScreen(workoutId: 'w1')),
         ),
@@ -302,9 +289,7 @@ void main() {
                 },
               ),
             ),
-            finishedWorkoutsProvider.overrideWith(
-              () => _StubFinishedWorkoutsNotifier(const []),
-            ),
+            lastFinishedSessionProvider.overrideWith((ref, args) async => null),
           ],
           child: MaterialApp.router(routerConfig: router),
         ),
@@ -348,9 +333,7 @@ void main() {
           exercisesProvider.overrideWith(
             () => _StubExercisesNotifier([_sumoDeadlift]),
           ),
-          finishedWorkoutsProvider.overrideWith(
-            () => _StubFinishedWorkoutsNotifier(finishedSiblings),
-          ),
+          lastFinishedSessionProvider.overrideWith((ref, args) async => finishedSiblings.firstOrNull),
         ],
         child: const MaterialApp(home: WorkoutDetailScreen(workoutId: 'w1')),
       ),
@@ -553,9 +536,7 @@ void main() {
             exercisesProvider.overrideWith(
               () => _StubExercisesNotifier([_sumoDeadlift]),
             ),
-            finishedWorkoutsProvider.overrideWith(
-              () => _StubFinishedWorkoutsNotifier(const []),
-            ),
+            lastFinishedSessionProvider.overrideWith((ref, args) async => null),
           ],
           child: const MaterialApp(home: WorkoutDetailScreen(workoutId: 'w1')),
         ),
@@ -619,9 +600,7 @@ void main() {
             exercisesProvider.overrideWith(
               () => _StubExercisesNotifier([_sumoDeadlift]),
             ),
-            finishedWorkoutsProvider.overrideWith(
-              () => _StubFinishedWorkoutsNotifier(const []),
-            ),
+            lastFinishedSessionProvider.overrideWith((ref, args) async => null),
           ],
           child: MaterialApp.router(routerConfig: router),
         ),
@@ -676,9 +655,7 @@ void main() {
             exercisesProvider.overrideWith(
               () => _StubExercisesNotifier([_sumoDeadlift]),
             ),
-            finishedWorkoutsProvider.overrideWith(
-              () => _StubFinishedWorkoutsNotifier(const []),
-            ),
+            lastFinishedSessionProvider.overrideWith((ref, args) async => null),
           ],
           child: MaterialApp.router(routerConfig: router),
         ),
@@ -726,9 +703,7 @@ void main() {
             exercisesProvider.overrideWith(
               () => _StubExercisesNotifier([_sumoDeadlift]),
             ),
-            finishedWorkoutsProvider.overrideWith(
-              () => _StubFinishedWorkoutsNotifier(const []),
-            ),
+            lastFinishedSessionProvider.overrideWith((ref, args) async => null),
           ],
           child: MaterialApp.router(routerConfig: router),
         ),
@@ -763,9 +738,7 @@ void main() {
             exercisesProvider.overrideWith(
               () => _StubExercisesNotifier([_sumoDeadlift]),
             ),
-            finishedWorkoutsProvider.overrideWith(
-              () => _StubFinishedWorkoutsNotifier(const []),
-            ),
+            lastFinishedSessionProvider.overrideWith((ref, args) async => null),
           ],
           child: const MaterialApp(home: WorkoutDetailScreen(workoutId: 'w1')),
         ),
@@ -821,7 +794,7 @@ void main() {
             oneRepMaxProvider.overrideWith((ref) async => {}),
             oneRepMaxByNameProvider.overrideWith((ref) async => {}),
             exercisesProvider.overrideWith(() => _StubExercisesNotifier([_sumoDeadlift])),
-            finishedWorkoutsProvider.overrideWith(() => _StubFinishedWorkoutsNotifier(const [])),
+            lastFinishedSessionProvider.overrideWith((ref, args) async => null),
           ],
           child: const MaterialApp(home: WorkoutDetailScreen(workoutId: 'w1')),
         ),
