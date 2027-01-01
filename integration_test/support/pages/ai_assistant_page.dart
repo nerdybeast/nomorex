@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nomorex/features/ai/core/ai_provider.dart';
 
 import '../harness.dart';
 
@@ -17,7 +18,6 @@ class AiAssistantPage {
   static final imports = find.byWidgetPredicate(
     (w) => w.key == const Key('ai_provider_gemini') || w.key == const Key('ai_key_storage_unavailable'),
   );
-  static final getKey = find.byKey(const Key('ai_get_key'));
   static final keyStorageUnavailable = find.byKey(const Key('ai_key_storage_unavailable'));
   static Finder provider(String id) => find.byKey(Key('ai_provider_$id'));
 
@@ -36,10 +36,18 @@ class AiAssistantPage {
   /// True where the device can't store keys (Linux without an unlocked keyring).
   bool get canStoreKeys => keyStorageUnavailable.evaluate().isEmpty;
 
+  /// Opens a provider's box. It can already be open, on a developer's Mac with
+  /// a key saved: tapping its row would then close it.
   Future<void> choose(String id) async {
+    final panel = find.byKey(ValueKey(CloudAiProvider.values.firstWhere((p) => p.id == id)));
     await waitFor(tester, provider(id));
-    await tester.tap(provider(id));
-    await waitFor(tester, getKey);
+    if (panel.evaluate().isEmpty) {
+      // An open box above can push the row below the window.
+      await tester.ensureVisible(provider(id));
+      await tester.pumpAndSettle();
+      await tester.tap(provider(id));
+    }
+    await waitFor(tester, panel);
     await tester.pumpAndSettle();
   }
 }
